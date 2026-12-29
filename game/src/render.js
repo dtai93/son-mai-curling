@@ -6,20 +6,33 @@ import { paintCup } from './cup.js';
 import { paintAimCards, paintCallPanel, paintCaption, paintCommentary, paintHud, paintNextCard, paintReplayBar, paintTitle, paintTop } from './hud.js';
 import { paintVignette } from './ice-texture.js';
 import { paintSpray } from './particles.js';
+import { paintAnalysis } from './analysis.js';
 import { paintAimLine, paintCrowd, paintSkip, paintSweepers, reserveSweepers } from './render-players.js';
 import { paintIceLabels } from './render-house.js';
 import { houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
 import { paintDryDash, paintFlightArrows, paintFlights, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
-import { SANS, avoidRect, pill, ribbon } from './theme.js';
+import { SANS, avoidRect, labelWidth, pill, ribbon } from './theme.js';
 
 const ICE = { x: 0, y: 198, w: 880, h: 418 };
-const REPLAY_ICE = { x: 0, y: 198, w: 1280, h: 418 };
+const REPLAY_ICE = { x: 12, y: 252, w: 736, h: 352 };
 const AIM_ICE = { x: 0, y: 198, w: 880, h: 418 };
 const STRIP = { x: 16, y: 58, w: 1248, h: 88 };
-const AIM_STRIP = { x: 16, y: 58, w: 1248, h: 56 };
 const CROWD = { x: 0, y: 148, w: 1280, h: 50 };
 const PANEL = { x: 890, y: 198, w: 382, h: 418 };
-const COMMENT = { x: 14, y: 234, w: 400, h: 52 };
+const REPLAY_PANEL = { x: 764, y: 168, w: 500, h: 432 };
+const COMMENT = { x: 16, y: 574, w: 400, h: 40 };
+const REPLAY_COMMENT = { x: 16, y: 204, w: 520, h: 40 };
+
+export const SCENE = {
+  ice: ICE,
+  replayIce: REPLAY_ICE,
+  aimIce: AIM_ICE,
+  strip: STRIP,
+  panel: PANEL,
+  replayPanel: REPLAY_PANEL,
+  comment: COMMENT,
+  replayComment: REPLAY_COMMENT,
+};
 
 export function renderFrame(ctx, state) {
   const kind = sceneKind(state);
@@ -41,13 +54,13 @@ export function renderFrame(ctx, state) {
   const replay = kind === 'replay';
   const iceRect = aim ? AIM_ICE : replay ? REPLAY_ICE : ICE;
   const cam = aim ? houseCamera(AIM_ICE, null, 0) : replay ? replayCamera(REPLAY_ICE) : houseCamera(ICE, null, 0);
-  const comment = replay ? { x: 14, y: 556, w: 400, h: 40 } : COMMENT;
+  const comment = replay ? REPLAY_COMMENT : COMMENT;
   const headY = 150;
   state.ui = { buttons: [], view: { sheet: iceRect }, cam };
   const boxes = stoneScreenBoxes(cam, state);
   const head = headline(state, kind);
-  const headSize = aim ? 28 : 30;
-  const headCx = replay ? 640 : iceRect.x + iceRect.w / 2;
+  const headSize = replay ? 22 : aim ? 28 : 30;
+  const headCx = replay ? REPLAY_ICE.x + REPLAY_ICE.w / 2 : iceRect.x + iceRect.w / 2;
   if (head) {
     ctx.font = `700 ${headSize}px ${SANS}`;
     const tw = ctx.measureText(head).width + 36;
@@ -58,7 +71,7 @@ export function renderFrame(ctx, state) {
   ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
   paintTop(ctx, state);
-  const strip = aim ? AIM_STRIP : STRIP;
+  const strip = STRIP;
   paintStrip(ctx, state, strip);
   if (strip.y + strip.h < CROWD.y) {
     paintCrowd(ctx, { x: 0, y: strip.y + strip.h, w: 1280, h: CROWD.y - (strip.y + strip.h) });
@@ -89,11 +102,12 @@ export function renderFrame(ctx, state) {
   }
   paintIceLabels(ctx, cam, boxes);
   if (!aim && state.lanes && state.lanes.length) paintLaneLabel(ctx, iceRect, boxes);
-  if (!aim && state.lastStone) paintSkip(ctx, cam, state);
+  if (!aim && state.lastStone) paintSkip(ctx, cam, state, boxes);
   paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
   if (head) ribbon(ctx, headCx, headY, head, headSize);
   if (!aim) paintCommentary(ctx, state, comment);
   if (!aim && !replay) paintCallPanel(ctx, state, PANEL);
+  if (replay) paintAnalysis(ctx, state, REPLAY_PANEL);
   if (aim) paintAimCards(ctx, state);
   if (replay) paintReplayBar(ctx, state);
   else paintHud(ctx, state);
@@ -101,15 +115,15 @@ export function renderFrame(ctx, state) {
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
 }
 
-function paintLaneLabel(ctx, iceRect, boxes) {
+export function paintLaneLabel(ctx, iceRect, boxes) {
   const label = 'LACQUER MEMORY · bends next stone';
   ctx.font = `700 16px ${SANS}`;
-  const w = ctx.measureText(label).width + 14;
+  const w = labelWidth(16, label) + 14;
   const h = 24;
   const bounds = { x: iceRect.x + 8, y: iceRect.y + 8, w: iceRect.w - 16, h: iceRect.h - 16 };
   const slots = [
-    [iceRect.x + 16, iceRect.y + iceRect.h - h - 12],
-    [iceRect.x + iceRect.w - w - 16, iceRect.y + iceRect.h - h - 12],
+    [iceRect.x + iceRect.w - w - 12, iceRect.y + iceRect.h - h - 8],
+    [iceRect.x + 16, iceRect.y + iceRect.h - h - 8],
     [iceRect.x + 16, iceRect.y + 28],
   ];
   let chosen = null;

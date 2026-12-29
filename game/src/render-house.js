@@ -1,7 +1,7 @@
 /** On-ice names for the house view. */
 
 import { PALETTE, SHEET } from './config.js';
-import { SANS, avoidRect, pill } from './theme.js';
+import { SANS, avoidRect, labelWidth, pill } from './theme.js';
 
 function boundsOf(cam) {
   return { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
@@ -23,7 +23,7 @@ function putPill(ctx, label, x, y, size, boxes, bounds) {
 
 function putPillSlots(ctx, label, slots, size, boxes, bounds) {
   ctx.font = `700 ${size}px ${SANS}`;
-  const w = ctx.measureText(label).width + 14;
+  const w = labelWidth(size, label) + 14;
   const h = size + 8;
   let chosen = null;
   for (let i = 0; i < slots.length; i++) {
@@ -43,26 +43,34 @@ export function paintIceLabels(ctx, cam, boxes) {
   const bounds = boundsOf(cam);
   const marks = [
     ['HOG LINE', SHEET.hogX, -8],
-    ['FREE GUARD ZONE', (SHEET.hogX + SHEET.teeX) * 0.5, -70],
-    ['TEE LINE', SHEET.teeX, -36],
+    ['FREE GUARD ZONE', (SHEET.hogX + SHEET.teeX) * 0.5, -40],
+    ['BUTTON', SHEET.teeX, -150],
+    ['TEE LINE', SHEET.teeX, -20],
+    ['BACK LINE', SHEET.backX, -70],
   ];
+  const y = bounds.y;
+  const h = 23;
   for (let i = 0; i < marks.length; i++) {
+    if (marks[i][1] < cam.xStart - 0.05 || marks[i][1] > cam.xEnd + 0.05) continue;
+    const label = marks[i][0];
     const [sx] = cam.toScreen(marks[i][1], 0);
-    putPill(ctx, marks[i][0], sx + marks[i][2], bounds.y, 15, boxes, bounds);
+    const w = labelWidth(15, label) + 14;
+    let x = Math.max(bounds.x, Math.min(sx + marks[i][2], bounds.x + bounds.w - w));
+    for (let n = 0; n < 6; n++) {
+      let blocked = null;
+      const list = boxes || [];
+      for (let b = 0; b < list.length; b++) {
+        const box = list[b];
+        if (x < box.r + 4 && x + w > box.l - 4 && y < box.b && y + h > box.t) blocked = box;
+      }
+      if (!blocked) break;
+      x = Math.min(bounds.x + bounds.w - w, blocked.r + 6);
+    }
+    if (x < bounds.x || x + w > bounds.x + bounds.w + 1) continue;
+    if (hits(x, y, w, h, boxes)) continue;
+    pill(ctx, label, x, y, 15, PALETTE.ink);
+    if (boxes) boxes.push({ l: x, t: y, r: x + w, b: y + h });
   }
-  ctx.font = `700 15px ${SANS}`;
-  const backW = ctx.measureText('BACK LINE').width + 14;
-  const [backSx] = cam.toScreen(SHEET.backX, 0);
-  const backX = Math.max(bounds.x, Math.min(backSx - backW + 8, bounds.x + bounds.w - backW));
-  pill(ctx, 'BACK LINE', backX, bounds.y, 15, PALETTE.ink);
-  if (boxes) boxes.push({ l: backX, t: bounds.y, r: backX + backW, b: bounds.y + 23 });
-  const [bx, by] = cam.toScreen(SHEET.teeX, 0);
-  putPillSlots(ctx, 'BUTTON', [
-    [bx + 34, by - 86],
-    [bx - 86, by - 78],
-    [bx + 46, by + 6],
-    [bx - 24, by + 62],
-  ], 15, boxes, bounds);
 }
 
 export function paintFullLabels(ctx, cam, boxes) {

@@ -106,23 +106,25 @@ function buildAim(state) {
     { hong: 0, bach: 1, blank: false, hammer: 'bach' },
   ];
   state.totals = { hong: 4, bach: 3 };
-  state.hammer = 'hong';
+  state.hammer = 'bach';
   state.thrower = 'hong';
-  state.stonesThrown = 5;
+  state.stonesThrown = 6;
   state.nextId = 8;
   state.callId = 'draw';
   state.aimY = -0.18;
   state.weight = 0.39;
   state.spin = 1;
   state.difficulty = 'club';
-  // Screenshot staging only. The fifth stone sits above the draw, clear of
-  // the back-line name and the stop label. Weight, aim, and spin are unchanged.
+  // Screenshot staging only. Six stones, three a side, so the rocks-left
+  // count matches (hammer Bạch, Hồng to throw). Weight, aim, and spin stay.
+  // The centre guard sits in the free-guard zone, off the in-turn line.
   state.stones = [
     rest(1, 'hong', 34.55, -0.05, 0.4),
     rest(2, 'bach', 34.5, -1.35, -0.3),
     rest(3, 'hong', 35.85, -0.95, 0.6),
-    rest(4, 'bach', 37.25, -0.35, 0.2),
+    rest(4, 'hong', 37.25, -0.35, 0.2),
     rest(5, 'bach', 34.66, 1.61, -0.5),
+    rest(6, 'bach', 32.4, -0.12, 0.1),
   ];
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
@@ -152,15 +154,16 @@ function buildSweep(state) {
   state.personality = 'mai';
   const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
   const dryEnd = previewDry[previewDry.length - 1] || { x: 31.66, y: -0.47 };
+  // House ring plus one guard on the low side, clear of the swept line and
+  // of the stone in motion. Centres stay at least a stone-diameter apart.
   const resting = [
-    rest(1, 'bach', 35.42, 0, -0.2),
-    rest(2, 'bach', 36.55, 0.9, 0.4),
-    rest(3, 'bach', 35.5, -0.95, 0.8),
-    rest(4, 'hong', 37.05, 1.45, 0.6),
-    rest(5, 'hong', 34.7, -1.25, -0.7),
-    rest(6, 'bach', dryEnd.x, dryEnd.y, 0.2),
-    rest(7, 'hong', 29.95, 0.7, -0.4),
-    rest(8, 'hong', 37.78, 0.55, 0.5),
+    rest(1, 'hong', 37.37, 0, 0.4),
+    rest(2, 'bach', 36.923, 1.003, 0.2),
+    rest(3, 'hong', 35.879, 1.343, -0.5),
+    rest(4, 'bach', 34.928, -0.794, 0.6),
+    rest(5, 'hong', 35.879, -1.343, 0.3),
+    rest(6, 'bach', 33.15, -1.22, 0.2),
+    rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
   const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x - 0.85);
   state.stones = ride.stones;
@@ -175,7 +178,7 @@ function buildSweep(state) {
   state.yHog = ride.yHog;
   state.shotLog = [
     shotLogFromRest('E8-14', resting[1], 'freeze', 0),
-    shotLogFromRest('E8-15', resting[6], 'guard', 0),
+    shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
   const preview = predictShotTrajectory({
@@ -258,20 +261,60 @@ function buildTakeout(state) {
   const resting = [
     rest(1, 'bach', 35.55, py + 0.34, 0.2),
     rest(2, 'bach', 36.33, py + 0.5, -0.4),
+    rest(7, 'hong', 35.85, -1.15, 0.3),
   ];
+  const beforeScore = scoreEnd(resting);
   const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
-    return secondAt >= 0 && steps >= secondAt + 6;
+    if (secondAt >= 0 && steps === secondAt + 6 && !simState.freeze) {
+      simState.freeze = simState.stones.map(pose);
+    }
+    if (secondAt < 0 || steps < secondAt + 6) return false;
+    return !simState.stones.some((stone) => stone.alive && stone.moving);
   });
+  const rested = sim.stones.find((stone) => stone.id === 99);
+  const afterAlive = sim.stones.filter((stone) => stone.alive);
+  const afterScore = scoreEnd(afterAlive);
+  let removed = 0;
+  for (let i = 0; i < resting.length; i++) {
+    if (resting[i].team !== 'bach') continue;
+    const now = sim.stones.find((stone) => stone.id === resting[i].id);
+    const gone = !now || !now.alive || Math.hypot(now.x - SHEET.teeX, now.y) > SHEET.houseR;
+    if (gone) removed += 1;
+  }
+  state.analysis = {
+    removed,
+    hit1: sim.hitSpeed || 0,
+    hit2: sim.secondSpeed || 0,
+    restMeters: rested ? Math.hypot(rested.x - SHEET.teeX, rested.y) : 0,
+    beforeTeam: beforeScore.team,
+    beforePoints: beforeScore.points,
+    afterTeam: afterScore.team,
+    afterPoints: afterScore.points,
+    beforeStones: resting.map(pose),
+    afterStones: afterAlive.map(pose),
+  };
+  if (sim.freeze) {
+    for (let i = 0; i < sim.stones.length; i++) {
+      const stone = sim.stones[i];
+      const snap = sim.freeze.find((item) => item.id === stone.id);
+      if (!snap) continue;
+      stone.x = snap.x;
+      stone.y = snap.y;
+      stone.vx = snap.vx;
+      stone.vy = snap.vy;
+      stone.alive = snap.alive;
+      stone.moving = snap.moving;
+      stone.out = snap.out;
+    }
+  }
   adopt(state, sim);
-  state.stones.push(rest(3, 'hong', 34.72, 1.18, 0.4));
-  state.stones.push(rest(4, 'bach', 37.05, -1.05, -0.2));
-  state.stones.push(rest(5, 'hong', 34.9, -1.25, 0.7));
   state.sweeping = false;
   state.sweepHeat = 0;
   state.callId = 'double';
   state.weight = 0.98;
   state.aimY = -0.4;
   state.hitSpeed = sim.hitSpeed || 0;
+  state.secondSpeed = sim.secondSpeed || 0;
   state.marks = (sim.marks || []).slice(0, 2);
   const total = Math.max(1, sim.totalSteps || 1);
   const ticks = state.marks.map((mark) => mark.step / total);
@@ -279,8 +322,8 @@ function buildTakeout(state) {
   state.replayBar = { head, ticks: ticks.length ? ticks : [0.42, 0.58], speed: 0.25 };
   state.banner = `DOUBLE TAKEOUT!  ·  ${state.hitSpeed.toFixed(2)} m/s`;
   state.shotLog = [
-    shotLogFromRest('E6-8', state.stones[3], 'draw', 0),
-    shotLogFromRest('E6-9', state.stones[4], 'draw', 0),
+    shotLogFromRest('E6-8', state.stones[0], 'draw', 0),
+    shotLogFromRest('E6-9', state.stones[1], 'draw', 0),
   ];
   state.message = 'Double takeout.';
   state.nextId = 100;
@@ -300,13 +343,13 @@ function buildSummary(state) {
   });
   state.cup.results.push({
     match: 1,
-    skip: 'khoi',
+    skip: 'vang',
     round: 'Semi-Final',
     winner: 'hong',
     hong: 6,
     bach: 5,
   });
-  state.personality = 'vang';
+  state.personality = 'khoi';
   state.phase = 'over';
   state.matchFinal = true;
   state.end = 8;
@@ -417,6 +460,22 @@ function bend(x0, y0, x1, y1, bow) {
   return points;
 }
 
+function pose(stone) {
+  return {
+    id: stone.id,
+    team: stone.team,
+    x: stone.x,
+    y: stone.y,
+    vx: stone.vx,
+    vy: stone.vy,
+    handle: stone.handle,
+    r: stone.r,
+    alive: stone.alive !== false,
+    moving: !!stone.moving,
+    out: stone.out,
+  };
+}
+
 function rest(id, team, x, y, handle) {
   return {
     id,
@@ -468,6 +527,7 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
   let secondAt = -1;
   sim.hitCount = 0;
   sim.hitSpeed = 0;
+  sim.secondSpeed = 0;
   sim.marks = [];
   sim.totalSteps = 0;
   sim.stopStep = 0;
@@ -506,7 +566,10 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
         hitAt = i;
         sim.hitSpeed = approach;
       }
-      if (secondAt < 0 && sim.hitCount >= 2) secondAt = i;
+      if (secondAt < 0 && sim.hitCount >= 2) {
+        secondAt = i;
+        sim.secondSpeed = approach;
+      }
     }
     if (i % 4 === 0 || added > 0) sampleFlight();
     if (until(delivery, sim, i, hitAt, secondAt)) {

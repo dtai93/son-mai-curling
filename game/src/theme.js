@@ -4,6 +4,22 @@ import { PALETTE } from './config.js';
 
 export const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
+/** Label-box width. Shared by the painters and the shot audit so both agree. */
+export function labelWidth(size, value) {
+  const text = String(value == null ? '' : value);
+  let em = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 32) em += 0.34;
+    else if (c === 33 || c === 39 || c === 46 || c === 58 || c === 59 || c === 124 || c === 183) em += 0.36;
+    else if (c >= 48 && c <= 57) em += 0.6;
+    else if (c >= 65 && c <= 90) em += 0.72;
+    else if (c >= 97 && c <= 122) em += 0.55;
+    else em += 0.7;
+  }
+  return Math.ceil(size * em + 8);
+}
+
 export function roundRect(ctx, x, y, w, h, r) {
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
@@ -38,7 +54,7 @@ export function text(ctx, value, x, y, size, color, align, weight) {
 
 export function pill(ctx, label, x, y, size, ink) {
   ctx.font = `700 ${size}px ${SANS}`;
-  const w = ctx.measureText(label).width + 14;
+  const w = labelWidth(size, label) + 14;
   const h = size + 8;
   roundRect(ctx, x, y, w, h, 8);
   ctx.fillStyle = 'rgba(255,255,255,0.88)';

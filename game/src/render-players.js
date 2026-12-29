@@ -3,7 +3,7 @@
 import { PALETTE, SHEET } from './config.js';
 import { shotPaths } from './commentary.js';
 import { drawnRadius, paintGhost } from './render-stones.js';
-import { SANS, roundRect, text } from './theme.js';
+import { SANS, labelWidth, roundRect, text } from './theme.js';
 
 export function paintCrowd(ctx, rect) {
   ctx.fillStyle = '#8C3A22';
@@ -61,21 +61,49 @@ function lantern(ctx, x, y) {
   ctx.fillRect(x - 2, y, 4, 4);
 }
 
-function sweeperSpots(cam, state) {
+export function sweeperSpots(cam, state) {
   const stone = state.delivery;
   if (!stone || !stone.alive || !state.sweeping) return null;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const r = drawnRadius(cam, stone);
-  const scale = 2;
-  // House side of the stone, one each side of the path. Scale 2 is ~86 px tall.
-  // Offsets keep the brooms ahead of the stone and the bodies off the guard and the house.
-  return {
-    upper: { x: sx + 221, y: sy - 43, face: -1, side: 1, scale },
-    lower: { x: sx + 193, y: sy + 151, face: -1, side: 1, scale },
-    sx,
-    sy,
-    r,
+  const speed = Math.hypot(stone.vx, stone.vy) || 1;
+  let ax = stone.vx / speed;
+  let ay = -stone.vy / speed;
+  if (ax < 0.25) {
+    ax = 1;
+    ay = 0;
+  }
+  const len = Math.hypot(ax, ay) || 1;
+  ax /= len;
+  ay /= len;
+  const px = -ay;
+  const py = ax;
+  const scale = 1.45;
+  const broom = r + 30;
+  const along = Math.max(24, r * 0.55);
+  const off = r + 48;
+  const face = ax >= 0 ? 1 : -1;
+  const upper = {
+    x: sx + ax * along - px * off,
+    y: sy + ay * along - py * off,
+    face,
+    side: 1,
+    scale,
+    broom: [sx + ax * broom - px * 14, sy + ay * broom - py * 14],
   };
+  const lower = {
+    x: sx + ax * along + px * off,
+    y: sy + ay * along + py * off,
+    face,
+    side: 1,
+    scale,
+    broom: [sx + ax * broom + px * 14, sy + ay * broom + py * 14],
+  };
+  return { upper, lower, sx, sy, r };
+}
+
+export function sweeperFigureBox(spot) {
+  return figureBox(spot);
 }
 
 function figureBox(spot) {
@@ -84,7 +112,14 @@ function figureBox(spot) {
   const side = spot.side || 1;
   const xs = [-48 * s, 56 * s].map((v) => spot.x + v * face);
   const ys = [-22 * s, 30 * s].map((v) => spot.y + v * side);
-  return { l: Math.min(xs[0], xs[1]), r: Math.max(xs[0], xs[1]), t: Math.min(ys[0], ys[1]), b: Math.max(ys[0], ys[1]) };
+  const box = { l: Math.min(xs[0], xs[1]), r: Math.max(xs[0], xs[1]), t: Math.min(ys[0], ys[1]), b: Math.max(ys[0], ys[1]) };
+  if (spot.broom) {
+    box.l = Math.min(box.l, spot.broom[0] - 12);
+    box.r = Math.max(box.r, spot.broom[0] + 12);
+    box.t = Math.min(box.t, spot.broom[1] - 12);
+    box.b = Math.max(box.b, spot.broom[1] + 12);
+  }
+  return box;
 }
 
 export function reserveSweepers(cam, state, boxes) {
@@ -101,6 +136,10 @@ export function paintSweepers(ctx, cam, state, boxes) {
   const phase = state.broomPhase || 0;
   sweeper(ctx, spots.upper, phase);
   sweeper(ctx, spots.lower, phase + 1.2);
+  broomTo(ctx, spots.upper);
+  broomTo(ctx, spots.lower);
+  broomSpray(ctx, spots.upper.broom[0], spots.upper.broom[1], phase);
+  broomSpray(ctx, spots.lower.broom[0], spots.lower.broom[1], phase + 1.2);
   const upper = figureBox(spots.upper);
   const lower = figureBox(spots.lower);
   if (boxes) {
@@ -109,7 +148,7 @@ export function paintSweepers(ctx, cam, state, boxes) {
   }
   ctx.font = `700 26px ${SANS}`;
   const label = 'HURRY HARD!';
-  const w = ctx.measureText(label).width + 20;
+  const w = labelWidth(26, label) + 20;
   const h = 44;
   const hyPrefer = upper.t - h - 8;
   const slots = [
@@ -201,37 +240,80 @@ function sweeper(ctx, spot, phase) {
   ctx.moveTo(18, 8);
   ctx.lineTo(36, 3);
   ctx.stroke();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(30, 0);
-  ctx.lineTo(44, 1);
-  ctx.stroke();
-  ctx.fillStyle = '#FFFFFF';
-  roundRect(ctx, 40 + blur * 0.15, -8, 14, 16, 3);
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.stroke();
-  for (let i = 0; i < 12; i++) {
-    const ang = -1.05 + (i / 11) * 2.1;
-    const dist = 3 + (i % 4) * 2.2;
-    const px = 49 + Math.cos(ang) * dist * 0.4;
-    const py = 1 + Math.sin(ang) * dist * 0.55;
+  if (!spot.broom) {
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.arc(px, py, i % 3 === 0 ? 2.5 : 1.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(60, 90, 110, 0.85)';
+    ctx.moveTo(30, 0);
+    ctx.lineTo(44, 1);
     ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    roundRect(ctx, 40 + blur * 0.15, -8, 14, 16, 3);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const ang = -1.05 + (i / 11) * 2.1;
+      const dist = 3 + (i % 4) * 2.2;
+      const px = 49 + Math.cos(ang) * dist * 0.4;
+      const py = 1 + Math.sin(ang) * dist * 0.55;
+      ctx.beginPath();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.arc(px, py, i % 3 === 0 ? 2.5 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(60, 90, 110, 0.85)';
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
+function broomTo(ctx, spot) {
+  if (!spot.broom) return;
+  const face = spot.face || 1;
+  const scale = spot.scale || 1;
+  const handX = spot.x + face * 30 * scale;
+  const handY = spot.y;
+  const bx = spot.broom[0];
+  const by = spot.broom[1];
+  ctx.strokeStyle = '#C9A227';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(handX, handY);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  roundRect(ctx, bx - 9, by - 7, 18, 14, 3);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function broomSpray(ctx, x, y, phase) {
+  const shift = Math.sin(phase) * 1.4;
+  for (let i = 0; i < 16; i++) {
+    const ang = -2.5 + (i / 15) * 5;
+    const dist = 14 + (i % 5) * 3.6;
+    const px = x + Math.cos(ang) * dist + 8;
+    const py = y + Math.sin(ang) * dist * 0.62 + shift;
+    ctx.beginPath();
+    ctx.fillStyle = i % 2 === 0 ? '#FFFFFF' : '#D5E9F4';
+    ctx.arc(px, py, i % 3 === 0 ? 3.6 : 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(70, 120, 150, 0.65)';
+    ctx.stroke();
+  }
+}
+
 function shout(ctx, x, y, label) {
   ctx.font = `700 26px ${SANS}`;
-  const w = ctx.measureText(label).width + 20;
+  const w = labelWidth(26, label) + 20;
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 3;
@@ -251,18 +333,20 @@ function shout(ctx, x, y, label) {
   text(ctx, label, x + 12, y + 8, 26, '#FFFFFF', 'left');
 }
 
-export function paintSkip(ctx, cam, state) {
+export function paintSkip(ctx, cam, state, boxes) {
   const bounds = { x: cam.rect.x + 6, y: cam.rect.y + 52, w: cam.rect.w - 12, h: cam.rect.h - 118 };
   const x = Math.min(cam.rect.x + cam.rect.w - 36, cam.rect.x + cam.rect.w - 70);
   const y = cam.rect.y + cam.rect.h - 150;
   skipFigure(ctx, x, y);
   const bubble = 'Mai: SWEEP! Around the guard!';
   ctx.font = `700 20px ${SANS}`;
-  const w = ctx.measureText(bubble).width + 18;
+  const w = labelWidth(20, bubble) + 12;
   const h = 34;
   const discs = stoneDiscs(cam, state);
   const mai = { l: x - 90, t: y - 56, r: x + 30, b: y + 52 };
-  const spot = freeBubble(w, h, bounds, discs, mai, x - 4, y - 36);
+  const pocket = [cam.rect.x + 8, cam.rect.y + cam.rect.h - 92];
+  const pocketClear = !coversDisc(pocket[0], pocket[1], w, h, discs) && !hitsLabel(pocket[0], pocket[1], w, h, boxes);
+  const spot = pocketClear ? pocket : freeBubble(w, h, bounds, discs, mai, x - 4, y - 36, boxes);
   const bx = spot[0];
   const by = spot[1];
   roundRect(ctx, bx, by, w, h, 8);
@@ -273,6 +357,7 @@ export function paintSkip(ctx, cam, state) {
   ctx.stroke();
   text(ctx, bubble, bx + 9, by + 6, 20, PALETTE.ink, 'left');
   bubbleTail(ctx, bx, by, w, h, x - 4, y - 36);
+  if (boxes) boxes.push({ l: bx, t: by, r: bx + w, b: by + h });
 }
 
 function stoneDiscs(cam, state) {
@@ -313,7 +398,16 @@ function coversDisc(x, y, w, h, discs) {
   return false;
 }
 
-function freeBubble(w, h, bounds, discs, mai, tx, ty) {
+function hitsLabel(x, y, w, h, boxes) {
+  const list = boxes || [];
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (x < b.r && x + w > b.l && y < b.b && y + h > b.t) return true;
+  }
+  return false;
+}
+
+function freeBubble(w, h, bounds, discs, mai, tx, ty, boxes) {
   let best = [bounds.x, bounds.y];
   let bestD = 1e9;
   const maxX = bounds.x + bounds.w - w;
@@ -322,6 +416,7 @@ function freeBubble(w, h, bounds, discs, mai, tx, ty) {
     for (let x = bounds.x; x <= maxX; x += 6) {
       if (x < mai.r && x + w > mai.l && y < mai.b && y + h > mai.t) continue;
       if (coversDisc(x, y, w, h, discs)) continue;
+      if (hitsLabel(x, y, w, h, boxes)) continue;
       if (!tailClear(x, y, w, h, tx, ty, discs)) continue;
       const d = Math.hypot(x + w - tx, y + h / 2 - ty);
       if (d < bestD) {
@@ -428,6 +523,31 @@ function skipFigure(ctx, x, y) {
   ctx.restore();
 }
 
+function rotationArrow(ctx, x, y, spin) {
+  const dir = spin >= 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = '#D7263D';
+  ctx.fillStyle = '#D7263D';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  const a0 = dir > 0 ? -0.6 : Math.PI + 0.6;
+  const a1 = dir > 0 ? 2.3 : Math.PI - 2.3;
+  ctx.arc(0, 0, 16, a0, a1, dir < 0);
+  ctx.stroke();
+  const tip = dir > 0 ? a1 : a1;
+  const tx = Math.cos(tip) * 16;
+  const ty = Math.sin(tip) * 16;
+  const tangent = tip + (dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx - Math.cos(tangent) * 8 + Math.cos(tip) * 4, ty - Math.sin(tangent) * 8 + Math.sin(tip) * 4);
+  ctx.lineTo(tx - Math.cos(tangent) * 2 - Math.cos(tip) * 7, ty - Math.sin(tangent) * 2 - Math.sin(tip) * 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export function paintAimLine(ctx, cam, paths, state, boxes) {
   const points = paths.wet.length ? paths.wet : paths.dry;
   if (points.length < 2) return;
@@ -439,34 +559,25 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
+  let moved = false;
   for (let i = 0; i < points.length; i++) {
     const [sx, sy] = cam.toScreen(points[i].x, points[i].y);
-    if (i === 0) ctx.moveTo(sx, sy);
-    else ctx.lineTo(sx, sy);
+    if (!moved) {
+      ctx.moveTo(sx, sy);
+      moved = true;
+    } else ctx.lineTo(sx, sy);
   }
+  ctx.setLineDash([12, 8]);
   ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 4;
   ctx.stroke();
-  const arrowAt = Math.max(1, Math.floor(points.length * 0.72));
-  const prev = points[arrowAt - 1];
-  const next = points[Math.min(points.length - 1, arrowAt + 1)];
-  const [ax, ay] = cam.toScreen(prev.x, prev.y);
-  const [bx, by] = cam.toScreen(next.x, next.y);
-  const ang = Math.atan2(by - ay, bx - ax);
-  const [tx, ty] = cam.toScreen(points[arrowAt].x, points[arrowAt].y);
-  ctx.fillStyle = '#F2D16B';
-  ctx.beginPath();
-  ctx.moveTo(tx + Math.cos(ang) * 16, ty + Math.sin(ang) * 16);
-  ctx.lineTo(tx + Math.cos(ang + 2.4) * 14, ty + Math.sin(ang + 2.4) * 14);
-  ctx.lineTo(tx + Math.cos(ang - 2.4) * 14, ty + Math.sin(ang - 2.4) * 14);
-  ctx.closePath();
-  ctx.fill();
   ctx.restore();
   const end = points[points.length - 1];
   const ghost = paintGhost(ctx, cam, end.x, end.y, team, boxes);
+  rotationArrow(ctx, ghost.sx - ghost.r - 22, ghost.sy - ghost.r + 6, state.spin || 1);
   const label = 'STOPS HERE';
   ctx.font = `700 20px ${SANS}`;
-  const w = ctx.measureText(label).width + 16;
+  const w = labelWidth(20, label) + 16;
   const h = 30;
   const bounds = { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
   const slots = [

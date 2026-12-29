@@ -60,7 +60,7 @@ export function paintCommentary(ctx, state, rect) {
   const parts = line.split(' · ');
   ctx.font = `700 16px ${SANS}`;
   const max = rect.w - 86;
-  if (parts.length > 1 && ctx.measureText(line).width > max && rect.h >= 48) {
+  if (parts.length > 1 && ctx.measureText(line).width > max && rect.h >= 40) {
     text(ctx, parts[0], rect.x + 76, rect.y + 8, 16, PALETTE.ink, 'left');
     text(ctx, parts.slice(1).join(' · '), rect.x + 76, rect.y + 28, 16, PALETTE.ink, 'left');
   } else {
@@ -106,7 +106,7 @@ export function paintCallPanel(ctx, state, rect) {
       ctx.lineTo(x + 346, y + 20);
       ctx.stroke();
     }
-    y += 78;
+    y += 75;
   }
   const rival = rivalIntent(state);
   roundRect(ctx, rect.x + 11, y, 360, 64, 10);
@@ -122,26 +122,54 @@ export function paintCallPanel(ctx, state, rect) {
   text(ctx, 'K', rect.x + 30, y + 22, 18, '#FFFFFF', 'left');
   text(ctx, `${rival.name} · ${rival.team}`, rect.x + 60, y + 8, 18, PALETTE.ink, 'left');
   text(ctx, `plans: ${rival.plan}`, rect.x + 60, y + 34, 16, PALETTE.ink, 'left');
-  y += 72;
-  paintSpark(ctx, state, rect.x + 11, y, 360, 70);
+  y += 68;
+  paintSpark(ctx, state, rect.x + 11, y, 360, 72);
 }
 
 function paintSpark(ctx, state, x, y, w, h) {
   const series = winSeries(state);
-  text(ctx, 'WIN % BY END', x, y, 14, PALETTE.ink, 'left');
-  text(ctx, `${series.now}%`, x + w - 8, y, 22, PALETTE.lacquer, 'right');
   const line = series.hong;
+  text(ctx, 'WIN % BY END', x, y, 13, PALETTE.ink, 'left');
+  const plotT = y + 22;
+  const plotB = y + h - 16;
+  const plotH = Math.max(20, plotB - plotT);
+  ctx.strokeStyle = 'rgba(43, 27, 18, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 18, plotT);
+  ctx.lineTo(x + w - 8, plotT);
+  ctx.moveTo(x + 18, plotB);
+  ctx.lineTo(x + w - 8, plotB);
+  ctx.stroke();
+  text(ctx, '100', x, plotT - 4, 9, PALETTE.ink, 'left');
+  text(ctx, '0', x, plotB - 8, 9, PALETTE.ink, 'left');
   if (line.length < 2) return;
+  const n = line.length;
+  const x0 = x + 28;
+  const x1 = x + w - 14;
   ctx.beginPath();
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 3;
-  for (let i = 0; i < line.length; i++) {
-    const px = x + (w * i) / Math.max(1, line.length - 1);
-    const py = y + h - 8 - ((line[i] - 10) / 80) * (h - 28);
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const px = x0 + ((x1 - x0) * i) / (n - 1);
+    const py = plotB - (Math.max(0, Math.min(100, line[i])) / 100) * plotH;
+    pts.push([px, py]);
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    ctx.beginPath();
+    ctx.arc(pts[i][0], pts[i][1], i === n - 1 ? 4 : 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = i === n - 1 ? PALETTE.lacquer : '#8A6A12';
+    ctx.fill();
+    const lab = `E${i + 1}`;
+    text(ctx, lab, pts[i][0], y + h - 12, 10, PALETTE.ink, 'center');
+  }
+  const last = pts[n - 1];
+  const mark = `${Math.round(line[n - 1])}%`;
+  text(ctx, mark, last[0] - 4, last[1] - 18, 13, PALETTE.lacquer, 'right');
 }
 
 export function paintHud(ctx, state) {
@@ -165,7 +193,7 @@ export function paintHud(ctx, state) {
     const natural = ctx.measureText(label).width;
     const limit = 400;
     ctx.letterSpacing = natural > limit ? `${(limit - natural) / (label.length - 1)}px` : '0px';
-    text(ctx, label, 20, 630, size, '#F2D16B', 'left');
+    text(ctx, label, 20, 622, size, '#F2D16B', 'left');
     ctx.letterSpacing = '0px';
     paintWeightBar(ctx, state, 20, 662, 420, 20);
   } else {
@@ -206,14 +234,29 @@ function paintWeightBar(ctx, state, x, y, w, h, named) {
     ctx.lineTo(tick, y + h);
     ctx.stroke();
   }
+  ctx.font = `700 13px ${SANS}`;
   for (let i = 0; i < 3; i++) {
     const a = x + cuts[i] * w;
     const b = x + cuts[i + 1] * w;
-    if (named !== false && b - a > 36) {
-      const size = b - a < 88 ? 13 : 15;
+    const zoneW = b - a;
+    const label = names[i];
+    const textW = ctx.measureText(label).width;
+    if (named === false) continue;
+    if (zoneW >= textW + 8) {
+      const size = zoneW < 88 ? 13 : 15;
       const mid = (a + b) / 2;
       const ink = mid < mx - 8 ? '#2A0E0A' : '#F2D16B';
-      text(ctx, names[i], mid, y + Math.max(0, (h - size) / 2 - 1), size, ink, 'center');
+      text(ctx, label, mid, y + Math.max(0, (h - size) / 2 - 1), size, ink, 'center');
+    } else {
+      const mid = (a + b) / 2;
+      const ly = y - 18;
+      ctx.strokeStyle = '#F2D16B';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mid, y);
+      ctx.lineTo(mid, ly + 12);
+      ctx.stroke();
+      text(ctx, label, mid, ly - 2, 13, '#F2D16B', 'center');
     }
   }
   ctx.strokeStyle = '#F2D16B';

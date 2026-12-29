@@ -1,9 +1,12 @@
 /** Lacquer Cup celebration after eight ends. */
 
-import { PALETTE, SHEET, SKIPS } from './config.js';
+import { PALETTE, SHEET } from './config.js';
 import { boardRows, drawHammerIcon } from './scoreboard.js';
 import { drawStone } from './render-stones.js';
-import { SANS, panel, roundRect, text } from './theme.js';
+import { mulberry32 } from './random.js';
+import { SANS, labelWidth, panel, roundRect, text } from './theme.js';
+
+export const FINAL_HOUSE = { x: 828, y: 358, diameter: 214 };
 
 export function computeMatchStats(state) {
   const stones = [];
@@ -47,17 +50,20 @@ export function paintCup(ctx, state) {
   const title = winner === 'LEVEL'
     ? `LEVEL AFTER EIGHT · ${hong}–${bach}`
     : `${winner} WINS THE LACQUER CUP · ${hong}–${bach}`;
-  paintTrophy(ctx, 28, 10);
   ctx.font = '700 46px ' + SANS;
   let size = 46;
-  while (size > 44 && ctx.measureText(title).width > 1000) {
+  while (size > 28 && labelWidth(size, title) > 1000) {
     size -= 1;
     ctx.font = `700 ${size}px ${SANS}`;
   }
-  const tw = ctx.measureText(title).width;
+  const tw = labelWidth(size, title);
   const bx = 168;
   const by = 36;
-  roundRect(ctx, bx, by, Math.min(1080, tw + 36), size + 28, 12);
+  const bw = Math.min(1080, tw + 36);
+  const bh = size + 28;
+  paintConfetti(ctx, state, { x: bx, y: by, w: bw, h: bh });
+  paintTrophy(ctx, 28, 10);
+  roundRect(ctx, bx, by, bw, bh, 12);
   ctx.fillStyle = '#5A1410';
   ctx.fill();
   ctx.lineWidth = 3;
@@ -70,7 +76,7 @@ export function paintCup(ctx, state) {
   text(ctx, 'LACQUER CUP', 40, 354, 22, PALETTE.ink, 'left');
   paintBracket(ctx, state, 40, 386, 708, 328);
   panel(ctx, 784, 344, 472, 388);
-  paintFinalHouse(ctx, state, 828, 358, 214);
+  paintFinalHouse(ctx, state, FINAL_HOUSE.x, FINAL_HOUSE.y, FINAL_HOUSE.diameter);
   const stats = computeMatchStats(state);
   const lines = [
     `Draw accuracy ${stats.accuracy}%`,
@@ -83,89 +89,170 @@ export function paintCup(ctx, state) {
 
 function paintBigScore(ctx, state, x, y, w) {
   const rows = boardRows(state);
-  const nameW = 230;
+  const nameW = 248;
   const colW = (w - nameW) / 9;
   const teams = [['hong', 'HỒNG HẠC', '#D7263D'], ['bach', 'BẠCH NGỌC', '#1FA88B']];
-  ctx.font = '700 22px ' + SANS;
+  drawHammerIcon(ctx, x + 10, y + 12, 12);
+  text(ctx, '🔨 = hammer', x + 24, y + 4, 13, PALETTE.ink, 'left');
+  ctx.font = '700 16px ' + SANS;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = PALETTE.ink;
   for (let c = 0; c < 8; c++) {
     const cx = x + nameW + colW * c + colW / 2;
-    ctx.fillText(String(c + 1), cx, y);
+    ctx.fillText(String(c + 1), cx, y + 2);
   }
-  ctx.fillText('TOTAL', x + nameW + colW * 8 + colW / 2, y);
+  ctx.fillText('TOTAL', x + nameW + colW * 8 + colW / 2, y + 2);
   for (let r = 0; r < 2; r++) {
-    const cy = y + 62 + r * 52;
+    const base = y + 28 + r * 58;
+    const hammerY = base + 8;
+    const digitY = base + 38;
     ctx.fillStyle = teams[r][2];
     ctx.beginPath();
-    ctx.arc(x + 14, cy, 13, 0, Math.PI * 2);
+    ctx.arc(x + 14, digitY, 11, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#C9A227';
     ctx.stroke();
-    text(ctx, teams[r][1], x + 34, cy - 14, 26, PALETTE.ink, 'left');
+    text(ctx, teams[r][1], x + 32, digitY - 12, 22, PALETTE.ink, 'left');
     for (let c = 0; c < 8; c++) {
       const row = rows[c];
       const cx = x + nameW + colW * c + colW / 2;
+      if (row && row.hammer === teams[r][0]) drawHammerIcon(ctx, cx, hammerY, 12);
       const value = row ? (teams[r][0] === 'hong' ? row.hong : row.bach) : '';
-      if (row && row.hammer === teams[r][0]) drawHammerIcon(ctx, cx, cy - 28, 20);
-      ctx.font = '700 32px ' + SANS;
+      ctx.font = '700 28px ' + SANS;
       ctx.fillStyle = PALETTE.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(value == null || value === '' ? '·' : String(value), cx, cy);
+      ctx.fillText(value == null || value === '' ? '·' : String(value), cx, digitY);
     }
     const total = teams[r][0] === 'hong' ? state.totals.hong : state.totals.bach;
-    ctx.font = '700 36px ' + SANS;
+    ctx.font = '700 30px ' + SANS;
     ctx.fillStyle = PALETTE.lacquer;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(total), x + nameW + colW * 8 + colW / 2, cy);
+    ctx.fillText(String(total), x + nameW + colW * 8 + colW / 2, digitY);
   }
 }
 
+function bracketRounds(state) {
+  const results = (state.cup && state.cup.results) || [];
+  const totals = state.totals || { hong: 0, bach: 0 };
+  const known = {
+    mai: ['MAI', 'drawer'],
+    vang: ['LAN', 'gambler'],
+    khoi: ['KHÓI', 'hitter'],
+  };
+  if (state.shotName === 'cup' || state.shotName === 'summary') {
+    const mai = results.find((row) => row.skip === 'mai') || { hong: 0, bach: 0 };
+    const vang = results.find((row) => row.skip === 'vang') || { hong: 0, bach: 0 };
+    return [
+      { round: 'R1', name: 'MAI', role: 'drawer', hong: mai.hong, bach: mai.bach },
+      { round: 'R2', name: 'LAN', role: 'gambler', hong: vang.hong, bach: vang.bach },
+      { round: 'FINAL', name: 'KHÓI', role: 'hitter', hong: totals.hong, bach: totals.bach },
+    ];
+  }
+  const rounds = [];
+  for (let i = 0; i < results.length && rounds.length < 3; i++) {
+    const row = results[i];
+    const who = known[row.skip] || [String(row.skip || 'SKIP').toUpperCase(), 'skip'];
+    const label = rounds.length === 2 || (i === results.length - 1 && state.phase === 'over') ? 'FINAL' : (rounds.length === 0 ? 'R1' : 'R2');
+    rounds.push({ round: label, name: who[0], role: who[1], hong: row.hong, bach: row.bach });
+  }
+  if (!rounds.length) {
+    const rival = known[state.personality] || ['KHÓI', 'hitter'];
+    rounds.push({ round: 'FINAL', name: rival[0], role: rival[1], hong: totals.hong, bach: totals.bach });
+  }
+  return rounds;
+}
+
 function paintBracket(ctx, state, x, y, w, h) {
-  const roles = { mai: 'drawer', khoi: 'hitter', vang: 'gambler' };
-  const opps = [SKIPS[0], SKIPS[1], SKIPS[2]];
-  const rounds = ['R1', 'R2', 'R3'];
-  const labels = opps.map((skip) => `${skip.name.replace('Skip ', '').toUpperCase()} · ${roles[skip.id] || 'skip'}`);
-  const slotH = Math.max(72, Math.min(84, Math.floor((h - 36) * 0.42)));
-  const champW = 150;
-  const conn = 36;
-  const slotW = Math.max(150, Math.min(176, Math.floor((w - champW - conn * 3) / 3)));
-  const topY = y + 30;
-  const botY = y + h - slotH;
-  ctx.font = `700 22px ${SANS}`;
-  let nameSize = 22;
-  while (nameSize > 16 && ctx.measureText('HỒNG HẠC').width > slotW - 52) nameSize -= 1;
-  let oppSize = 20;
-  ctx.font = `700 ${oppSize}px ${SANS}`;
-  for (let i = 0; i < labels.length; i++) {
-    while (oppSize > 16 && ctx.measureText(labels[i]).width > slotW - 24) oppSize -= 1;
+  const rounds = bracketRounds(state);
+  const champW = 124;
+  const conn = 18;
+  const n = rounds.length;
+  const colW = Math.max(120, Math.floor((w - champW - conn * n) / n));
+  const boxH = 64;
+  const gap = 8;
+  const pairH = boxH * 2 + gap;
+  const topY = y + Math.max(22, Math.floor((h - pairH) / 2));
+  const botY = topY + boxH + gap;
+  for (let i = 0; i < n; i++) {
+    const sx = x + i * (colW + conn);
+    const pair = orderedPair(rounds[i]);
+    text(ctx, rounds[i].round, sx, topY - 22, 15, PALETTE.ink, 'left');
+    scoreBox(ctx, sx, topY, colW, boxH, true, pair[0]);
+    scoreBox(ctx, sx, botY, colW, boxH, false, pair[1]);
+    const fromX = sx + colW;
+    const toX = i === n - 1 ? x + n * (colW + conn) : sx + colW + conn;
+    advance(ctx, fromX, topY + boxH / 2, toX, topY + boxH / 2, botY + boxH / 2);
   }
-  for (let i = 0; i < 3; i++) {
-    const sx = x + i * (slotW + conn);
-    text(ctx, rounds[i], sx, y, 20, PALETTE.ink, 'left');
-    slot(ctx, sx, topY, slotW, slotH, true);
-    teamPip(ctx, sx + 20, topY + slotH / 2, 11);
-    text(ctx, 'HỒNG HẠC', sx + 38, topY + (slotH - nameSize) / 2 - 2, nameSize, PALETTE.ink, 'left');
-    slot(ctx, sx, botY, slotW, slotH, false);
-    text(ctx, labels[i], sx + 12, botY + (slotH - oppSize) / 2 - 2, oppSize, PALETTE.ink, 'left');
-    const y1 = topY + slotH / 2;
-    const y2 = botY + slotH / 2;
-    const dest = sx + slotW + conn;
-    pairConnector(ctx, sx + slotW, y1, y2, dest, y1);
-  }
-  const champX = x + 3 * (slotW + conn);
-  const champY = topY;
-  roundRect(ctx, champX, champY, champW, slotH, 16);
+  const champX = x + n * (colW + conn);
+  const champH = pairH;
+  roundRect(ctx, champX, topY, champW, champH, 12);
   ctx.fillStyle = '#F2D16B';
   ctx.fill();
   ctx.lineWidth = 4;
   ctx.strokeStyle = '#2A0E0A';
   ctx.stroke();
-  text(ctx, 'CHAMPION', champX + 14, champY + (slotH - 20) / 2 - 2, 20, '#2A0E0A', 'left');
+  ctx.save();
+  ctx.translate(champX + champW / 2 - 26, topY + 4);
+  ctx.scale(0.4, 0.4);
+  paintTrophy(ctx, 0, 0);
+  ctx.restore();
+  text(ctx, 'CHAMPION', champX + champW / 2, topY + champH - 24, 14, '#2A0E0A', 'center');
+}
+
+function orderedPair(round) {
+  const hong = { name: 'HỒNG HẠC', role: '', score: round.hong, team: 'hong' };
+  const opp = { name: round.name, role: round.role, score: round.bach, team: 'bach' };
+  if ((round.bach || 0) > (round.hong || 0)) return [opp, hong];
+  return [hong, opp];
+}
+
+function scoreBox(ctx, x, y, w, h, gold, side) {
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fillStyle = gold ? '#F2D16B' : '#FFF8EC';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = gold ? '#8A6A12' : '#2A0E0A';
+  ctx.stroke();
+  const pip = side.team === 'bach' ? '#1FA88B' : '#D7263D';
+  ctx.beginPath();
+  ctx.arc(x + 16, y + h / 2, 8, 0, Math.PI * 2);
+  ctx.fillStyle = pip;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  const nameY = side.role ? y + 10 : y + (h - 16) / 2;
+  text(ctx, side.name, x + 30, nameY, 14, PALETTE.ink, 'left');
+  if (side.role) text(ctx, side.role, x + 30, y + 32, 12, '#5A3A28', 'left');
+  text(ctx, String(side.score), x + w - 10, y + (h - 22) / 2, 22, PALETTE.lacquer, 'right');
+}
+
+function advance(ctx, x0, y0, x1, y1, yBot) {
+  const mid = x0 + Math.max(8, Math.floor((x1 - x0) / 2));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#2A0E0A';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(mid, y0);
+  ctx.lineTo(mid, y1);
+  ctx.lineTo(x1, y1);
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x0, yBot);
+  ctx.stroke();
+  ctx.strokeStyle = '#C9A227';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(mid, y0);
+  ctx.lineTo(mid, y1);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
 }
 
 function slot(ctx, x, y, w, h, gold) {
@@ -208,6 +295,25 @@ function pairConnector(ctx, xRight, yTop, yBot, destX, destY) {
   ctx.lineTo(elbow, yTop);
   ctx.lineTo(destX, destY);
   ctx.stroke();
+}
+
+function paintConfetti(ctx, state, titleBox) {
+  const rand = mulberry32(((state && state.seed) || 1) + 404);
+  ctx.save();
+  for (let i = 0; i < 80; i++) {
+    const x = 8 + rand() * 1264;
+    const y = 6 + rand() * 140;
+    const speck = 2 + rand() * 3.2;
+    const tall = 0.55 + rand() * 0.7;
+    const gold = rand() > 0.45;
+    const onTrophy = x >= 16 && x <= 168 && y <= 148;
+    const box = titleBox;
+    const onTitle = box && x >= box.x - 6 && x <= box.x + box.w + 6 && y >= box.y - 6 && y <= box.y + box.h + 6;
+    if (onTrophy || onTitle || y > 148) continue;
+    ctx.fillStyle = gold ? '#F2D16B' : '#C9A227';
+    ctx.fillRect(x, y, speck, speck * tall);
+  }
+  ctx.restore();
 }
 
 function paintTrophy(ctx, x, y) {
@@ -291,13 +397,17 @@ function paintFinalHouse(ctx, state, x, y, diameter) {
   ctx.moveTo(cx, cy - diameter / 2);
   ctx.lineTo(cx, cy + diameter / 2);
   ctx.stroke();
+  ctx.beginPath();
+  ctx.rect(x - 8, y - 8, diameter + 16, diameter + 16);
+  ctx.clip();
   const stones = (state && state.stones) || [];
   for (let i = 0; i < stones.length; i++) {
     const stone = stones[i];
     if (!stone.alive) continue;
     const sx = cx + (stone.x - SHEET.teeX) * ppm;
     const sy = cy - stone.y * ppm;
-    drawStone(ctx, sx, sy, 32, stone.team, stone.handle, 1);
+    const stoneR = Math.max(3, SHEET.stoneR * ppm);
+    drawStone(ctx, sx, sy, stoneR, stone.team, stone.handle, 1);
   }
   ctx.restore();
 }

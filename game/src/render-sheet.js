@@ -35,16 +35,16 @@ export function fullCamera(rect) {
   return cam;
 }
 
-/** House close-up, tee centred, one warm ice. Diameter is the 12-ft circle. */
+/** House through the end board. Ice stops 1.8 m behind the back line. */
 export function replayCamera(rect) {
-  const diameter = 400;
-  const ppm = diameter / (SHEET.houseR * 2);
-  const xStart = SHEET.teeX - (rect.w / 2) / ppm;
-  const xEnd = xStart + rect.w / ppm;
-  const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
+  const board = 22;
+  const xStart = 31.4;
+  const xEnd = SHEET.backX + 1.8;
+  const ppm = (rect.w - board - 8) / (xEnd - xStart);
+  const cam = makeCam(ppm, rect.x + 4, rect.y + rect.h / 2, xStart, xEnd, rect);
   cam.fillIce = true;
-  cam.warmAll = true;
-  cam.stoneDraw = 44 / (SHEET.stoneR * ppm);
+  cam.board = board;
+  cam.stoneDraw = 1;
   return cam;
 }
 
@@ -188,40 +188,68 @@ function paintBed(ctx, cam, state, detailed) {
     ctx.arc(x, y + h - board / 2, 1.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  if (detailed) {
-    ctx.fillStyle = 'rgba(201, 162, 39, 0.16)';
-    if (cam.warmAll) {
-      ctx.fillRect(left, y + board, right - left, Math.max(0, h - board * 2));
-    } else {
-      const a = cam.toScreen(SHEET.hogX, SHEET.sideLine);
-      const b = cam.toScreen(SHEET.teeX, -SHEET.sideLine);
-      const top = Math.max(y + board, Math.min(a[1], b[1]));
-      const bot = Math.min(y + h - board, Math.max(a[1], b[1]));
-      ctx.fillRect(a[0], top, b[0] - a[0], Math.max(0, bot - top));
+  if (detailed && !cam.board) {
+    const hog = cam.toScreen(SHEET.hogX, SHEET.sideLine);
+    const front = cam.toScreen(SHEET.teeX - SHEET.houseR, -SHEET.sideLine);
+    const top = Math.max(y + board, Math.min(hog[1], front[1]));
+    const bot = Math.min(y + h - board, Math.max(hog[1], front[1]));
+    const x0 = Math.max(left, Math.min(hog[0], front[0]));
+    const x1 = Math.min(right, Math.max(hog[0], front[0]));
+    ctx.fillStyle = 'rgba(150, 196, 220, 0.55)';
+    ctx.fillRect(x0, top, Math.max(0, x1 - x0), Math.max(0, bot - top));
+    ctx.strokeStyle = 'rgba(31, 95, 191, 0.35)';
+    ctx.lineWidth = 2;
+    const bands = 7;
+    for (let i = 1; i < bands; i++) {
+      const yy = top + ((bot - top) * i) / bands;
+      ctx.beginPath();
+      ctx.moveTo(x0, yy);
+      ctx.lineTo(x1, yy);
+      ctx.stroke();
     }
+  }
+  if (cam.board) {
+    const woodX = rect.x + rect.w - cam.board;
+    const wood = ctx.createLinearGradient(woodX, y, woodX + cam.board, y);
+    wood.addColorStop(0, '#5A3A28');
+    wood.addColorStop(0.45, '#3A2418');
+    wood.addColorStop(1, '#1C100C');
+    ctx.fillStyle = wood;
+    ctx.fillRect(woodX, y, cam.board, h);
+    ctx.fillStyle = '#C9A227';
+    ctx.fillRect(woodX, y, 3, h);
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);
 }
 
-function paintStripStones(ctx, cam, state) {
+/** Every alive stone, including the one in motion. Radius shrinks so the strip cannot merge two. */
+export function stripDraw(cam, state) {
+  const stones = [];
   const list = (state && state.stones) || [];
-  const drawn = [];
+  for (let i = 0; i < list.length; i++) if (list[i].alive) stones.push(list[i]);
+  const pts = [];
+  for (let i = 0; i < stones.length; i++) pts.push(cam.toScreen(stones[i].x, stones[i].y));
+  let min = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      const dist = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+      if (dist < min) min = dist;
+    }
+  }
+  const radius = min < Infinity ? Math.min(6, (min - 2) / 2) : 6;
+  return { stones, pts, radius: radius > 0 ? radius : 1 };
+}
+
+function paintStripStones(ctx, cam, state) {
+  const drawn = stripDraw(cam, state);
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x + 4, cam.rect.y + 4, cam.rect.w - 8, cam.rect.h - 8);
   ctx.clip();
-  for (let i = 0; i < list.length; i++) {
-    const stone = list[i];
-    if (!stone.alive) continue;
-    const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    let blob = false;
-    for (let j = 0; j < drawn.length; j++) {
-      if (Math.hypot(sx - drawn[j][0], sy - drawn[j][1]) < 13) blob = true;
-    }
-    if (blob) continue;
-    drawn.push([sx, sy]);
-    drawStone(ctx, sx, sy, 7, stone.team, stone.handle, 1);
+  for (let i = 0; i < drawn.stones.length; i++) {
+    const stone = drawn.stones[i];
+    drawStone(ctx, drawn.pts[i][0], drawn.pts[i][1], drawn.radius, stone.team, stone.handle, 1);
   }
   ctx.restore();
 }
