@@ -10,26 +10,29 @@ import { SANS, button, panel, roundRect, text } from './theme.js';
 const CAPTION = 'Real curl & sweep physics · 8 shot calls · Skip AI forecast · Lacquer memory lanes · Hammer & last-stone tactics';
 
 export function paintTop(ctx, state) {
-  ctx.fillStyle = PALETTE.deep;
+  const bar = ctx.createLinearGradient(0, 0, 0, 56);
+  bar.addColorStop(0, '#2A0E0A');
+  bar.addColorStop(1, '#5A1410');
+  ctx.fillStyle = bar;
   ctx.fillRect(0, 0, 1280, 56);
-  ctx.fillStyle = PALETTE.gold;
+  ctx.fillStyle = '#C9A227';
   ctx.fillRect(0, 54, 1280, 2);
   ctx.font = `700 30px ${SANS}`;
   ctx.letterSpacing = '1.5px';
-  text(ctx, 'SƠN MÀI CURLING', 16, 4, 30, PALETTE.goldBright, 'left');
+  text(ctx, 'SƠN MÀI CURLING', 16, 4, 30, '#F2D16B', 'left');
   ctx.letterSpacing = '0px';
-  text(ctx, 'Gold lanes remember every sweep', 16, 36, 14, PALETTE.ivory, 'left', '600');
+  text(ctx, 'Gold lanes remember every sweep', 16, 36, 14, '#FFF8EC', 'left', '600');
   paintLineScore(ctx, state, 400, 6, 480, 44, 18);
   const hong = state.totals ? state.totals.hong : 0;
   const bach = state.totals ? state.totals.bach : 0;
   const tied = hong === bach;
   const headline = tied ? `END ${state.end} · TIED ${hong}–${bach}` : `END ${state.end} · ${hong}–${bach}`;
-  text(ctx, headline, 940, 8, 24, '#FFFFFF', 'left');
-  text(ctx, `SHOT CLOCK ${formatClock(state.shotClock == null ? 90 : state.shotClock)}`, 940, 34, 16, PALETTE.goldBright, 'left');
+  text(ctx, headline, 940, 8, 24, '#FFF8EC', 'left');
+  text(ctx, `SHOT CLOCK ${formatClock(state.shotClock == null ? 90 : state.shotClock)}`, 940, 34, 16, '#F2D16B', 'left');
 }
 
 export function paintCaption(ctx) {
-  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fillStyle = '#5A1410';
   ctx.fillRect(0, 744, 1280, 56);
   ctx.font = `700 22px ${SANS}`;
   let size = 22;
@@ -38,7 +41,7 @@ export function paintCaption(ctx) {
     size = 20;
     ctx.font = `700 ${size}px ${SANS}`;
   }
-  text(ctx, CAPTION, 640, 744 + (56 - size) / 2, size, PALETTE.ivory, 'center');
+  text(ctx, CAPTION, 640, 744 + (56 - size) / 2, size, '#F2D16B', 'center');
 }
 
 export function paintCommentary(ctx, state, rect) {
@@ -54,7 +57,21 @@ export function paintCommentary(ctx, state, rect) {
   ctx.fillStyle = PALETTE.lacquer;
   ctx.fill();
   text(ctx, 'LIVE', rect.x + 16, rect.y + 12, 16, '#FFFFFF', 'left');
-  text(ctx, line, rect.x + 76, rect.y + 11, 17, PALETTE.ink, 'left');
+  const parts = line.split(' · ');
+  ctx.font = `700 16px ${SANS}`;
+  const max = rect.w - 86;
+  if (parts.length > 1 && ctx.measureText(line).width > max && rect.h >= 48) {
+    text(ctx, parts[0], rect.x + 76, rect.y + 8, 16, PALETTE.ink, 'left');
+    text(ctx, parts.slice(1).join(' · '), rect.x + 76, rect.y + 28, 16, PALETTE.ink, 'left');
+  } else {
+    let size = 17;
+    ctx.font = `700 ${size}px ${SANS}`;
+    while (size > 13 && ctx.measureText(line).width > max) {
+      size -= 1;
+      ctx.font = `700 ${size}px ${SANS}`;
+    }
+    text(ctx, line, rect.x + 76, rect.y + 11, size, PALETTE.ink, 'left');
+  }
 }
 
 export function paintCallPanel(ctx, state, rect) {
@@ -128,11 +145,13 @@ function paintSpark(ctx, state, x, y, w, h) {
 }
 
 export function paintHud(ctx, state) {
-  ctx.fillStyle = PALETTE.ivory;
+  const hud = ctx.createLinearGradient(0, 616, 0, 744);
+  hud.addColorStop(0, '#5A1410');
+  hud.addColorStop(1, '#2A0E0A');
+  ctx.fillStyle = hud;
   ctx.fillRect(0, 616, 1280, 128);
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 617.5, 1277, 121);
+  ctx.fillStyle = '#C9A227';
+  ctx.fillRect(0, 616, 1280, 2);
   const call = activeCall(state);
   const pct = Math.round((state.weight || 0) * 100);
   if (call.id === 'come') {
@@ -146,49 +165,61 @@ export function paintHud(ctx, state) {
     const natural = ctx.measureText(label).width;
     const limit = 400;
     ctx.letterSpacing = natural > limit ? `${(limit - natural) / (label.length - 1)}px` : '0px';
-    text(ctx, label, 20, 630, size, PALETTE.ink, 'left');
+    text(ctx, label, 20, 630, size, '#F2D16B', 'left');
     ctx.letterSpacing = '0px';
     paintWeightBar(ctx, state, 20, 662, 420, 20);
   } else {
-    text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, PALETTE.ink, 'left');
+    text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, '#F2D16B', 'left');
     paintWeightBar(ctx, state, 20, 658, 420, 22);
   }
   paintDial(ctx, state, 460, 624);
   const paths = shotPaths(state);
   const bend = pathBend(paths.wet, paths.dry);
   const sweep = Math.round((state.sweepHeat || 0) * 100);
-  text(ctx, `SWEEP ${sweep}% · line bends +${bend.toFixed(1)} m`, 610, 624, 18, PALETTE.ink, 'left');
+  text(ctx, `SWEEP ${sweep}% · line bends +${bend.toFixed(1)} m`, 610, 624, 18, '#F2D16B', 'left');
   roundRect(ctx, 610, 658, 300, 22, 8);
-  ctx.fillStyle = '#E7D7C4';
+  ctx.fillStyle = '#1A0C09';
   ctx.fill();
   roundRect(ctx, 610, 658, 300 * Math.max(0, Math.min(1, state.sweepHeat || 0)), 22, 8);
-  ctx.fillStyle = PALETTE.gold;
+  ctx.fillStyle = '#C9A227';
   ctx.fill();
-  text(ctx, 'STONES LEFT', 930, 624, 14, PALETTE.ink, 'left');
+  text(ctx, 'STONES LEFT', 930, 624, 14, '#F2D16B', 'left');
   paintRocks(ctx, state, 930, 648);
-  text(ctx, 'MOUSE aim · HOLD/RELEASE throw · A/D curl · SPACE sweep · R replay · P pause', 20, 712, 15, PALETTE.ink, 'left', '600');
+  text(ctx, 'MOUSE aim · HOLD/RELEASE throw · A/D curl · SPACE sweep · R replay · P pause', 20, 712, 15, '#FFF8EC', 'left', '600');
 }
 
 function paintWeightBar(ctx, state, x, y, w, h, named) {
   const bounds = weightZoneBounds();
   const cuts = [0, bounds.draw, bounds.take, 1];
   const names = ['GUARD', 'DRAW', 'TAKEOUT'];
-  const colors = ['#F3D2C9', '#F2D16B', '#E7D7C4'];
+  const mx = x + (state.weight || 0) * w;
+  ctx.fillStyle = '#1A0C09';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#C9A227';
+  ctx.fillRect(x, y, Math.max(0, mx - x), h);
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 3; i++) {
+    const tick = x + cuts[i] * w;
+    ctx.beginPath();
+    ctx.moveTo(tick, y);
+    ctx.lineTo(tick, y + h);
+    ctx.stroke();
+  }
   for (let i = 0; i < 3; i++) {
     const a = x + cuts[i] * w;
     const b = x + cuts[i + 1] * w;
-    ctx.fillStyle = colors[i];
-    ctx.fillRect(a, y, Math.max(0, b - a), h);
     if (named !== false && b - a > 36) {
-      const size = b - a < 88 ? 14 : 16;
-      text(ctx, names[i], (a + b) / 2, y + Math.max(0, (h - size) / 2 - 1), size, PALETTE.ink, 'center');
+      const size = b - a < 88 ? 13 : 15;
+      const mid = (a + b) / 2;
+      const ink = mid < mx - 8 ? '#2A0E0A' : '#F2D16B';
+      text(ctx, names[i], mid, y + Math.max(0, (h - size) / 2 - 1), size, ink, 'center');
     }
   }
-  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.strokeStyle = '#F2D16B';
   ctx.lineWidth = 2;
   ctx.strokeRect(x, y, w, h);
-  const mx = x + (state.weight || 0) * w;
-  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fillStyle = '#F2D16B';
   ctx.beginPath();
   ctx.moveTo(mx, y - 4);
   ctx.lineTo(mx - 6, y - 14);
@@ -231,8 +262,8 @@ function paintSweepCarry(ctx, state, x, y, w, h, mx) {
   let wetX = head + 6;
   if (wetX + wetW > x + w) wetX = x + w - wetW;
   if (wetX < dryX + dryW + 8) wetX = dryX + dryW + 8;
-  text(ctx, dry, dryX, base - 7, 14, PALETTE.ink, 'left');
-  text(ctx, wet, wetX, base - 7, 14, PALETTE.ink, 'left');
+  text(ctx, dry, dryX, base - 7, 14, '#F2D16B', 'left');
+  text(ctx, wet, wetX, base - 7, 14, '#FFF8EC', 'left');
 }
 
 function stopWord(points) {
@@ -253,13 +284,13 @@ function paintDial(ctx, state, x, y) {
   const r = 24;
   ctx.beginPath();
   ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2);
-  ctx.fillStyle = out ? '#E7D7C4' : PALETTE.goldBright;
+  ctx.fillStyle = out ? '#3A221C' : '#F2D16B';
   ctx.fill();
   ctx.beginPath();
   ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2);
-  ctx.fillStyle = out ? PALETTE.goldBright : '#E7D7C4';
+  ctx.fillStyle = out ? '#F2D16B' : '#3A221C';
   ctx.fill();
-  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.strokeStyle = '#F2D16B';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -268,9 +299,9 @@ function paintDial(ctx, state, x, y) {
   const inW = ctx.measureText('IN').width;
   const gap = 6;
   const labelY = cy - 7;
-  text(ctx, 'IN', cx - r - gap - inW, labelY, 14, PALETTE.ink, 'left');
-  text(ctx, 'OUT', cx + r + gap, labelY, 14, PALETTE.ink, 'left');
-  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', x + 4, y + 56, 16, PALETTE.ink, 'left');
+  text(ctx, 'IN', cx - r - gap - inW, labelY, 14, '#F2D16B', 'left');
+  text(ctx, 'OUT', cx + r + gap, labelY, 14, '#F2D16B', 'left');
+  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', x + 4, y + 56, 16, '#FFF8EC', 'left');
   button(state.ui && state.ui.buttons, 'spin:1', x, y + 4, 36, 48);
   button(state.ui && state.ui.buttons, 'spin:-1', x + 36, y + 4, 36, 48);
 }
@@ -279,7 +310,7 @@ function paintRocks(ctx, state, x, y) {
   const teams = [['hong', 'HỒNG'], ['bach', 'BẠCH']];
   for (let t = 0; t < 2; t++) {
     const left = remainingRocks(state, teams[t][0]);
-    text(ctx, teams[t][1], x + t * 160, y, 16, PALETTE.ink, 'left');
+    text(ctx, teams[t][1], x + t * 160, y, 16, '#FFF8EC', 'left');
     for (let i = 0; i < SHEET.rocksPerTeam; i++) {
       const cx = x + t * 160 + 8 + (i % 4) * 22;
       const cy = y + 24 + Math.floor(i / 4) * 20;
@@ -288,8 +319,11 @@ function paintRocks(ctx, state, x, y) {
       if (i < left) {
         ctx.fillStyle = teams[t][0] === 'hong' ? '#D7263D' : '#1FA88B';
         ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#F2D16B';
+        ctx.stroke();
       } else {
-        ctx.strokeStyle = '#B7A89A';
+        ctx.strokeStyle = '#F2D16B';
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -298,11 +332,13 @@ function paintRocks(ctx, state, x, y) {
 }
 
 export function paintReplayBar(ctx, state) {
-  ctx.fillStyle = PALETTE.ivory;
+  const hud = ctx.createLinearGradient(0, 616, 0, 744);
+  hud.addColorStop(0, '#5A1410');
+  hud.addColorStop(1, '#2A0E0A');
+  ctx.fillStyle = hud;
   ctx.fillRect(0, 616, 1280, 128);
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 617.5, 1277, 121);
+  ctx.fillStyle = '#C9A227';
+  ctx.fillRect(0, 616, 1280, 2);
   const bar = state.replayBar || { head: 0.5, ticks: [0.4, 0.6], speed: 0.25 };
   const rawTicks = (bar.ticks || []).slice(0, 2);
   let shown = rawTicks.slice();
@@ -323,74 +359,79 @@ export function paintReplayBar(ctx, state) {
     shown = [shown0, shown1];
   }
   roundRect(ctx, 24, 648, 36, 36, 8);
-  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fillStyle = '#F2D16B';
   ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(34, 658, 6, 16);
   ctx.fillRect(44, 658, 6, 16);
   const x = 80;
   const w = 1100;
-  ctx.fillStyle = '#E7D7C4';
-  ctx.fillRect(x, 662, w, 8);
+  ctx.fillStyle = '#1A0C09';
+  ctx.fillRect(x, 658, w, 10);
+  ctx.fillStyle = '#C9A227';
+  ctx.fillRect(x, 658, Math.max(0, head) * w, 10);
   for (let i = 0; i < shown.length; i++) {
     const tx = x + shown[i] * w;
-    ctx.fillStyle = PALETTE.lacquer;
-    ctx.fillRect(tx - 2, 652, 4, 28);
+    ctx.fillStyle = '#F2D16B';
+    ctx.fillRect(tx - 3, 648, 6, 32);
   }
   const hx = x + head * w;
-  ctx.fillStyle = PALETTE.gold;
+  ctx.fillStyle = '#FFF8EC';
   ctx.beginPath();
-  ctx.arc(hx, 666, 9, 0, Math.PI * 2);
+  ctx.arc(hx, 663, 10, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 3;
   ctx.stroke();
-  text(ctx, 'IMPACT 1 · IMPACT 2', x, 692, 16, PALETTE.ink, 'left');
+  text(ctx, 'IMPACT 1 · IMPACT 2', x, 692, 18, '#F2D16B', 'left');
   roundRect(ctx, 80 + w - 90, 628, 90, 28, 8);
-  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillStyle = '#F2D16B';
   ctx.fill();
-  text(ctx, `${(bar.speed || 0.25).toFixed(2)}×`, 80 + w - 78, 632, 16, PALETTE.ink, 'left');
+  text(ctx, `${(bar.speed || 0.25).toFixed(2)}×`, 80 + w - 78, 632, 16, '#2A0E0A', 'left');
 }
 
 export function paintAimCards(ctx, state) {
-  const cards = [16, 440, 864];
-  for (let i = 0; i < 3; i++) panel(ctx, cards[i], 498, 400, 110);
-  text(ctx, '1 · CHOOSE SHOT', 28, 506, 18, PALETTE.ink, 'left');
-  let x = 28;
-  let y = 528;
+  const x0 = 898;
+  const w = 360;
+  panel(ctx, x0, 206, w, 210);
+  text(ctx, '1 · CHOOSE SHOT', x0 + 14, 214, 20, PALETTE.ink, 'left');
+  let x = x0 + 14;
+  let y = 246;
   const active = activeCall(state);
   for (let i = 0; i < CALLS.length; i++) {
     const call = CALLS[i];
     ctx.font = '700 16px ' + SANS;
-    const w = ctx.measureText(call.name.toUpperCase()).width + 14;
-    if (x + w > 404) {
-      x = 28;
-      y += 24;
+    const cw = ctx.measureText(call.name.toUpperCase()).width + 16;
+    if (x + cw > x0 + w - 12) {
+      x = x0 + 14;
+      y += 30;
     }
     const on = call.id === active.id;
-    roundRect(ctx, x, y, w, 22, 8);
+    roundRect(ctx, x, y, cw, 26, 8);
     ctx.fillStyle = on ? PALETTE.goldBright : '#FFFFFF';
     ctx.fill();
     ctx.lineWidth = on ? 3 : 1;
     ctx.strokeStyle = on ? PALETTE.lacquer : PALETTE.gold;
     ctx.stroke();
-    text(ctx, call.name.toUpperCase(), x + 7, y + 2, 16, PALETTE.ink, 'left');
-    button(state.ui && state.ui.buttons, `call:${call.id}`, x, y, w, 22);
-    x += w + 6;
+    text(ctx, call.name.toUpperCase(), x + 8, y + 4, 16, PALETTE.ink, 'left');
+    button(state.ui && state.ui.buttons, `call:${call.id}`, x, y, cw, 26);
+    x += cw + 6;
   }
-  text(ctx, '2 · SET WEIGHT & TURN', 452, 506, 18, PALETTE.ink, 'left');
-  paintWeightBar(ctx, state, 452, 548, 250, 18, false);
+  panel(ctx, x0, 414, w, 88);
+  text(ctx, '2 · SET WEIGHT & TURN', x0 + 14, 420, 18, PALETTE.ink, 'left');
+  paintWeightBar(ctx, state, x0 + 14, 452, 200, 16, false);
   const out = (state.spin || 1) < 0;
-  chip(ctx, state, 'IN', 716, 540, 48, 28, !out, 'spin:1');
-  chip(ctx, state, 'OUT', 770, 540, 56, 28, out, 'spin:-1');
-  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', 716, 574, 16, PALETTE.ink, 'left');
-  text(ctx, '3 · DIFFICULTY', 876, 506, 18, PALETTE.ink, 'left');
+  chip(ctx, state, 'IN', x0 + 224, 446, 52, 28, !out, 'spin:1');
+  chip(ctx, state, 'OUT', x0 + 282, 446, 60, 28, out, 'spin:-1');
+  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', x0 + 224, 478, 15, PALETTE.ink, 'left');
+  panel(ctx, x0, 510, w, 98);
+  text(ctx, '3 · DIFFICULTY', x0 + 14, 516, 18, PALETTE.ink, 'left');
   const modes = [['EASY', 'easy'], ['CLUB', 'club'], ['MASTER', 'master']];
   for (let i = 0; i < modes.length; i++) {
     const on = (state.difficulty || 'club') === modes[i][1];
-    chip(ctx, state, modes[i][0], 876 + i * 120, 540, 110, 28, on, `diff:${modes[i][1]}`);
+    chip(ctx, state, modes[i][0], x0 + 14 + i * 114, 544, 108, 28, on, `diff:${modes[i][1]}`);
   }
-  text(ctx, 'In-turn curls up — aim below', 876, 578, 16, PALETTE.ink, 'left');
+  text(ctx, 'In-turn curls up — aim below', x0 + 14, 578, 16, PALETTE.ink, 'left');
 }
 
 function chip(ctx, state, label, x, y, w, h, on, id) {
@@ -405,15 +446,18 @@ function chip(ctx, state, label, x, y, w, h, on, id) {
 }
 
 export function paintTitle(ctx, state) {
-  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
-  ctx.fillStyle = PALETTE.deep;
+  const bar = ctx.createLinearGradient(0, 0, 0, 56);
+  bar.addColorStop(0, '#2A0E0A');
+  bar.addColorStop(1, '#5A1410');
+  ctx.fillStyle = bar;
   ctx.fillRect(0, 0, 1280, 56);
-  ctx.fillStyle = PALETTE.gold;
+  ctx.fillStyle = '#C9A227';
   ctx.fillRect(0, 54, 1280, 2);
-  text(ctx, 'SƠN MÀI CURLING', 16, 8, 30, PALETTE.goldBright, 'left');
-  text(ctx, 'CỬU LONG ICE HALL', 640, 90, 36, PALETTE.lacquer, 'center');
-  text(ctx, 'Choose a skip, or play both stones', 640, 140, 22, PALETTE.ink, 'center');
+  text(ctx, 'SƠN MÀI CURLING', 16, 8, 30, '#F2D16B', 'left');
+  text(ctx, 'CỬU LONG ICE HALL', 640, 90, 36, '#F2D16B', 'center');
+  text(ctx, 'Choose a skip, or play both stones', 640, 140, 22, '#FFF8EC', 'center');
   for (let i = 0; i < SKIPS.length; i++) {
     const skip = SKIPS[i];
     const x = 80 + i * 300;
@@ -430,7 +474,7 @@ export function paintTitle(ctx, state) {
   text(ctx, '2 PLAYERS', 1000, 270, 28, PALETTE.lacquer, 'left');
   text(ctx, 'Share one sheet', 1000, 314, 18, PALETTE.ink, 'left');
   button(state.ui && state.ui.buttons, 'local', 980, 200, 240, 220);
-  text(ctx, '1 MAI   2 KHÓI   3 LAN   4 TWO PLAYERS', 640, 460, 18, PALETTE.ink, 'center');
+  text(ctx, '1 MAI   2 KHÓI   3 LAN   4 TWO PLAYERS', 640, 460, 18, '#F2D16B', 'center');
   const modes = [['EASY', 'easy'], ['CLUB', 'club'], ['MASTER', 'master']];
   for (let i = 0; i < modes.length; i++) {
     const on = (state.difficulty || 'club') === modes[i][1];

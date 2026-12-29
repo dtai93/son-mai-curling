@@ -1,51 +1,120 @@
-/** True-scale granite, the called lines, and the moving-stone marks. */
+/** Granite stones with a solid team-colour top. Physics radius stays SHEET.stoneR. */
 
 import { PALETTE, SHEET } from './config.js';
-import { SANS, avoidRect } from './theme.js';
+import { SANS, avoidRect, roundRect } from './theme.js';
+
+export function drawnRadius(cam, stone) {
+  const base = stone && stone.r ? stone.r : SHEET.stoneR;
+  const ppm = cam && cam.ppm ? cam.ppm : 1;
+  const scale = cam && cam.stoneDraw ? cam.stoneDraw : 1;
+  return base * ppm * scale;
+}
 
 export function drawStone(ctx, x, y, r, team, handle, alpha) {
+  if (!(r > 0)) return;
+  if (r < 12) {
+    drawStoneSmall(ctx, x, y, r, team, alpha);
+    return;
+  }
+  const a = alpha == null ? 1 : alpha;
+  const hong = team !== 'bach';
   ctx.save();
-  ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.35;
-  ctx.fillStyle = '#2B1B12';
-  ctx.filter = 'blur(6px)';
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(18, 20, 24, 0.38)';
   ctx.beginPath();
-  ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2);
+  ctx.ellipse(x + r * 0.16, y + r * 0.30, r * 1.05, r * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.filter = 'none';
-  ctx.restore();
-  ctx.save();
-  ctx.globalAlpha = alpha == null ? 1 : alpha;
-  const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
-  grad.addColorStop(0, '#d5d8dc');
-  grad.addColorStop(1, PALETTE.stone);
-  ctx.fillStyle = grad;
+  const body = ctx.createRadialGradient(x - r * 0.38, y - r * 0.42, r * 0.08, x, y, r);
+  body.addColorStop(0, '#8B9096');
+  body.addColorStop(0.55, '#3C4146');
+  body.addColorStop(1, '#15171A');
+  ctx.fillStyle = body;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = Math.max(3, r * 0.18);
+  ctx.strokeStyle = '#07080A';
+  ctx.stroke();
   ctx.beginPath();
-  ctx.ellipse(x - r * 0.28, y - r * 0.32, r * 0.26, r * 0.16, -0.6, 0, Math.PI * 2);
+  ctx.arc(x, y, r * 0.9, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = Math.max(1.25, r * 0.045);
+  ctx.stroke();
+  const top = ctx.createRadialGradient(x - r * 0.24, y - r * 0.28, r * 0.04, x, y, r * 0.72);
+  if (hong) {
+    top.addColorStop(0, '#FF6A45');
+    top.addColorStop(0.55, '#D7263D');
+    top.addColorStop(1, '#8D140E');
+  } else {
+    top.addColorStop(0, '#5FE3D2');
+    top.addColorStop(0.55, '#1FA88B');
+    top.addColorStop(1, '#0B6B5C');
+  }
+  ctx.fillStyle = top;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.72, 0, Math.PI * 2);
   ctx.fill();
+  ctx.lineWidth = Math.max(2.5, r * 0.10);
+  ctx.strokeStyle = hong ? '#F2D16B' : '#F5C542';
+  ctx.stroke();
+  ctx.save();
   ctx.translate(x, y);
   ctx.rotate(handle || 0);
-  ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
-  ctx.lineWidth = Math.max(2.5, r * 0.2);
-  ctx.lineCap = 'round';
+  if (hong) {
+    ctx.strokeStyle = 'rgba(255, 248, 236, 0.95)';
+    ctx.lineWidth = Math.max(2, r * 0.075);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.2, r * 0.08);
+    ctx.lineTo(0, -r * 0.14);
+    ctx.lineTo(r * 0.2, r * 0.08);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(255, 248, 236, 0.95)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const barW = r * 0.5;
+  const barH = Math.max(3.5, r * 0.11);
+  const barY = -r * 0.5;
+  ctx.fillStyle = hong ? '#6E100C' : '#084E44';
+  roundRect(ctx, -barW / 2, barY, barW, barH, barH / 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.42, 0.35, Math.PI - 0.35);
+  ctx.ellipse(x - r * 0.28, y - r * 0.34, r * 0.15, r * 0.08, -0.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawStoneSmall(ctx, x, y, r, team, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.fillStyle = 'rgba(18, 20, 24, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1.2, y + 2, r * 1.05, r * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#07080A';
   ctx.stroke();
   ctx.restore();
 }
 
 export function stoneScreenBoxes(cam, state) {
   const boxes = [];
-  const pad = 8;
   const list = state.stones || [];
   for (let i = 0; i < list.length; i++) {
     const stone = list[i];
     if (!stone.alive) continue;
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    const r = stone.r * cam.ppm + pad;
+    const r = drawnRadius(cam, stone) + 8;
     boxes.push({ l: sx - r, t: sy - r, r: sx + r, b: sy + r });
   }
   return boxes;
@@ -54,23 +123,20 @@ export function stoneScreenBoxes(cam, state) {
 export function paintStones(ctx, cam, state) {
   const list = [];
   for (let i = 0; i < state.stones.length; i++) if (state.stones[i].alive && state.stones[i] !== state.delivery) list.push(state.stones[i]);
-  for (let i = 0; i < list.length; i++) {
-    const stone = list[i];
-    const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    drawStone(ctx, sx, sy, stone.r * cam.ppm, stone.team, stone.handle, 1);
-  }
+  for (let i = 0; i < list.length; i++) paintOne(ctx, cam, list[i], 1);
   const live = state.delivery;
-  if (live && live.alive) {
-    const [sx, sy] = cam.toScreen(live.x, live.y);
-    drawStone(ctx, sx, sy, live.r * cam.ppm, live.team, live.handle, 1);
-  }
+  if (live && live.alive) paintOne(ctx, cam, live, 1);
+}
+
+function paintOne(ctx, cam, stone, alpha) {
+  const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  drawStone(ctx, sx, sy, drawnRadius(cam, stone), stone.team, stone.handle, alpha);
 }
 
 export function paintPaths(ctx, cam, state, paths, boxes) {
   const guard = findGuard(state);
   const stone = state.delivery;
   const wet = fromHere(paths.wet, stone, null);
-  const dry = fromHere(paths.dry, stone, guard);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -84,21 +150,7 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
   ctx.stroke();
   ctx.restore();
   const end = wet[wet.length - 1];
-  if (end) {
-    const [sx, sy] = cam.toScreen(end.x, end.y);
-    const r = SHEET.stoneR * cam.ppm;
-    ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    drawStone(ctx, sx, sy, r, state.thrower || 'hong', 0.4, 0.45);
-    if (boxes) boxes.push({ l: sx - r, t: sy - r, r: sx + r, b: sy + r });
-  }
+  if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
 }
 
 /** Dashed unswept line, drawn after the sweepers so it stays readable. */
@@ -111,7 +163,7 @@ export function paintDryDash(ctx, cam, state, paths) {
   ctx.lineJoin = 'round';
   if (stone && stone.alive) {
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    const r = stone.r * cam.ppm + 2;
+    const r = drawnRadius(cam, stone) + 4;
     ctx.beginPath();
     ctx.rect(0, 0, 1280, 800);
     ctx.arc(sx, sy, r, 0, Math.PI * 2, true);
@@ -128,51 +180,66 @@ export function paintPathTags(ctx, cam, state, paths, boxes) {
   const end = wet[wet.length - 1];
   if (end) {
     const [sx, sy] = cam.toScreen(end.x, end.y);
-    const r = SHEET.stoneR * cam.ppm;
+    const r = drawnRadius(cam, { r: SHEET.stoneR });
     const dist = Math.hypot(end.x - SHEET.teeX, end.y);
     const where = dist <= SHEET.ring4 ? 'STOPS: BUTTON' : dist <= SHEET.houseR ? 'STOPS: HOUSE' : 'STOPS SHORT';
     placeTag(ctx, where, [
-      [sx - 78, sy - r - 34],
-      [sx + r + 8, sy - 18],
-      [sx - 170, sy - 8],
+      [sx - 280, sy + 28],
+      [sx - 240, sy - r - 36],
+      [sx + r + 12, sy - r - 24],
+      [sx - r - 160, sy + r + 10],
     ], 16, boxes, cam.rect);
   }
   if (guard) {
     const [gx, gy] = cam.toScreen(guard.x, guard.y);
+    const gr = drawnRadius(cam, guard);
     placeTag(ctx, 'UNSWEPT → hits guard', [
-      [gx + 14, gy - 58],
-      [gx - 210, gy - 52],
-      [gx + 14, gy + 22],
-      [gx - 210, gy + 18],
+      [gx + gr + 16, gy - 8],
+      [gx - 210, gy - gr - 28],
+      [gx + gr + 10, gy - gr - 6],
+      [gx - 210, gy + gr + 8],
     ], 15, boxes, cam.rect);
   }
 }
 
-/** Real unswept trace up to the stone, so the replay approach is not an empty strip. */
-export function paintApproach(ctx, cam, points, stone) {
-  if (!points || points.length < 2) return;
-  const limit = stone && stone.alive ? stone.x : SHEET.teeX;
+/** Thick team-coloured flight lines from the simulated replay, including stones that were struck. */
+export function paintFlights(ctx, cam, flights) {
+  if (!flights || !flights.length) return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
   ctx.clip();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.setLineDash([8, 6]);
-  ctx.strokeStyle = 'rgba(43, 27, 18, 0.8)';
-  ctx.lineWidth = 3;
-  let started = false;
-  ctx.beginPath();
-  for (let i = 0; i < points.length; i++) {
-    if (points[i].x > limit + 0.05) break;
-    const [sx, sy] = cam.toScreen(points[i].x, points[i].y);
-    if (!started) {
-      ctx.moveTo(sx, sy);
-      started = true;
-    } else ctx.lineTo(sx, sy);
+  for (let i = 0; i < flights.length; i++) {
+    const flight = flights[i];
+    const points = flight.points || [];
+    if (points.length < 2) continue;
+    trace(ctx, cam, points, null);
+    ctx.strokeStyle = flight.team === 'bach' ? '#1FA88B' : '#D7263D';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
   }
-  if (started) ctx.stroke();
   ctx.restore();
+}
+
+export function paintGhost(ctx, cam, x, y, team, boxes) {
+  const [sx, sy] = cam.toScreen(x, y);
+  const r = drawnRadius(cam, { r: SHEET.stoneR });
+  drawStone(ctx, sx, sy, r, team, 0.4, 0.5);
+  ctx.save();
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = team === 'bach' ? '#5FE3D2' : '#FF6A45';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  if (boxes) boxes.push({ l: sx - r - 4, t: sy - r - 4, r: sx + r + 4, b: sy + r + 4 });
+  return { sx, sy, r };
 }
 
 export function paintMotion(ctx, cam, state) {
@@ -185,7 +252,7 @@ export function paintMotion(ctx, cam, state) {
   if (!stone || !stone.alive || !stone.moving) return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const dir = stone.spin >= 0 ? 1 : -1;
-  const rad = stone.r * cam.ppm + 16;
+  const rad = drawnRadius(cam, stone) + 14;
   ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -211,11 +278,32 @@ export function paintReadout(ctx, cam, state, readout, boxes) {
   const w = ctx.measureText(label).width + 16;
   const h = 28;
   const bounds = iceBounds(cam.rect);
-  const r = stone.r * cam.ppm;
-  let x = sx - w / 2;
-  let y = sy - r - 8 - h;
-  x = Math.max(bounds.x, Math.min(x, bounds.x + bounds.w - w));
-  y = Math.max(bounds.y, Math.min(y, sy - r - 4 - h));
+  const r = drawnRadius(cam, stone);
+  const slots = [
+    [sx - w / 2, sy - r - 14 - h],
+    [sx + r + 12, sy - h / 2],
+    [bounds.x + 4, sy + r + 12],
+    [bounds.x + 4, bounds.y + bounds.h - h - 8],
+  ];
+  let x = Math.max(bounds.x, Math.min(slots[0][0], bounds.x + bounds.w - w));
+  let y = Math.max(bounds.y, Math.min(slots[0][1], bounds.y + bounds.h - h));
+  const list = boxes || [];
+  const blocked = (px, py) => {
+    for (let i = 0; i < list.length; i++) {
+      const box = list[i];
+      if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) return true;
+    }
+    return false;
+  };
+  for (let s = 0; s < slots.length; s++) {
+    const px = Math.max(bounds.x, Math.min(slots[s][0], bounds.x + bounds.w - w));
+    const py = Math.max(bounds.y, Math.min(slots[s][1], bounds.y + bounds.h - h));
+    if (!blocked(px, py)) {
+      x = px;
+      y = py;
+      break;
+    }
+  }
   roundBox(ctx, x, y, w, h);
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
@@ -231,6 +319,7 @@ export function paintStarbursts(ctx, cam, marks, state) {
     let nearest = 1e9;
     let nx = 0;
     let ny = -1;
+    let clear = 36;
     const stones = (state && state.stones) || [];
     for (let s = 0; s < stones.length; s++) {
       const stone = stones[s];
@@ -241,11 +330,12 @@ export function paintStarbursts(ctx, cam, marks, state) {
         nearest = dist;
         nx = (sx - px) / dist;
         ny = (sy - py) / dist;
+        clear = drawnRadius(cam, stone) + 16;
       }
     }
-    if (nearest < 34) {
-      sx += nx * 36;
-      sy += ny * 36;
+    if (nearest < clear) {
+      sx += nx * (clear - nearest + 8);
+      sy += ny * (clear - nearest + 8);
     }
     ctx.save();
     ctx.translate(sx, sy);
@@ -279,8 +369,8 @@ function streak(ctx, cam, stone) {
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const ux = stone.vx / speed;
   const uy = -stone.vy / speed;
-  const start = stone.r * cam.ppm + 2;
-  const end = start + 60;
+  const start = drawnRadius(cam, stone) + 4;
+  const end = start + 70;
   ctx.save();
   for (let i = 0; i < 3; i++) {
     const off = (i - 1) * 8;
@@ -369,7 +459,7 @@ function trace(ctx, cam, points, stop) {
 }
 
 function iceBounds(rect) {
-  return { x: rect.x + 6, y: rect.y + 58, w: rect.w - 12, h: rect.h - 76 };
+  return { x: rect.x + 8, y: rect.y + 10, w: rect.w - 16, h: rect.h - 20 };
 }
 
 function placeTag(ctx, label, slots, size, boxes, rect) {
@@ -408,14 +498,7 @@ function tag(ctx, label, x, y, size) {
 }
 
 function roundBox(ctx, x, y, w, h) {
-  ctx.beginPath();
-  const r = 8;
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.fill();
 }

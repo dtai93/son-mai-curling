@@ -64,7 +64,7 @@ export function paintLineScore(ctx, state, x, y, w, h, digit) {
     ctx.fill();
     ctx.font = `700 14px ${SANS}`;
     const nameWidth = ctx.measureText(teams[r][1]).width;
-    text(ctx, teams[r][1], x + 18, cy - 7, 14, '#FFFFFF', 'left');
+    text(ctx, teams[r][1], x + 18, cy - 7, 14, '#FFF8EC', 'left');
     if (hammer === teams[r][0]) drawHammerIcon(ctx, Math.min(x + nameW - 14, x + 28 + nameWidth), cy - 1, 8);
     let hong = 0;
     let bach = 0;
@@ -80,14 +80,14 @@ export function paintLineScore(ctx, state, x, y, w, h, digit) {
         hong += row.hong || 0;
         bach += row.bach || 0;
       }
-      ctx.fillStyle = c + 1 === state.end ? PALETTE.goldBright : '#FFFFFF';
+      ctx.fillStyle = c + 1 === state.end ? PALETTE.goldBright : '#FFF8EC';
       ctx.font = `700 ${size}px ${SANS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(value === '' || value == null ? '' : String(value), cx, cy);
     }
     const total = teams[r][0] === 'hong' ? (state.totals ? state.totals.hong : hong) : (state.totals ? state.totals.bach : bach);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#F2D16B';
     ctx.fillText(String(total || 0), x + nameW + colW * 8 + colW / 2, cy);
   }
 }

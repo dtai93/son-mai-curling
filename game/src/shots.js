@@ -456,6 +456,26 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
   sim.marks = [];
   sim.totalSteps = 0;
   sim.stopStep = 0;
+  sim.flights = [];
+  const flightMap = Object.create(null);
+  const sampleFlight = () => {
+    for (let s = 0; s < sim.stones.length; s++) {
+      const stone = sim.stones[s];
+      if (!stone.alive) continue;
+      const speed = Math.hypot(stone.vx, stone.vy);
+      if (stone !== delivery && speed < 0.05) continue;
+      let track = flightMap[stone.id];
+      if (!track) {
+        track = { team: stone.team, points: [] };
+        flightMap[stone.id] = track;
+        sim.flights.push(track);
+      }
+      const last = track.points[track.points.length - 1];
+      if (!last || Math.hypot(stone.x - last.x, stone.y - last.y) > 0.05) {
+        track.points.push({ x: stone.x, y: stone.y });
+      }
+    }
+  };
   for (let i = 0; i < 2400; i++) {
     sim.totalSteps = i + 1;
     sim.sweeping = sweepFrom != null && delivery.alive && delivery.moving && delivery.x >= sweepFrom;
@@ -473,7 +493,9 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
       }
       if (secondAt < 0 && sim.hitCount >= 2) secondAt = i;
     }
+    if (i % 4 === 0 || added > 0) sampleFlight();
     if (until(delivery, sim, i, hitAt, secondAt)) {
+      sampleFlight();
       sim.stopStep = i;
       break;
     }
@@ -492,6 +514,7 @@ function adopt(state, sim) {
   state.sweepHeat = Math.max(0.72, sim.sweepHeat || 0);
   state.sweeping = sim.sweeping;
   state.phase = 'slide';
+  state.flights = sim.flights || [];
 }
 
 function physicsTrail(aimY, weight, spin, sweep, fromX, toX) {

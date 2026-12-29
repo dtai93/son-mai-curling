@@ -7,18 +7,19 @@ import { paintAimCards, paintCallPanel, paintCaption, paintCommentary, paintHud,
 import { paintVignette } from './ice-texture.js';
 import { paintSpray } from './particles.js';
 import { paintAimLine, paintCrowd, paintSkip, paintSweepers, reserveSweepers } from './render-players.js';
-import { paintFullLabels, paintIceLabels } from './render-house.js';
-import { fullCamera, houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
-import { paintApproach, paintDryDash, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
+import { paintIceLabels } from './render-house.js';
+import { houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
+import { paintDryDash, paintFlights, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, avoidRect, pill, ribbon } from './theme.js';
 
-const ICE = { x: 0, y: 190, w: 880, h: 420 };
-const REPLAY_ICE = { x: 0, y: 190, w: 1280, h: 420 };
-const AIM_ICE = { x: 0, y: 190, w: 1280, h: 300 };
-const STRIP = { x: 16, y: 60, w: 1248, h: 88 };
-const CROWD = { x: 0, y: 150, w: 1280, h: 40 };
-const PANEL = { x: 890, y: 190, w: 382, h: 420 };
-const COMMENT = { x: 10, y: 560, w: 860, h: 42 };
+const ICE = { x: 0, y: 198, w: 880, h: 418 };
+const REPLAY_ICE = { x: 0, y: 198, w: 1280, h: 418 };
+const AIM_ICE = { x: 0, y: 198, w: 880, h: 418 };
+const STRIP = { x: 16, y: 58, w: 1248, h: 88 };
+const AIM_STRIP = { x: 16, y: 58, w: 1248, h: 56 };
+const CROWD = { x: 0, y: 148, w: 1280, h: 50 };
+const PANEL = { x: 890, y: 198, w: 382, h: 418 };
+const COMMENT = { x: 14, y: 234, w: 400, h: 52 };
 
 export function renderFrame(ctx, state) {
   const kind = sceneKind(state);
@@ -39,30 +40,36 @@ export function renderFrame(ctx, state) {
   const aim = kind === 'aim';
   const replay = kind === 'replay';
   const iceRect = aim ? AIM_ICE : replay ? REPLAY_ICE : ICE;
-  const cam = aim ? fullCamera(iceRect) : replay ? replayCamera(REPLAY_ICE) : houseCamera(ICE, null, 16);
-  const comment = replay ? { x: 10, y: 578, w: 860, h: 36 } : COMMENT;
-  const headY = replay ? 192 : aim ? 196 : 198;
+  const cam = aim ? houseCamera(AIM_ICE, null, 0) : replay ? replayCamera(REPLAY_ICE) : houseCamera(ICE, null, 0);
+  const comment = replay ? { x: 14, y: 556, w: 400, h: 40 } : COMMENT;
+  const headY = 150;
   state.ui = { buttons: [], view: { sheet: iceRect }, cam };
   const boxes = stoneScreenBoxes(cam, state);
   const head = headline(state, kind);
+  const headSize = aim ? 28 : 30;
+  const headCx = replay ? 640 : iceRect.x + iceRect.w / 2;
   if (head) {
-    ctx.font = `700 30px ${SANS}`;
+    ctx.font = `700 ${headSize}px ${SANS}`;
     const tw = ctx.measureText(head).width + 36;
-    const hx = iceRect.x + iceRect.w / 2 - tw / 2;
-    boxes.push({ l: hx, t: headY, r: hx + tw, b: headY + 46 });
+    const hx = headCx - tw / 2;
+    boxes.push({ l: hx, t: headY, r: hx + tw, b: headY + headSize + 16 });
   }
   if (!aim) boxes.push({ l: comment.x, t: comment.y, r: comment.x + comment.w, b: comment.y + comment.h });
-  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
   paintTop(ctx, state);
-  paintStrip(ctx, state, STRIP);
+  const strip = aim ? AIM_STRIP : STRIP;
+  paintStrip(ctx, state, strip);
+  if (strip.y + strip.h < CROWD.y) {
+    paintCrowd(ctx, { x: 0, y: strip.y + strip.h, w: 1280, h: CROWD.y - (strip.y + strip.h) });
+  }
   paintCrowd(ctx, CROWD);
-  paintIceBed(ctx, cam, state, !aim);
+  paintIceBed(ctx, cam, state, true);
   if (!aim) paintLanes(ctx, cam, state);
   const paths = shotPaths(state);
-  if (aim) paintAimLine(ctx, cam, paths);
+  if (aim) paintAimLine(ctx, cam, paths, state, boxes);
   else if (!replay) paintPaths(ctx, cam, state, paths, boxes);
-  if (replay) paintApproach(ctx, cam, paths.dry, state.delivery);
+  if (replay) paintFlights(ctx, cam, state.flights);
   paintStones(ctx, cam, state);
   paintMotion(ctx, cam, state);
   if (replay) paintStarbursts(ctx, cam, state.marks, state);
@@ -79,12 +86,11 @@ export function renderFrame(ctx, state) {
       boxes.push({ l: mx - 26, t: my - 26, r: mx + 26, b: my + 26 });
     }
   }
-  if (aim) paintFullLabels(ctx, cam, boxes);
-  else paintIceLabels(ctx, cam, boxes);
+  paintIceLabels(ctx, cam, boxes);
   if (!aim && state.lanes && state.lanes.length) paintLaneLabel(ctx, iceRect, boxes);
   if (!aim && state.lastStone) paintSkip(ctx, cam, state);
   paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
-  if (head) ribbon(ctx, iceRect.x + iceRect.w / 2, headY, head, 30);
+  if (head) ribbon(ctx, headCx, headY, head, headSize);
   if (!aim) paintCommentary(ctx, state, comment);
   if (!aim && !replay) paintCallPanel(ctx, state, PANEL);
   if (aim) paintAimCards(ctx, state);
@@ -99,11 +105,30 @@ function paintLaneLabel(ctx, iceRect, boxes) {
   ctx.font = `700 16px ${SANS}`;
   const w = ctx.measureText(label).width + 14;
   const h = 24;
-  const floor = 556;
-  const bounds = { x: iceRect.x + 8, y: iceRect.y + 250, w: iceRect.w - 16, h: floor - (iceRect.y + 250) };
-  const [x, y] = avoidRect(iceRect.x + 10, floor - h, w, h, boxes, bounds);
-  pill(ctx, label, x, y, 16, PALETTE.ink);
-  if (boxes) boxes.push({ l: x, t: y, r: x + w, b: y + h });
+  const bounds = { x: iceRect.x + 8, y: iceRect.y + 8, w: iceRect.w - 16, h: iceRect.h - 16 };
+  const slots = [
+    [iceRect.x + 16, iceRect.y + iceRect.h - h - 12],
+    [iceRect.x + iceRect.w - w - 16, iceRect.y + iceRect.h - h - 12],
+    [iceRect.x + 16, iceRect.y + 28],
+  ];
+  let chosen = null;
+  for (let s = 0; s < slots.length; s++) {
+    const px = Math.max(bounds.x, Math.min(slots[s][0], bounds.x + bounds.w - w));
+    const py = Math.max(bounds.y, Math.min(slots[s][1], bounds.y + bounds.h - h));
+    let hit = false;
+    const list = boxes || [];
+    for (let i = 0; i < list.length; i++) {
+      const box = list[i];
+      if (px < box.r - 0.5 && px + w > box.l + 0.5 && py < box.b - 0.5 && py + h > box.t + 0.5) hit = true;
+    }
+    if (!hit) {
+      chosen = [px, py];
+      break;
+    }
+  }
+  if (!chosen) chosen = avoidRect(slots[1][0], slots[1][1], w, h, boxes, bounds);
+  pill(ctx, label, chosen[0], chosen[1], 16, PALETTE.ink);
+  if (boxes) boxes.push({ l: chosen[0], t: chosen[1], r: chosen[0] + w, b: chosen[1] + h });
 }
 
 function sceneKind(state) {

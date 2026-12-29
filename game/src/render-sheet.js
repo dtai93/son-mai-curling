@@ -1,22 +1,24 @@
-/** Sheet cameras and the ice bed. 88 px/m on the house view. */
+/** Sheet cameras and the ice bed. House views are close; stoneDraw is visual only. */
 
 import { PALETTE, SHEET } from './config.js';
 import { paintPebble } from './ice-texture.js';
 import { paintCrowd } from './render-players.js';
+import { drawStone } from './render-stones.js';
 import { SANS, roundRect } from './theme.js';
 
 export function houseCamera(rect, focusX, drop) {
-  const ppm = 88;
-  const xStart = SHEET.hogX - 1.2;
-  const xEnd = SHEET.backX;
-  const used = (xEnd - xStart) * ppm;
-  const anchor = focusX == null ? (xStart + xEnd) / 2 : focusX;
-  const x0 = focusX == null
-    ? rect.x + (rect.w - used) / 2
-    : rect.x + rect.w / 2 - (anchor - xStart) * ppm;
+  const xLeft = SHEET.hogX - 0.55;
+  const xRight = SHEET.backX;
+  const padL = 18;
+  const padR = 58;
+  const span = xRight - xLeft;
+  const ppm = (rect.w - padL - padR) / span;
+  let x0 = rect.x + padL;
+  if (focusX != null) x0 = rect.x + rect.w / 2 - (focusX - xLeft) * ppm;
   const midY = rect.y + rect.h / 2 + (drop || 0);
-  const cam = makeCam(ppm, x0, midY, xStart, xEnd, rect);
+  const cam = makeCam(ppm, x0, midY, xLeft, xRight, rect);
   cam.fillIce = true;
+  cam.stoneDraw = 46 / (SHEET.stoneR * ppm);
   return cam;
 }
 
@@ -33,16 +35,16 @@ export function fullCamera(rect) {
   return cam;
 }
 
-/** Largest isotropic scale that keeps the whole house inside the replay band. */
+/** House close-up, tee centred, one warm ice. Diameter is the 12-ft circle. */
 export function replayCamera(rect) {
-  const margin = 8;
-  const ppm = (rect.h - margin * 2) / (SHEET.houseR * 2);
-  const xPad = 18;
-  const xEnd = SHEET.backX + xPad / ppm;
-  const xStart = xEnd - rect.w / ppm;
+  const diameter = 400;
+  const ppm = diameter / (SHEET.houseR * 2);
+  const xStart = SHEET.teeX - (rect.w / 2) / ppm;
+  const xEnd = xStart + rect.w / ppm;
   const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
   cam.fillIce = true;
   cam.warmAll = true;
+  cam.stoneDraw = 44 / (SHEET.stoneR * ppm);
   return cam;
 }
 
@@ -79,13 +81,14 @@ function makeCam(ppmX, x0, midY, xStart, xEnd, rect, ppmY) {
 
 export function paintStrip(ctx, state, rect) {
   roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
-  ctx.fillStyle = PALETTE.panel;
+  ctx.fillStyle = '#5A1410';
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.strokeStyle = '#C9A227';
   ctx.stroke();
   const cam = stripCamera(rect);
   paintBed(ctx, cam, state, false);
+  paintStripStones(ctx, cam, state);
   ctx.font = `700 14px ${SANS}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -199,6 +202,28 @@ function paintBed(ctx, cam, state, detailed) {
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);
+}
+
+function paintStripStones(ctx, cam, state) {
+  const list = (state && state.stones) || [];
+  const drawn = [];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x + 4, cam.rect.y + 4, cam.rect.w - 8, cam.rect.h - 8);
+  ctx.clip();
+  for (let i = 0; i < list.length; i++) {
+    const stone = list[i];
+    if (!stone.alive) continue;
+    const [sx, sy] = cam.toScreen(stone.x, stone.y);
+    let blob = false;
+    for (let j = 0; j < drawn.length; j++) {
+      if (Math.hypot(sx - drawn[j][0], sy - drawn[j][1]) < 13) blob = true;
+    }
+    if (blob) continue;
+    drawn.push([sx, sy]);
+    drawStone(ctx, sx, sy, 7, stone.team, stone.handle, 1);
+  }
+  ctx.restore();
 }
 
 function stripTag(ctx, label, x, y) {

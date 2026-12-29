@@ -4,7 +4,7 @@ import { PALETTE, SHEET } from './config.js';
 import { SANS, avoidRect, pill } from './theme.js';
 
 function boundsOf(cam) {
-  return { x: cam.rect.x + 6, y: cam.rect.y + 58, w: cam.rect.w - 12, h: cam.rect.h - 76 };
+  return { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
 }
 
 function hits(x, y, w, h, boxes) {
