@@ -140,86 +140,110 @@ function strokeSeries(ctx, line, x, y, w, h, color) {
 
 function paintBracket(ctx, state, x, y) {
   const roles = { mai: 'drawer', khoi: 'hitter', vang: 'gambler' };
-  const r = 32;
-  const mai = { skip: SKIPS[0], cx: x + 48, cy: y + 86 };
-  const khoi = { skip: SKIPS[1], cx: x + 210, cy: y + 86 };
-  const lan = { skip: SKIPS[2], cx: x + 352, cy: y + 86 };
-  const lineY = y + 29;
-  const elbow = x + 132;
-  text(ctx, 'R1', x, y, 14, PALETTE.ink, 'left');
-  text(ctx, 'R2', khoi.cx - 46, y, 14, PALETTE.ink, 'left');
-  text(ctx, 'R3', lan.cx - 36, y, 14, PALETTE.ink, 'left');
-  roundRect(ctx, x, y + 16, 116, 26, 8);
+  const opps = [SKIPS[0], SKIPS[1], SKIPS[2]];
+  const rounds = ['R1', 'R2', 'R3'];
+  ctx.font = `700 14px ${SANS}`;
+  let slotW = ctx.measureText('HỒNG HẠC').width + 40;
+  const labels = opps.map((skip) => `${skip.name.replace('Skip ', '').toUpperCase()} · ${roles[skip.id]}`);
+  for (let i = 0; i < labels.length; i++) slotW = Math.max(slotW, ctx.measureText(labels[i]).width + 8);
+  const champW = ctx.measureText('CHAMPION').width + 28;
+  const right = 620;
+  const conn = Math.max(14, Math.floor((right - x - slotW * 3 - champW) / 3));
+  const topH = 28;
+  const botH = 36;
+  const topY = y + 18;
+  const botY = topY + topH + 22;
+  for (let i = 0; i < 3; i++) {
+    const sx = x + i * (slotW + conn);
+    text(ctx, rounds[i], sx, y, 14, PALETTE.ink, 'left');
+    slot(ctx, sx, topY, slotW, topH, true);
+    teamPip(ctx, sx + 14, topY + topH / 2, 9);
+    text(ctx, 'HỒNG HẠC', sx + 28, topY + 6, 14, PALETTE.ink, 'left');
+    slot(ctx, sx, botY, slotW, botH, false);
+    portrait(ctx, sx + 18, botY + botH / 2, 14, opps[i]);
+    text(ctx, labels[i], sx, botY + botH + 3, 14, PALETTE.ink, 'left');
+    const y1 = topY + topH / 2;
+    const y2 = botY + botH / 2;
+    const dest = sx + slotW + conn;
+    const elbow = sx + slotW + Math.max(8, Math.floor(conn / 2));
+    pairConnector(ctx, sx + slotW, y1, y2, elbow, dest, y1);
+  }
+  const champX = x + 3 * (slotW + conn);
+  const champY = topY + topH / 2;
+  roundRect(ctx, champX, champY - 16, champW, 32, 8);
   ctx.fillStyle = PALETTE.goldBright;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.stroke();
+  text(ctx, 'CHAMPION', champX + 12, champY - 8, 14, PALETTE.ink, 'left');
+}
+
+function slot(ctx, x, y, w, h, gold) {
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fillStyle = gold ? PALETTE.goldBright : '#FFF8EC';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = gold ? PALETTE.gold : PALETTE.lacquer;
+  ctx.stroke();
+}
+
+function teamPip(ctx, cx, cy, r) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = PALETTE.cinnabar;
   ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = PALETTE.gold;
   ctx.stroke();
-  text(ctx, 'HỒNG HẠC', x + 10, y + 20, 14, PALETTE.ink, 'left');
+}
+
+function pairConnector(ctx, xRight, yTop, yBot, elbow, destX, destY) {
+  const mid = (yTop + yBot) / 2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(mai.cx + r, mai.cy);
-  ctx.lineTo(elbow, mai.cy);
-  ctx.lineTo(elbow, lineY);
-  ctx.moveTo(khoi.cx, khoi.cy - r);
-  ctx.lineTo(khoi.cx, lineY);
-  ctx.moveTo(lan.cx, lan.cy - r);
-  ctx.lineTo(lan.cx, lineY);
+  ctx.moveTo(xRight, yBot);
+  ctx.lineTo(elbow, yBot);
+  ctx.lineTo(elbow, mid);
   ctx.stroke();
   ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(x + 116, lineY);
-  ctx.lineTo(x + 470, lineY);
+  ctx.moveTo(xRight, yTop);
+  ctx.lineTo(destX, destY);
+  ctx.moveTo(elbow, yTop);
+  ctx.lineTo(elbow, mid);
   ctx.stroke();
-  roundRect(ctx, x + 470, lineY - 16, 108, 32, 8);
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.stroke();
-  text(ctx, 'CHAMPION', x + 482, lineY - 10, 14, PALETTE.ink, 'left');
-  badge(ctx, state, mai, roles, r);
-  badge(ctx, state, khoi, roles, r);
-  badge(ctx, state, lan, roles, r);
 }
 
-function badge(ctx, state, node, roles, r) {
-  const results = (state.cup && state.cup.results) || [];
-  const skip = node.skip;
-  const won = results.some((row) => row.skip === skip.id && row.winner === 'hong') || (state.personality === skip.id && state.totals && state.totals.hong > state.totals.bach);
+function portrait(ctx, cx, cy, r, skip) {
   ctx.beginPath();
-  ctx.arc(node.cx, node.cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = won ? PALETTE.goldBright : '#FFFFFF';
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = won ? PALETTE.gold : PALETTE.lacquer;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.lacquer;
   ctx.stroke();
   const jersey = skip.id === 'khoi' ? '#1FA88B' : PALETTE.lacquer;
   ctx.fillStyle = '#F4D2B0';
   ctx.beginPath();
-  ctx.arc(node.cx, node.cy - 8, 11, 0, Math.PI * 2);
+  ctx.arc(cx, cy - r * 0.22, r * 0.42, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = PALETTE.ink;
   ctx.beginPath();
-  ctx.arc(node.cx - 4, node.cy - 10, 1.6, 0, Math.PI * 2);
-  ctx.arc(node.cx + 4, node.cy - 10, 1.6, 0, Math.PI * 2);
+  ctx.arc(cx - r * 0.16, cy - r * 0.28, Math.max(1, r * 0.08), 0, Math.PI * 2);
+  ctx.arc(cx + r * 0.16, cy - r * 0.28, Math.max(1, r * 0.08), 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = PALETTE.ink;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.arc(node.cx, node.cy - 4, 4, 0.2, Math.PI - 0.2);
+  ctx.arc(cx, cy - r * 0.08, r * 0.18, 0.25, Math.PI - 0.25);
   ctx.stroke();
   ctx.fillStyle = jersey;
-  ctx.fillRect(node.cx - 10, node.cy + 4, 20, 14);
+  ctx.fillRect(cx - r * 0.36, cy + r * 0.12, r * 0.72, r * 0.42);
   ctx.strokeStyle = PALETTE.gold;
-  ctx.strokeRect(node.cx - 10, node.cy + 4, 20, 14);
-  const name = skip.name.replace('Skip ', '').toUpperCase();
-  const label = `${name} · ${roles[skip.id] || skip.style}`;
-  ctx.font = `700 14px ${SANS}`;
-  const tw = ctx.measureText(label).width;
-  text(ctx, label, node.cx - tw / 2, node.cy + r + 4, 14, PALETTE.ink, 'left');
+  ctx.strokeRect(cx - r * 0.36, cy + r * 0.12, r * 0.72, r * 0.42);
 }

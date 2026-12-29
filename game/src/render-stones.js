@@ -148,6 +148,33 @@ export function paintPathTags(ctx, cam, state, paths, boxes) {
   }
 }
 
+/** Real unswept trace up to the stone, so the replay approach is not an empty strip. */
+export function paintApproach(ctx, cam, points, stone) {
+  if (!points || points.length < 2) return;
+  const limit = stone && stone.alive ? stone.x : SHEET.teeX;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = 'rgba(43, 27, 18, 0.8)';
+  ctx.lineWidth = 3;
+  let started = false;
+  ctx.beginPath();
+  for (let i = 0; i < points.length; i++) {
+    if (points[i].x > limit + 0.05) break;
+    const [sx, sy] = cam.toScreen(points[i].x, points[i].y);
+    if (!started) {
+      ctx.moveTo(sx, sy);
+      started = true;
+    } else ctx.lineTo(sx, sy);
+  }
+  if (started) ctx.stroke();
+  ctx.restore();
+}
+
 export function paintMotion(ctx, cam, state) {
   for (let s = 0; s < state.stones.length; s++) {
     const rock = state.stones[s];

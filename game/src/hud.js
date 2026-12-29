@@ -248,21 +248,28 @@ function stopWord(points) {
 
 function paintDial(ctx, state, x, y) {
   const out = (state.spin || 1) < 0;
+  const cx = x + 36;
+  const cy = y + 28;
+  const r = 24;
   ctx.beginPath();
-  ctx.arc(x + 36, y + 28, 24, Math.PI / 2, -Math.PI / 2);
+  ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2);
   ctx.fillStyle = out ? '#E7D7C4' : PALETTE.goldBright;
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(x + 36, y + 28, 24, -Math.PI / 2, Math.PI / 2);
+  ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2);
   ctx.fillStyle = out ? PALETTE.goldBright : '#E7D7C4';
   ctx.fill();
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x + 36, y + 28, 24, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
-  text(ctx, 'IN', x + 8, y + 18, 14, PALETTE.ink, 'left');
-  text(ctx, 'OUT', x + 40, y + 18, 14, PALETTE.ink, 'left');
+  ctx.font = `700 14px ${SANS}`;
+  const inW = ctx.measureText('IN').width;
+  const gap = 6;
+  const labelY = cy - 7;
+  text(ctx, 'IN', cx - r - gap - inW, labelY, 14, PALETTE.ink, 'left');
+  text(ctx, 'OUT', cx + r + gap, labelY, 14, PALETTE.ink, 'left');
   text(ctx, out ? 'OUT-TURN' : 'IN-TURN', x + 4, y + 56, 16, PALETTE.ink, 'left');
   button(state.ui && state.ui.buttons, 'spin:1', x, y + 4, 36, 48);
   button(state.ui && state.ui.buttons, 'spin:-1', x + 36, y + 4, 36, 48);

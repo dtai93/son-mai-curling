@@ -2,6 +2,7 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { paintPebble } from './ice-texture.js';
+import { paintCrowd } from './render-players.js';
 import { SANS, roundRect } from './theme.js';
 
 export function houseCamera(rect, focusX, drop) {
@@ -19,13 +20,15 @@ export function houseCamera(rect, focusX, drop) {
   return cam;
 }
 
-/** Hack through the back line, isotropic. The sheet is shorter than the aim band. */
+/** Hack through the back line, isotropic, top of the sheet just under the aim ribbon. */
 export function fullCamera(rect) {
   const inset = 6;
   const xStart = SHEET.hackX - 0.35;
   const xEnd = SHEET.backX + 0.15;
   const ppm = (rect.w - inset * 2) / (xEnd - xStart);
-  const cam = makeCam(ppm, rect.x + inset, rect.y + rect.h / 2, xStart, xEnd, rect);
+  const sheetTop = rect.y + 56;
+  const midY = sheetTop + SHEET.halfWidth * ppm;
+  const cam = makeCam(ppm, rect.x + inset, midY, xStart, xEnd, rect);
   cam.fillIce = false;
   return cam;
 }
@@ -39,6 +42,7 @@ export function replayCamera(rect) {
   const xStart = xEnd - rect.w / ppm;
   const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
   cam.fillIce = true;
+  cam.warmAll = true;
   return cam;
 }
 
@@ -118,9 +122,31 @@ export function paintIceBed(ctx, cam, state, detailed) {
   ctx.beginPath();
   ctx.rect(rect.x, rect.y, rect.w, rect.h);
   ctx.clip();
-  ctx.fillStyle = PALETTE.ivory;
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  if (cam.fillIce) {
+    ctx.fillStyle = PALETTE.ivory;
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  } else {
+    paintLetterbox(ctx, cam, rect);
+  }
   paintBed(ctx, cam, state, detailed);
+  ctx.restore();
+}
+
+/** Cover crowd band in the space the isotropic sheet does not reach. */
+function paintLetterbox(ctx, cam, rect) {
+  const top = cam.toScreen(0, SHEET.halfWidth)[1];
+  const bot = cam.toScreen(0, -SHEET.halfWidth)[1];
+  if (top > rect.y) paintCrowdRows(ctx, rect.x, rect.y, rect.w, top - rect.y);
+  if (bot < rect.y + rect.h) paintCrowdRows(ctx, rect.x, bot, rect.w, rect.y + rect.h - bot);
+}
+
+function paintCrowdRows(ctx, x, y, w, h) {
+  const row = 40;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  for (let yy = y; yy < y + h; yy += row) paintCrowd(ctx, { x, y: yy, w, h: row });
   ctx.restore();
 }
 
@@ -161,11 +187,15 @@ function paintBed(ctx, cam, state, detailed) {
   }
   if (detailed) {
     ctx.fillStyle = 'rgba(201, 162, 39, 0.16)';
-    const a = cam.toScreen(SHEET.hogX, SHEET.sideLine);
-    const b = cam.toScreen(SHEET.teeX, -SHEET.sideLine);
-    const top = Math.max(y + board, Math.min(a[1], b[1]));
-    const bot = Math.min(y + h - board, Math.max(a[1], b[1]));
-    ctx.fillRect(a[0], top, b[0] - a[0], Math.max(0, bot - top));
+    if (cam.warmAll) {
+      ctx.fillRect(left, y + board, right - left, Math.max(0, h - board * 2));
+    } else {
+      const a = cam.toScreen(SHEET.hogX, SHEET.sideLine);
+      const b = cam.toScreen(SHEET.teeX, -SHEET.sideLine);
+      const top = Math.max(y + board, Math.min(a[1], b[1]));
+      const bot = Math.min(y + h - board, Math.max(a[1], b[1]));
+      ctx.fillRect(a[0], top, b[0] - a[0], Math.max(0, bot - top));
+    }
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);

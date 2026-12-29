@@ -9,7 +9,7 @@ import { paintSpray } from './particles.js';
 import { paintAimLine, paintCrowd, paintSkip, paintSweepers, reserveSweepers } from './render-players.js';
 import { paintFullLabels, paintIceLabels } from './render-house.js';
 import { fullCamera, houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
-import { paintDryDash, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
+import { paintApproach, paintDryDash, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, avoidRect, pill, ribbon } from './theme.js';
 
 const ICE = { x: 0, y: 190, w: 880, h: 420 };
@@ -62,6 +62,7 @@ export function renderFrame(ctx, state) {
   const paths = shotPaths(state);
   if (aim) paintAimLine(ctx, cam, paths);
   else if (!replay) paintPaths(ctx, cam, state, paths, boxes);
+  if (replay) paintApproach(ctx, cam, paths.dry, state.delivery);
   paintStones(ctx, cam, state);
   paintMotion(ctx, cam, state);
   if (replay) paintStarbursts(ctx, cam, state.marks, state);
