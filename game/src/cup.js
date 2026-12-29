@@ -1,6 +1,7 @@
 /** Lacquer Cup celebration after eight ends. */
 
 import { PALETTE, SHEET } from './config.js';
+import { noteStone } from './layout-log.js';
 import { boardRows, drawHammerIcon } from './scoreboard.js';
 import { drawStone } from './render-stones.js';
 import { mulberry32 } from './random.js';
@@ -77,12 +78,12 @@ export function paintCup(ctx, state) {
   paintBracket(ctx, state, 40, 386, 708, 328);
   panel(ctx, 784, 344, 472, 388);
   paintFinalHouse(ctx, state, FINAL_HOUSE.x, FINAL_HOUSE.y, FINAL_HOUSE.diameter);
+  paintFinalScore(ctx, hong, bach);
   const stats = computeMatchStats(state);
   const lines = [
     `Draw accuracy ${stats.accuracy}%`,
     `Takeouts ${stats.takeouts}`,
     `Lacquer lanes used ${stats.lanes}`,
-    stats.best,
   ];
   for (let i = 0; i < lines.length; i++) text(ctx, lines[i], 800, 608 + i * 28, 22, PALETTE.ink, 'left');
 }
@@ -302,14 +303,14 @@ function paintConfetti(ctx, state, titleBox) {
   ctx.save();
   for (let i = 0; i < 80; i++) {
     const x = 8 + rand() * 1264;
-    const y = 6 + rand() * 140;
+    const y = 6 + rand() * 86;
     const speck = 2 + rand() * 3.2;
     const tall = 0.55 + rand() * 0.7;
     const gold = rand() > 0.45;
     const onTrophy = x >= 16 && x <= 168 && y <= 148;
     const box = titleBox;
     const onTitle = box && x >= box.x - 6 && x <= box.x + box.w + 6 && y >= box.y - 6 && y <= box.y + box.h + 6;
-    if (onTrophy || onTitle || y > 148) continue;
+    if (onTrophy || onTitle || y >= 94) continue;
     ctx.fillStyle = gold ? '#F2D16B' : '#C9A227';
     ctx.fillRect(x, y, speck, speck * tall);
   }
@@ -369,6 +370,53 @@ function paintTrophy(ctx, x, y) {
   ctx.restore();
 }
 
+function paintFinalScore(ctx, hong, bach) {
+  const x = FINAL_HOUSE.x + FINAL_HOUSE.diameter + 18;
+  const y = FINAL_HOUSE.y;
+  ctx.fillStyle = '#5A1410';
+  ctx.fillRect(x, y, 176, 34);
+  text(ctx, 'FINAL', x + 12, y + 6, 16, '#F2D16B', 'left');
+  const rows = [
+    ['#D7263D', 'HỒNG HẠC', String(hong)],
+    ['#1FA88B', 'BẠCH NGỌC', String(bach)],
+  ];
+  for (let i = 0; i < rows.length; i++) {
+    const ry = y + 48 + i * 78;
+    ctx.beginPath();
+    ctx.arc(x + 16, ry + 16, 14, 0, Math.PI * 2);
+    ctx.fillStyle = rows[i][0];
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#C9A227';
+    ctx.stroke();
+    text(ctx, rows[i][1], x + 38, ry, 15, PALETTE.ink, 'left');
+    text(ctx, rows[i][2], x + 38, ry + 22, 26, PALETTE.ink, 'left');
+  }
+  const bandY = y + 188;
+  const bandH = 168;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, bandY, 176, bandH);
+  ctx.clip();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(x, bandY, 176, bandH);
+  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
+  ctx.lineWidth = 2;
+  for (let yy = bandY + 6; yy < bandY + bandH - 4; yy += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, yy);
+    ctx.lineTo(x + 176, yy);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#C9A227';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, bandY, 176, bandH);
+  text(ctx, 'BEST SHOT', x + 10, bandY + 8, 13, PALETTE.ink, 'left');
+  text(ctx, 'come-around', x + 10, bandY + 30, 16, PALETTE.lacquer, 'left');
+  text(ctx, 'to the button', x + 10, bandY + 52, 15, PALETTE.ink, 'left');
+}
+
 function paintFinalHouse(ctx, state, x, y, diameter) {
   const ppm = diameter / (SHEET.houseR * 2);
   const cx = x + diameter / 2;
@@ -408,6 +456,7 @@ function paintFinalHouse(ctx, state, x, y, diameter) {
     const sy = cy - stone.y * ppm;
     const stoneR = Math.max(3, SHEET.stoneR * ppm);
     drawStone(ctx, sx, sy, stoneR, stone.team, stone.handle, 1);
+    noteStone('main', { team: stone.team, x: sx, y: sy, r: stoneR, moving: false, delivered: false });
   }
   ctx.restore();
 }

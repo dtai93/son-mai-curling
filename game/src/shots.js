@@ -261,14 +261,11 @@ function buildTakeout(state) {
   const resting = [
     rest(1, 'bach', 35.55, py + 0.34, 0.2),
     rest(2, 'bach', 36.33, py + 0.5, -0.4),
-    rest(7, 'hong', 35.85, -1.15, 0.3),
+    rest(7, 'hong', 34.78, 0.06, 0.3),
   ];
   const beforeScore = scoreEnd(resting);
   const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
-    if (secondAt >= 0 && steps === secondAt + 6 && !simState.freeze) {
-      simState.freeze = simState.stones.map(pose);
-    }
-    if (secondAt < 0 || steps < secondAt + 6) return false;
+    if (secondAt < 0) return false;
     return !simState.stones.some((stone) => stone.alive && stone.moving);
   });
   const rested = sim.stones.find((stone) => stone.id === 99);
@@ -293,20 +290,6 @@ function buildTakeout(state) {
     beforeStones: resting.map(pose),
     afterStones: afterAlive.map(pose),
   };
-  if (sim.freeze) {
-    for (let i = 0; i < sim.stones.length; i++) {
-      const stone = sim.stones[i];
-      const snap = sim.freeze.find((item) => item.id === stone.id);
-      if (!snap) continue;
-      stone.x = snap.x;
-      stone.y = snap.y;
-      stone.vx = snap.vx;
-      stone.vy = snap.vy;
-      stone.alive = snap.alive;
-      stone.moving = snap.moving;
-      stone.out = snap.out;
-    }
-  }
   adopt(state, sim);
   state.sweeping = false;
   state.sweepHeat = 0;

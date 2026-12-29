@@ -2,14 +2,14 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { drawStone } from './render-stones.js';
-import { labelWidth, panel, text } from './theme.js';
+import { panel, text } from './theme.js';
 
 export function analysisLayout(rect) {
-  const diameter = 168;
-  const gap = 28;
+  const diameter = Math.min(230, Math.floor((rect.w - 48) / 2));
+  const gap = 20;
   const total = diameter * 2 + gap;
   const left = rect.x + (rect.w - total) / 2;
-  const top = rect.y + 50;
+  const top = rect.y + 44;
   const ppm = diameter / (SHEET.houseR * 2);
   const r = Math.max(3, SHEET.stoneR * ppm);
   return {
@@ -24,26 +24,61 @@ export function analysisLayout(rect) {
 
 export function paintAnalysis(ctx, state, rect) {
   panel(ctx, rect.x, rect.y, rect.w, rect.h);
-  const title = 'SHOT ANALYSIS · PHÂN TÍCH CÚ ĐÁNH';
-  let size = 18;
-  while (size > 14 && labelWidth(size, title) > rect.w - 36) size -= 1;
-  text(ctx, title, rect.x + 16, rect.y + 14, size, PALETTE.ink, 'left');
+  text(ctx, 'SHOT ANALYSIS', rect.x + 16, rect.y + 12, 16, PALETTE.ink, 'left');
   const info = state && state.analysis;
   if (!info) return;
   const layout = analysisLayout(rect);
   paintMiniHouse(ctx, info.beforeStones, layout.before.x, layout.before.y, layout.diameter, layout.ppm, layout.r, 'BEFORE');
   paintMiniHouse(ctx, info.afterStones, layout.after.x, layout.after.y, layout.diameter, layout.ppm, layout.r, 'AFTER');
   const lines = [
-    `${info.removed} Bạch Ngọc stones removed`,
-    `Impact 1: ${Number(info.hit1).toFixed(2)} m/s · Impact 2: ${Number(info.hit2).toFixed(2)} m/s`,
-    `Shooter rests ${Number(info.restMeters).toFixed(2)} m from button`,
-    `End count: ${sideName(info.beforeTeam)} +${info.beforePoints} → ${sideName(info.afterTeam)} +${info.afterPoints}`,
+    `${info.removed} Bạch Ngọc removed`,
+    `${sideName(info.beforeTeam)} +${info.beforePoints} → ${sideName(info.afterTeam)} +${info.afterPoints}`,
   ];
   let y = layout.top + layout.diameter + 28;
   for (let i = 0; i < lines.length; i++) {
-    text(ctx, lines[i], rect.x + 20, y, 18, PALETTE.ink, 'left');
-    y += 34;
+    text(ctx, lines[i], rect.x + 18, y, 16, PALETTE.ink, 'left');
+    y += 26;
   }
+  paintRemoved(ctx, rect, y + 8);
+}
+
+function paintRemoved(ctx, rect, top) {
+  const x = rect.x + 14;
+  const w = rect.w - 28;
+  const h = rect.y + rect.h - top - 14;
+  if (h < 40) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, top, w, h);
+  ctx.clip();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(x, top, w, h);
+  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
+  ctx.lineWidth = 2;
+  for (let yy = top + 6; yy < top + h - 4; yy += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, yy);
+    ctx.lineTo(x + w, yy);
+    ctx.stroke();
+  }
+  const cy = top + h / 2;
+  const r = Math.min(32, h / 2 - 10);
+  drawStone(ctx, x + w * 0.34, cy, r, 'bach', 0.4, 1);
+  drawStone(ctx, x + w * 0.66, cy, r, 'bach', -0.5, 1);
+  markOut(ctx, x + w * 0.34, cy, r);
+  markOut(ctx, x + w * 0.66, cy, r);
+  ctx.restore();
+}
+
+function markOut(ctx, x, y, r) {
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.45, y - r * 0.45);
+  ctx.lineTo(x + r * 0.45, y + r * 0.45);
+  ctx.moveTo(x + r * 0.45, y - r * 0.45);
+  ctx.lineTo(x - r * 0.45, y + r * 0.45);
+  ctx.stroke();
 }
 
 function sideName(team) {
@@ -59,23 +94,28 @@ function paintMiniHouse(ctx, stones, x, y, diameter, ppm, r, label) {
   ctx.beginPath();
   ctx.rect(x, y, diameter, diameter);
   ctx.clip();
-  ctx.fillStyle = '#F3F8FC';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(x, y, diameter, diameter);
-  const rings = [
-    [SHEET.houseR, PALETTE.houseBlue],
-    [SHEET.ring8, '#FFFFFF'],
-    [SHEET.ring4, PALETTE.houseRed],
-    [SHEET.buttonR, '#FFFFFF'],
-  ];
-  for (let i = 0; i < rings.length; i++) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, rings[i][0] * ppm, 0, Math.PI * 2);
-    ctx.fillStyle = rings[i][1];
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = PALETTE.houseLine;
-    ctx.stroke();
-  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, SHEET.houseR * ppm, 0, Math.PI * 2);
+  ctx.fillStyle = PALETTE.houseBlue;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, SHEET.ring8 * ppm, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, SHEET.ring4 * ppm, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(4, ppm * 0.07);
+  ctx.strokeStyle = PALETTE.houseRed;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(3, SHEET.buttonR * ppm), 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PALETTE.houseLine;
+  ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(x, cy);
   ctx.lineTo(x + diameter, cy);

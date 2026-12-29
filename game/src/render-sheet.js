@@ -2,15 +2,17 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { paintPebble } from './ice-texture.js';
+import { noteLabel, noteStone } from './layout-log.js';
 import { paintCrowd } from './render-players.js';
 import { drawStone } from './render-stones.js';
 import { SANS, roundRect } from './theme.js';
 
 export function houseCamera(rect, focusX, drop) {
-  const xLeft = SHEET.hogX - 0.55;
+  // Far enough back that the real curled trace, not only its straight tail, is on screen.
+  const xLeft = 22;
   const xRight = SHEET.backX;
-  const padL = 18;
-  const padR = 58;
+  const padL = 12;
+  const padR = 28;
   const span = xRight - xLeft;
   const ppm = (rect.w - padL - padR) / span;
   let x0 = rect.x + padL;
@@ -18,7 +20,7 @@ export function houseCamera(rect, focusX, drop) {
   const midY = rect.y + rect.h / 2 + (drop || 0);
   const cam = makeCam(ppm, x0, midY, xLeft, xRight, rect);
   cam.fillIce = true;
-  cam.stoneDraw = 46 / (SHEET.stoneR * ppm);
+  cam.stoneDraw = 1.15;
   return cam;
 }
 
@@ -38,7 +40,7 @@ export function fullCamera(rect) {
 /** House through the end board. Ice stops 1.8 m behind the back line. */
 export function replayCamera(rect) {
   const board = 22;
-  const xStart = 31.4;
+  const xStart = 32.4;
   const xEnd = SHEET.backX + 1.8;
   const ppm = (rect.w - board - 8) / (xEnd - xStart);
   const cam = makeCam(ppm, rect.x + 4, rect.y + rect.h / 2, xStart, xEnd, rect);
@@ -172,8 +174,16 @@ function paintBed(ctx, cam, state, detailed) {
     y = top[1];
     h = bot[1] - top[1];
   }
-  ctx.fillStyle = PALETTE.ice;
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(left, y, right - left, h);
+  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
+  ctx.lineWidth = 2;
+  for (let yy = y + 6; yy < y + h - 4; yy += 8) {
+    ctx.beginPath();
+    ctx.moveTo(left, yy);
+    ctx.lineTo(right, yy);
+    ctx.stroke();
+  }
   if (detailed) paintPebble(ctx, left, y, right - left, h, (state.seed || 1) + 3);
   const board = 6;
   ctx.fillStyle = PALETTE.lacquer;
@@ -237,8 +247,8 @@ export function stripDraw(cam, state) {
       if (dist < min) min = dist;
     }
   }
-  const radius = min < Infinity ? Math.min(6, (min - 2) / 2) : 6;
-  return { stones, pts, radius: radius > 0 ? radius : 1 };
+  const radius = min < Infinity ? Math.min(6, (min - 3) / 2) : 6;
+  return { stones, pts, radius: radius > 0.8 ? radius : 0.8 };
 }
 
 function paintStripStones(ctx, cam, state) {
@@ -247,9 +257,19 @@ function paintStripStones(ctx, cam, state) {
   ctx.beginPath();
   ctx.rect(cam.rect.x + 4, cam.rect.y + 4, cam.rect.w - 8, cam.rect.h - 8);
   ctx.clip();
+  const delivery = state && state.delivery;
   for (let i = 0; i < drawn.stones.length; i++) {
     const stone = drawn.stones[i];
-    drawStone(ctx, drawn.pts[i][0], drawn.pts[i][1], drawn.radius, stone.team, stone.handle, 1);
+    const team = stone === delivery ? (state.thrower || stone.team) : stone.team;
+    drawStone(ctx, drawn.pts[i][0], drawn.pts[i][1], drawn.radius, team, stone.handle, 1);
+    noteStone('strip', {
+      team,
+      x: drawn.pts[i][0],
+      y: drawn.pts[i][1],
+      r: drawn.radius,
+      moving: !!stone.moving,
+      delivered: stone === delivery,
+    });
   }
   ctx.restore();
 }
@@ -260,6 +280,7 @@ function stripTag(ctx, label, x, y) {
   ctx.fillRect(x - 2, y, tw, 16);
   ctx.fillStyle = PALETTE.ink;
   ctx.fillText(label, x, y + 1);
+  noteLabel('strip', { l: x - 2, t: y, r: x - 2 + tw, b: y + 16 });
 }
 
 function paintRings(ctx, cam) {

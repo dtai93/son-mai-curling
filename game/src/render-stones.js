@@ -1,6 +1,7 @@
 /** Granite stones with a solid team-colour top. Physics radius stays SHEET.stoneR. */
 
 import { PALETTE, SHEET } from './config.js';
+import { noteLabel, notePath, noteStone } from './layout-log.js';
 import { SANS, avoidRect, labelWidth, roundRect } from './theme.js';
 
 export function drawnRadius(cam, stone) {
@@ -123,9 +124,32 @@ export function stoneScreenBoxes(cam, state) {
 export function paintStones(ctx, cam, state) {
   const list = [];
   for (let i = 0; i < state.stones.length; i++) if (state.stones[i].alive && state.stones[i] !== state.delivery) list.push(state.stones[i]);
-  for (let i = 0; i < list.length; i++) paintOne(ctx, cam, list[i], 1);
+  for (let i = 0; i < list.length; i++) {
+    paintOne(ctx, cam, list[i], 1);
+    const [sx, sy] = cam.toScreen(list[i].x, list[i].y);
+    noteStone('main', {
+      team: list[i].team,
+      x: sx,
+      y: sy,
+      r: drawnRadius(cam, list[i]),
+      moving: !!list[i].moving,
+      delivered: false,
+    });
+  }
   const live = state.delivery;
-  if (live && live.alive) paintOne(ctx, cam, live, 1, state.thrower || live.team);
+  if (live && live.alive) {
+    const team = state.thrower || live.team;
+    paintOne(ctx, cam, live, 1, team);
+    const [sx, sy] = cam.toScreen(live.x, live.y);
+    noteStone('main', {
+      team,
+      x: sx,
+      y: sy,
+      r: drawnRadius(cam, live),
+      moving: !!live.moving,
+      delivered: true,
+    });
+  }
 }
 
 function paintOne(ctx, cam, stone, alpha, team) {
@@ -134,9 +158,11 @@ function paintOne(ctx, cam, stone, alpha, team) {
 }
 
 export function paintPaths(ctx, cam, state, paths, boxes) {
-  const stone = state.delivery;
-  const wet = inView(paths.wet, cam, stone);
+  const wet = fromCamera(paths.wet, cam);
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   trace(ctx, cam, wet, null);
@@ -145,6 +171,7 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.restore();
+  notePath('swept', visiblePoly(cam, wet));
   const end = wet[wet.length - 1];
   if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
 }
@@ -153,21 +180,22 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
 export function paintDryDash(ctx, cam, state, paths) {
   const guard = findGuard(state);
   const stone = state.delivery;
-  const dry = fromHere(paths.dry, stone, guard);
+  const dry = fromCamera(paths.dry, cam).filter((point) => !guard || point.x <= guard.x + 0.02);
   ctx.save();
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
   if (stone && stone.alive) {
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
     const r = drawnRadius(cam, stone) + 4;
-    ctx.beginPath();
-    ctx.rect(0, 0, 1280, 800);
     ctx.arc(sx, sy, r, 0, Math.PI * 2, true);
     ctx.clip('evenodd');
-  }
-  strokeWorld(ctx, cam, dry, 'rgba(43, 27, 18, 0.9)', 5, [10, 8], guard);
-  strokeWorld(ctx, cam, dry, 'rgba(255,255,255,0.9)', 3, [10, 8], guard);
+  } else ctx.clip();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  strokeWorld(ctx, cam, dry, 'rgba(43, 27, 18, 0.9)', 4, [10, 8], null);
+  strokeWorld(ctx, cam, dry, 'rgba(255,255,255,0.95)', 2, [10, 8], null);
   ctx.restore();
+  notePath('unswept', visiblePoly(cam, dry));
 }
 
 export function paintPathTags(ctx, cam, state, paths, boxes) {
@@ -208,15 +236,22 @@ export function paintFlights(ctx, cam, flights) {
   ctx.clip();
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
+  let recorded = 0;
+  let deliveryPts = null;
   for (let i = 0; i < prepared.length; i++) {
     const flight = prepared[i];
     traceScreen(ctx, flight.pts);
-    ctx.setLineDash(flight.width < 8 ? [12, 8] : []);
+    ctx.setLineDash(flight.arrow ? [] : [12, 8]);
     ctx.strokeStyle = flight.color;
     ctx.lineWidth = flight.width || 10;
     ctx.stroke();
+    if (!flight.arrow && flight.color === '#D7263D' && flight.pts.length > (recorded || 0)) {
+      recorded = flight.pts.length;
+      deliveryPts = flight.pts;
+    }
   }
   ctx.restore();
+  if (deliveryPts) notePath('replay', clipScreen(cam, deliveryPts));
 }
 
 /** Arrowheads and short-trace extensions sit above the rocks. */
@@ -231,6 +266,7 @@ export function paintFlightArrows(ctx, cam, flights) {
   ctx.lineJoin = 'round';
   for (let i = 0; i < prepared.length; i++) {
     const flight = prepared[i];
+    if (!flight.arrow || !flight.tip) continue;
     if (flight.tail) {
       traceScreen(ctx, flight.tail);
       ctx.strokeStyle = flight.color;
@@ -261,11 +297,16 @@ export function flightPolys(cam, flights) {
     const end = pts[pts.length - 1];
     const strike = flight.team === 'bach';
     const color = strike ? '#1FA88B' : '#D7263D';
-    let tip;
-    let ang;
+    let tip = null;
+    let ang = 0;
     let tail = null;
-    let width = strike ? 10 : 5;
+    let width = strike ? 10 : 4;
     let poly = pts;
+    if (!strike) {
+      if (points[0].x > SHEET.hogX) continue;
+      out.push({ pts: poly, tail: null, tip: null, ang: 0, color, width, arrow: false });
+      continue;
+    }
     if (strike) {
       const exit = exitAlong(cam, points, dir);
       poly = exit.poly;
@@ -285,7 +326,7 @@ export function flightPolys(cam, flights) {
       tip = [spot.x, spot.y];
       ang = spot.ang;
     }
-    out.push({ pts: poly, tail, tip, ang, color, width });
+    out.push({ pts: poly, tail, tip, ang, color, width, arrow: true });
   }
   return out;
 }
@@ -441,7 +482,9 @@ export function paintGhost(ctx, cam, x, y, team, boxes) {
   ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-  if (boxes) boxes.push({ l: sx - r - 4, t: sy - r - 4, r: sx + r + 4, b: sy + r + 4 });
+  const ghost = { l: sx - r - 4, t: sy - r - 4, r: sx + r + 4, b: sy + r + 4 };
+  if (boxes) boxes.push(ghost);
+  noteLabel('main', ghost);
   return { sx, sy, r };
 }
 
@@ -506,57 +549,104 @@ export function paintReadout(ctx, cam, state, readout, boxes) {
   ctx.lineTo(box.sx - drawnRadius(cam, stone), box.sy);
   ctx.stroke();
   if (boxes) boxes.push(box);
+  noteLabel('main', box);
 }
 
 export function paintStarbursts(ctx, cam, marks, state) {
   const list = marks || [];
+  const stones = [];
+  const alive = (state && state.stones) || [];
+  for (let s = 0; s < alive.length; s++) {
+    if (!alive[s].alive) continue;
+    const [px, py] = cam.toScreen(alive[s].x, alive[s].y);
+    stones.push({ x: px, y: py, r: drawnRadius(cam, alive[s]) });
+  }
+  const rays = [];
+  const flights = flightPolys(cam, state && state.flights);
+  for (let f = 0; f < flights.length; f++) {
+    const flight = flights[f];
+    if (!flight.arrow) continue;
+    const pts = flight.pts || [];
+    for (let p = 1; p < pts.length; p++) rays.push([pts[p - 1], pts[p]]);
+    if (flight.tail && flight.tail.length === 2) rays.push(flight.tail);
+  }
+  const placed = [];
+  const starR = 14;
   for (let i = 0; i < list.length && i < 2; i++) {
-    let [sx, sy] = cam.toScreen(list[i].x, list[i].y);
-    let nearest = 1e9;
-    let nx = 0;
-    let ny = -1;
-    let clear = 36;
-    const stones = (state && state.stones) || [];
-    for (let s = 0; s < stones.length; s++) {
-      const stone = stones[s];
-      if (!stone.alive) continue;
-      const [px, py] = cam.toScreen(stone.x, stone.y);
-      const dist = Math.hypot(px - sx, py - sy) || 1;
-      if (dist < nearest) {
-        nearest = dist;
-        nx = (sx - px) / dist;
-        ny = (sy - py) / dist;
-        clear = drawnRadius(cam, stone) + 16;
+    const [sx, sy] = cam.toScreen(list[i].x, list[i].y);
+    let best = null;
+    for (let ring = 0; ring < 10 && !best; ring++) {
+      const dist = 48 + ring * 14;
+      for (let k = 0; k < 12; k++) {
+        const ang = Math.PI / 2 + ((k + i * 5) / 12) * Math.PI * 2;
+        const x = sx + Math.cos(ang) * dist;
+        const y = sy + Math.sin(ang) * dist;
+        const rect = cam.rect;
+        if (x < rect.x + starR + 8 || x > rect.x + rect.w - starR - 8) continue;
+        if (y < rect.y + starR + 36 || y > rect.y + rect.h - starR - 8) continue;
+        if (hitsDisc(x, y, starR + 8, stones)) continue;
+        if (hitsDisc(x, y, starR * 2 + 10, placed)) continue;
+        if (nearRay(x, y, starR + 12, rays)) continue;
+        best = [x, y];
+        break;
       }
     }
-    if (nearest < clear) {
-      sx += nx * (clear - nearest + 8);
-      sy += ny * (clear - nearest + 8);
-    }
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.fillStyle = '#F2D16B';
-    ctx.strokeStyle = '#B3261E';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let k = 0; k < 12; k++) {
-      const ang = (k / 12) * Math.PI * 2 - Math.PI / 2;
-      const rad = k % 2 === 0 ? 28 : 12;
-      const px = Math.cos(ang) * rad;
-      const py = Math.sin(ang) * rad;
-      if (k === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = `700 22px ${SANS}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(i + 1), 0, 1);
-    ctx.restore();
+    if (!best) continue;
+    drawStar(ctx, best[0], best[1], starR, String(i + 1));
+    noteLabel('main', { l: best[0] - starR - 2, t: best[1] - starR - 2, r: best[0] + starR + 2, b: best[1] + starR + 2 });
+    placed.push({ x: best[0], y: best[1], r: starR });
   }
+}
+
+function nearRay(x, y, pad, rays) {
+  for (let i = 0; i < rays.length; i++) {
+    const a = rays[i][0];
+    const b = rays[i][1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy || 1;
+    let t = ((x - a[0]) * dx + (y - a[1]) * dy) / len2;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const px = a[0] + dx * t;
+    const py = a[1] + dy * t;
+    if (Math.hypot(x - px, y - py) < pad) return true;
+  }
+  return false;
+}
+
+function hitsDisc(x, y, pad, discs) {
+  for (let i = 0; i < discs.length; i++) {
+    const d = discs[i];
+    if (Math.hypot(x - d.x, y - d.y) < d.r + pad) return true;
+  }
+  return false;
+}
+
+function drawStar(ctx, x, y, starR, label) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#F2D16B';
+  ctx.strokeStyle = '#B3261E';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
+    const rad = k % 2 === 0 ? starR : starR * 0.45;
+    const px = Math.cos(ang) * rad;
+    const py = Math.sin(ang) * rad;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = `700 13px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, 1);
+  ctx.restore();
 }
 
 function streak(ctx, cam, stone) {
@@ -594,6 +684,41 @@ function tapered(ctx, x0, y0, x1, y1, w0, w1, color) {
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
+}
+
+function fromCamera(points, cam) {
+  const out = [];
+  const list = points || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].x < cam.xStart - 0.2) continue;
+    if (list[i].x > cam.xEnd + 0.6) continue;
+    out.push(list[i]);
+  }
+  return out;
+}
+
+export function visiblePoly(cam, points) {
+  const rect = cam.rect;
+  const out = [];
+  for (let i = 0; i < (points || []).length; i++) {
+    const s = cam.toScreen(points[i].x, points[i].y);
+    if (s[0] < rect.x - 2 || s[0] > rect.x + rect.w + 2) continue;
+    if (s[1] < rect.y - 2 || s[1] > rect.y + rect.h + 2) continue;
+    out.push(s);
+  }
+  return out;
+}
+
+function clipScreen(cam, pts) {
+  const rect = cam.rect;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const s = pts[i];
+    if (s[0] < rect.x - 2 || s[0] > rect.x + rect.w + 2) continue;
+    if (s[1] < rect.y - 2 || s[1] > rect.y + rect.h + 2) continue;
+    out.push(s);
+  }
+  return out;
 }
 
 function inView(points, cam, stone) {
@@ -713,7 +838,9 @@ function placeTag(ctx, label, slots, size, boxes, rect) {
     if (found) chosen = found;
   }
   tag(ctx, label, chosen[0], chosen[1], size);
-  if (boxes) boxes.push({ l: chosen[0], t: chosen[1], r: chosen[0] + w, b: chosen[1] + h });
+  const box = { l: chosen[0], t: chosen[1], r: chosen[0] + w, b: chosen[1] + h };
+  if (boxes) boxes.push(box);
+  noteLabel('main', box);
 }
 
 function tag(ctx, label, x, y, size) {

@@ -76,6 +76,7 @@ export function bootSonMai(canvas) {
     const h = typeof dt === 'number' ? dt : 0.05;
     for (let i = 0; i < steps; i++) stepMatch(state, h);
     renderFrame(ctx, state);
+    window.__sonMaiLayout = state.layout || null;
     const fault = document.getElementById('fault');
     return {
       phase: state.phase,
@@ -94,10 +95,12 @@ export function bootSonMai(canvas) {
     last = now;
     if (!state.hold) stepMatch(state, dt);
     renderFrame(ctx, state);
+    window.__sonMaiLayout = state.layout || null;
     if (document.body && document.body.dataset.ready !== '1') document.body.dataset.ready = '1';
     requestAnimationFrame(draw);
   };
   renderFrame(ctx, state);
+  window.__sonMaiLayout = state.layout || null;
   if (document.body) {
     document.body.dataset.ready = '1';
     document.body.dataset.shot = state.shotName || 'play';

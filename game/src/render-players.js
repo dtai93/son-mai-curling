@@ -2,7 +2,8 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { shotPaths } from './commentary.js';
-import { drawnRadius, paintGhost } from './render-stones.js';
+import { noteLabel, notePath } from './layout-log.js';
+import { drawnRadius, paintGhost, visiblePoly } from './render-stones.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 
 export function paintCrowd(ctx, rect) {
@@ -78,10 +79,11 @@ export function sweeperSpots(cam, state) {
   ay /= len;
   const px = -ay;
   const py = ax;
-  const scale = 1.45;
-  const broom = r + 30;
-  const along = Math.max(24, r * 0.55);
-  const off = r + 48;
+  const scale = 1;
+  const along = r + 28;
+  const off = r + 46;
+  const broomAhead = r + 40;
+  const broomOff = 34;
   const face = ax >= 0 ? 1 : -1;
   const upper = {
     x: sx + ax * along - px * off,
@@ -89,7 +91,7 @@ export function sweeperSpots(cam, state) {
     face,
     side: 1,
     scale,
-    broom: [sx + ax * broom - px * 14, sy + ay * broom - py * 14],
+    broom: [sx + ax * broomAhead - px * broomOff, sy + ay * broomAhead - py * broomOff],
   };
   const lower = {
     x: sx + ax * along + px * off,
@@ -97,7 +99,7 @@ export function sweeperSpots(cam, state) {
     face,
     side: 1,
     scale,
-    broom: [sx + ax * broom + px * 14, sy + ay * broom + py * 14],
+    broom: [sx + ax * broomAhead + px * broomOff, sy + ay * broomAhead + py * broomOff],
   };
   return { upper, lower, sx, sy, r };
 }
@@ -109,15 +111,19 @@ export function sweeperFigureBox(spot) {
 function figureBox(spot) {
   const s = spot.scale || 1;
   const face = spot.face || 1;
-  const side = spot.side || 1;
-  const xs = [-48 * s, 56 * s].map((v) => spot.x + v * face);
-  const ys = [-22 * s, 30 * s].map((v) => spot.y + v * side);
-  const box = { l: Math.min(xs[0], xs[1]), r: Math.max(xs[0], xs[1]), t: Math.min(ys[0], ys[1]), b: Math.max(ys[0], ys[1]) };
+  const head = spot.x + 20 * s * face;
+  const tail = spot.x - 18 * s * face;
+  const box = {
+    l: Math.min(head, tail) - 10,
+    r: Math.max(head, tail) + 10,
+    t: spot.y - 16 * s,
+    b: spot.y + 16 * s,
+  };
   if (spot.broom) {
-    box.l = Math.min(box.l, spot.broom[0] - 12);
-    box.r = Math.max(box.r, spot.broom[0] + 12);
-    box.t = Math.min(box.t, spot.broom[1] - 12);
-    box.b = Math.max(box.b, spot.broom[1] + 12);
+    box.l = Math.min(box.l, spot.broom[0] - 11);
+    box.r = Math.max(box.r, spot.broom[0] + 11);
+    box.t = Math.min(box.t, spot.broom[1] - 10);
+    box.b = Math.max(box.b, spot.broom[1] + 10);
   }
   return box;
 }
@@ -142,131 +148,59 @@ export function paintSweepers(ctx, cam, state, boxes) {
   broomSpray(ctx, spots.lower.broom[0], spots.lower.broom[1], phase + 1.2);
   const upper = figureBox(spots.upper);
   const lower = figureBox(spots.lower);
-  if (boxes) {
-    boxes.push(upper);
-    boxes.push(lower);
-  }
   ctx.font = `700 26px ${SANS}`;
   const label = 'HURRY HARD!';
   const w = labelWidth(26, label) + 20;
   const h = 44;
-  const hyPrefer = upper.t - h - 8;
-  const slots = [
-    [spots.upper.x + 24, hyPrefer],
-    [upper.r + 8, hyPrefer],
-    [bounds.x + 8, hyPrefer],
-  ];
-  let hx = slots[0][0];
-  let hy = slots[0][1];
+  let hx = upper.l + (upper.r - upper.l - w) / 2;
+  let hy = upper.t - h - 8;
+  hx = Math.max(bounds.x, Math.min(hx, bounds.x + bounds.w - w));
+  hy = Math.max(bounds.y, hy);
   const list = boxes || [];
-  for (let s = 0; s < slots.length; s++) {
-    const px = Math.max(bounds.x, Math.min(slots[s][0], bounds.x + bounds.w - w));
-    const py = Math.max(bounds.y, Math.min(slots[s][1], bounds.y + bounds.h - h));
+  for (let n = 0; n < 12; n++) {
     let hit = false;
     for (let i = 0; i < list.length; i++) {
       const box = list[i];
-      if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) hit = true;
+      if (hx < box.r && hx + w > box.l && hy < box.b && hy + h > box.t) hit = true;
     }
-    if (!hit) {
-      hx = px;
-      hy = py;
-      break;
-    }
+    if (!hit) break;
+    hy -= 10;
   }
   shout(ctx, hx, hy, label);
-  if (boxes) boxes.push({ l: hx, t: hy, r: hx + w, b: hy + h });
+  const hurry = { l: hx, t: hy, r: hx + w, b: hy + h };
+  if (boxes) {
+    boxes.push(hurry);
+    boxes.push(upper);
+    boxes.push(lower);
+  }
+  noteLabel('main', hurry);
+  noteLabel('main', upper);
+  noteLabel('main', lower);
 }
 
-function sweeper(ctx, spot, phase) {
+function sweeper(ctx, spot) {
+  const face = spot.face || 1;
+  const s = spot.scale || 1;
   ctx.save();
   ctx.translate(spot.x, spot.y);
-  const mag = spot.scale || 1;
-  ctx.scale((spot.face || 1) * mag, (spot.side || 1) * mag);
-  const blur = Math.sin(phase) * 4;
-  ctx.fillStyle = 'rgba(43, 27, 18, 0.3)';
+  ctx.scale(face * s, s);
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.30)';
   ctx.beginPath();
-  ctx.ellipse(4, 20, 36, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(2, 5, 20, 11, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#3a2418';
-  ctx.lineWidth = 8;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-4, 8);
-  ctx.lineTo(-16, 20);
-  ctx.lineTo(-30, 13);
-  ctx.moveTo(8, 10);
-  ctx.lineTo(18, 22);
-  ctx.lineTo(30, 14);
-  ctx.stroke();
-  ctx.fillStyle = '#3a2418';
-  ctx.beginPath();
-  ctx.arc(-16, 20, 5, 0, Math.PI * 2);
-  ctx.arc(18, 22, 5, 0, Math.PI * 2);
-  ctx.fill();
-  roundRect(ctx, -10, -16, 36, 30, 8);
-  ctx.fillStyle = PALETTE.lacquer;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.beginPath();
-  ctx.arc(8, -2, 7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.lacquer;
-  ctx.fillRect(5, -5, 7, 6);
-  ctx.fillStyle = '#F4D2B0';
-  ctx.beginPath();
-  ctx.arc(-32, -3, 13, 0, Math.PI * 2);
+  roundRect(ctx, -16, -11, 26, 22, 8);
+  ctx.fillStyle = '#B3261E';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.ink;
+  ctx.strokeStyle = '#C9A227';
   ctx.stroke();
-  ctx.fillStyle = '#2B1B12';
+  ctx.fillStyle = '#F4D2B0';
   ctx.beginPath();
-  ctx.arc(-32, -7, 13, Math.PI, Math.PI * 2);
+  ctx.arc(16, 0, 8, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = PALETTE.ink;
-  ctx.beginPath();
-  ctx.arc(-36, -3, 1.7, 0, Math.PI * 2);
-  ctx.arc(-28, -3, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#F4D2B0';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(18, -8);
-  ctx.lineTo(36, -2);
-  ctx.moveTo(18, 8);
-  ctx.lineTo(36, 3);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#2B1B12';
   ctx.stroke();
-  if (!spot.broom) {
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(30, 0);
-    ctx.lineTo(44, 1);
-    ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
-    roundRect(ctx, 40 + blur * 0.15, -8, 14, 16, 3);
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.stroke();
-    for (let i = 0; i < 12; i++) {
-      const ang = -1.05 + (i / 11) * 2.1;
-      const dist = 3 + (i % 4) * 2.2;
-      const px = 49 + Math.cos(ang) * dist * 0.4;
-      const py = 1 + Math.sin(ang) * dist * 0.55;
-      ctx.beginPath();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.arc(px, py, i % 3 === 0 ? 2.5 : 1.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(60, 90, 110, 0.85)';
-      ctx.stroke();
-    }
-  }
   ctx.restore();
 }
 
@@ -334,21 +268,20 @@ function shout(ctx, x, y, label) {
 }
 
 export function paintSkip(ctx, cam, state, boxes) {
-  const bounds = { x: cam.rect.x + 6, y: cam.rect.y + 52, w: cam.rect.w - 12, h: cam.rect.h - 118 };
-  const x = Math.min(cam.rect.x + cam.rect.w - 36, cam.rect.x + cam.rect.w - 70);
-  const y = cam.rect.y + cam.rect.h - 150;
+  const x = cam.rect.x + 86;
+  const y = cam.rect.y + cam.rect.h - 188;
   skipFigure(ctx, x, y);
-  const bubble = 'Mai: SWEEP! Around the guard!';
+  const bubble = 'Mai: SWEEP!';
   ctx.font = `700 20px ${SANS}`;
   const w = labelWidth(20, bubble) + 12;
   const h = 34;
   const discs = stoneDiscs(cam, state);
-  const mai = { l: x - 90, t: y - 56, r: x + 30, b: y + 52 };
-  const pocket = [cam.rect.x + 8, cam.rect.y + cam.rect.h - 92];
-  const pocketClear = !coversDisc(pocket[0], pocket[1], w, h, discs) && !hitsLabel(pocket[0], pocket[1], w, h, boxes);
-  const spot = pocketClear ? pocket : freeBubble(w, h, bounds, discs, mai, x - 4, y - 36, boxes);
-  const bx = spot[0];
-  const by = spot[1];
+  let bx = x + 30;
+  let by = y - h / 2;
+  for (let n = 0; n < 8; n++) {
+    if (!coversDisc(bx, by, w, h, discs) && !hitsLabel(bx, by, w, h, boxes)) break;
+    by -= 18;
+  }
   roundRect(ctx, bx, by, w, h, 8);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
@@ -357,7 +290,10 @@ export function paintSkip(ctx, cam, state, boxes) {
   ctx.stroke();
   text(ctx, bubble, bx + 9, by + 6, 20, PALETTE.ink, 'left');
   bubbleTail(ctx, bx, by, w, h, x - 4, y - 36);
-  if (boxes) boxes.push({ l: bx, t: by, r: bx + w, b: by + h });
+  const bubbleBox = { l: bx, t: by, r: bx + w, b: by + h };
+  if (boxes) boxes.push(bubbleBox);
+  noteLabel('main', bubbleBox);
+  noteLabel('main', { l: x - 50, t: y - 16, r: x + 24, b: y + 22 });
 }
 
 function stoneDiscs(cam, state) {
@@ -465,60 +401,34 @@ function bubbleTail(ctx, bx, by, w, h, tx, ty) {
 function skipFigure(ctx, x, y) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = 'rgba(43, 27, 18, 0.28)';
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.30)';
   ctx.beginPath();
-  ctx.ellipse(4, 44, 24, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 6, 18, 10, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#3a2418';
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-7, 10);
-  ctx.lineTo(-12, 40);
-  ctx.moveTo(8, 10);
-  ctx.lineTo(14, 40);
-  ctx.stroke();
-  roundRect(ctx, -18, -24, 36, 38, 8);
-  ctx.fillStyle = PALETTE.lacquer;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.beginPath();
-  ctx.arc(0, -8, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#F4D2B0';
-  ctx.beginPath();
-  ctx.arc(0, -38, 14, 0, Math.PI * 2);
+  roundRect(ctx, -14, -10, 22, 20, 7);
+  ctx.fillStyle = '#B3261E';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.stroke();
-  ctx.strokeStyle = '#F4D2B0';
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-14, -6);
-  ctx.lineTo(-68, -18);
+  ctx.strokeStyle = '#C9A227';
   ctx.stroke();
   ctx.fillStyle = '#F4D2B0';
   ctx.beginPath();
-  ctx.arc(-72, -20, 6, 0, Math.PI * 2);
+  ctx.arc(14, 0, 7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.strokeStyle = '#2B1B12';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = '#C9A227';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(-78, -20);
-  ctx.lineTo(-92, -28);
-  ctx.moveTo(-78, -20);
-  ctx.lineTo(-92, -12);
+  ctx.moveTo(-6, 4);
+  ctx.lineTo(-34, 16);
   ctx.stroke();
-  ctx.strokeStyle = '#F4D2B0';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(14, -2);
-  ctx.lineTo(24, 14);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#2B1B12';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, -46, 10, 16, 8, 2);
+  ctx.fill();
   ctx.stroke();
   ctx.restore();
 }
@@ -572,6 +482,7 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.restore();
+  notePath('aim', visiblePoly(cam, points));
   const end = points[points.length - 1];
   const ghost = paintGhost(ctx, cam, end.x, end.y, team, boxes);
   rotationArrow(ctx, ghost.sx - ghost.r - 22, ghost.sy - ghost.r + 6, state.spin || 1);
@@ -607,5 +518,7 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   ctx.fillStyle = 'rgba(255,255,255,0.94)';
   ctx.fill();
   text(ctx, label, lx + 8, ly + 4, 20, PALETTE.ink, 'left');
-  if (boxes) boxes.push({ l: lx, t: ly, r: lx + w, b: ly + h });
+  const stop = { l: lx, t: ly, r: lx + w, b: ly + h };
+  if (boxes) boxes.push(stop);
+  noteLabel('main', stop);
 }

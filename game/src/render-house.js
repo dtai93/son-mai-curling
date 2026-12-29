@@ -1,6 +1,7 @@
 /** On-ice names for the house view. */
 
 import { PALETTE, SHEET } from './config.js';
+import { noteLabel } from './layout-log.js';
 import { SANS, avoidRect, labelWidth, pill } from './theme.js';
 
 function boundsOf(cam) {
@@ -42,13 +43,11 @@ function putPillSlots(ctx, label, slots, size, boxes, bounds) {
 export function paintIceLabels(ctx, cam, boxes) {
   const bounds = boundsOf(cam);
   const marks = [
-    ['HOG LINE', SHEET.hogX, -8],
-    ['FREE GUARD ZONE', (SHEET.hogX + SHEET.teeX) * 0.5, -40],
-    ['BUTTON', SHEET.teeX, -150],
-    ['TEE LINE', SHEET.teeX, -20],
-    ['BACK LINE', SHEET.backX, -70],
+    ['HOG', SHEET.hogX, -8],
+    ['TEE', SHEET.teeX, -18],
+    ['BACK', SHEET.backX, -16],
   ];
-  const y = bounds.y;
+  const y = cam.rect.y + 36;
   const h = 23;
   for (let i = 0; i < marks.length; i++) {
     if (marks[i][1] < cam.xStart - 0.05 || marks[i][1] > cam.xEnd + 0.05) continue;
@@ -69,7 +68,9 @@ export function paintIceLabels(ctx, cam, boxes) {
     if (x < bounds.x || x + w > bounds.x + bounds.w + 1) continue;
     if (hits(x, y, w, h, boxes)) continue;
     pill(ctx, label, x, y, 15, PALETTE.ink);
-    if (boxes) boxes.push({ l: x, t: y, r: x + w, b: y + h });
+    const box = { l: x, t: y, r: x + w, b: y + h };
+    if (boxes) boxes.push(box);
+    noteLabel('main', box);
   }
 }
 
