@@ -1,6 +1,7 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
 import { SHEET } from './config.js';
+import { shotLogFromRest } from './forecast.js';
 import { seedLane } from './lacquer-lanes.js';
 import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
 import { mulberry32 } from './random.js';
@@ -54,6 +55,9 @@ export function createMatch(seed, mode) {
     lastStone: false,
     matchFinal: false,
     matchStats: null,
+    shotLog: [],
+    sweepClock: 0,
+    yHog: null,
     ui: null,
     cupPending: false,
     cupRecorded: false,
@@ -102,6 +106,10 @@ function buildAim(state) {
     rest(4, 'hong', 31.55, 0.15, 0.2),
   ];
   state.lanes = [seedLane(21, 'hong', bend(30.2, 0.05, 35.2, 0.55, 0.28))];
+  state.shotLog = [
+    shotLogFromRest('E3-3', state.stones[2], 'draw', 0),
+    shotLogFromRest('E3-4', state.stones[3], 'guard', 0),
+  ];
   state.message = 'Call the draw from the hack.';
   state.broomPhase = 0.4;
 }
@@ -138,7 +146,7 @@ function buildSweep(state) {
     rest(7, 'bach', 31.66, -0.47, 0.2),
     rest(8, 'hong', 30.4, 1.22, -0.3),
   ];
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, 30.72);
+  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, 33.35);
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -147,6 +155,12 @@ function buildSweep(state) {
   state.impacts = [];
   state.sweeping = true;
   state.sweepHeat = 0.48;
+  state.sweepClock = ride.hogSweep;
+  state.yHog = ride.yHog;
+  state.shotLog = [
+    shotLogFromRest('E8-14', resting[1], 'freeze', 0),
+    shotLogFromRest('E8-15', resting[6], 'guard', 0),
+  ];
   state.broomPhase = 1.15;
   state.lanes = [
     seedLane(31, 'bach', bend(29.9, 1.45, 35.2, 1.25, 0.18)),
@@ -205,7 +219,7 @@ function buildTakeout(state) {
     rest(2, 'bach', 36.33, py + 0.5, -0.4),
   ];
   const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
-    return secondAt >= 0 && steps >= secondAt + 12;
+    return secondAt >= 0 && steps >= secondAt + 20;
   });
   adopt(state, sim);
   state.stones.push(rest(3, 'hong', 34.72, 1.18, 0.4));
@@ -218,6 +232,10 @@ function buildTakeout(state) {
   state.aimY = -0.4;
   const hitSpeed = sim.hitSpeed || 0;
   state.banner = `DOUBLE TAKEOUT!  ·  ${hitSpeed.toFixed(2)} m/s`;
+  state.shotLog = [
+    shotLogFromRest('E6-8', state.stones[3], 'draw', 0),
+    shotLogFromRest('E6-9', state.stones[4], 'draw', 0),
+  ];
   state.message = 'Double takeout.';
   state.nextId = 100;
 }
@@ -317,15 +335,22 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
   stones.push(delivery);
   const trail = { points: [], team: 'hong', alpha: 1, fresh: true };
   const dt = 1 / 40;
+  let hogSweep = 0;
+  let yHog = null;
   for (let i = 0; i < 2400 && delivery.moving && delivery.x < stopX; i++) {
     stepStoneMotion(delivery, dt, sweep, null);
-    if (delivery.x >= SHEET.hogX) delivery.crossedHog = true;
+    if (delivery.x >= SHEET.hogX) {
+      if (yHog == null) yHog = delivery.y;
+      delivery.crossedHog = true;
+      hogSweep += dt;
+    }
     const last = trail.points[trail.points.length - 1];
     if (!last || Math.hypot(delivery.x - last.x, delivery.y - last.y) > 0.11) {
       trail.points.push({ x: delivery.x, y: delivery.y });
     }
   }
-  return { stones, delivery, trail };
+  delivery.handle = spin < 0 ? -1.35 : 1.15;
+  return { stones, delivery, trail, hogSweep, yHog };
 }
 
 function bend(x0, y0, x1, y1, bow) {

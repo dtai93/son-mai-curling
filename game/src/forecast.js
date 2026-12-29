@@ -1,6 +1,7 @@
 /** Eight named calls. Picking one sets the weight, the line, and the preview. */
 
 import { SHEET, SKIPS, TEAMS } from './config.js';
+import { predictShotTrajectory } from './physics.js';
 
 export const CALLS = [
   { id: 'draw', name: 'Draw', weight: 0.39, aimY: 0, spin: 1, plan: 'Draw the four-foot', skip: 'Draw the four-foot' },
@@ -121,4 +122,91 @@ function clamp(value, lo, hi) {
 
 export function teamShort(id) {
   return (TEAMS[id] && TEAMS[id].short) || id;
+}
+
+const LOG_TEAM = { hong: 'Hồng Hạc', bach: 'Bạch Ngọc' };
+
+export function restingPlace(stone) {
+  if (!stone || !stone.alive) return stone && stone.out === 'hog' ? 'hogged' : 'out';
+  const d = Math.hypot(stone.x - SHEET.teeX, stone.y);
+  if (d <= SHEET.ring4) return 'frozen 4-ft';
+  if (d <= SHEET.houseR + (stone.r || 0) * 0.15) return 'in the house';
+  const front = SHEET.teeX - SHEET.houseR;
+  if (stone.x >= SHEET.hogX - 0.05 && stone.x <= front + 0.08) return 'sits FGZ';
+  if (stone.x < SHEET.hogX) return 'short of hog';
+  return 'through the house';
+}
+
+export function shotLogFromRest(tag, stone, call, sweep) {
+  return {
+    tag,
+    team: stone.team,
+    call,
+    sweep: sweep || 0,
+    curl: Math.abs(stone.y),
+    where: restingPlace(stone),
+  };
+}
+
+export function recordStoppedShot(state) {
+  const stone = state && state.delivery;
+  if (!stone) return;
+  const call = activeCall(state);
+  const curl = state.yHog == null ? Math.abs(stone.y) : Math.abs(stone.y - state.yHog);
+  if (!state.shotLog) state.shotLog = [];
+  state.shotLog.push({
+    tag: `E${state.end}-${(state.stonesThrown || 0) + 1}`,
+    team: stone.team,
+    call: String(call.name || 'draw').toLowerCase(),
+    sweep: state.sweepClock || 0,
+    curl,
+    where: restingPlace(stone),
+  });
+  if (state.shotLog.length > 6) state.shotLog.splice(0, state.shotLog.length - 6);
+}
+
+export function formatShotLog(entry) {
+  const team = LOG_TEAM[entry.team] || entry.team;
+  const sweep = entry.sweep > 0.15 ? `swept ${entry.sweep.toFixed(1)}s` : 'no sweep';
+  return `${entry.tag}: ${team} ${entry.call} · ${sweep} · curled ${entry.curl.toFixed(1)}m · ${entry.where}`;
+}
+
+function liveShotEntry(state) {
+  const stone = state && state.delivery;
+  if (!stone || !stone.moving) return null;
+  const call = activeCall(state);
+  const curl = state.yHog == null ? Math.abs(stone.y) : Math.abs(stone.y - state.yHog);
+  let where = 'running';
+  const path = predictShotTrajectory({
+    x: stone.x,
+    y: stone.y,
+    vx: stone.vx,
+    vy: stone.vy,
+    spin: stone.spin || 1,
+    sweep: state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0,
+    lanes: state.lanes,
+  });
+  const last = path[path.length - 1];
+  if (last) {
+    const d = Math.hypot(last.x - SHEET.teeX, last.y);
+    if (d <= SHEET.buttonR + 0.08) where = 'tracking button';
+    else if (d <= SHEET.ring4) where = 'tracking 4-ft';
+    else if (d <= SHEET.houseR) where = 'tracking house';
+    else if (last.x >= SHEET.hogX && last.x <= SHEET.teeX - SHEET.houseR) where = 'tracking FGZ';
+  }
+  return {
+    tag: 'LIVE',
+    team: stone.team,
+    call: String(call.name || 'draw').toLowerCase(),
+    sweep: state.sweepClock || 0,
+    curl,
+    where,
+  };
+}
+
+export function visibleShotLog(state) {
+  const hist = (state && state.shotLog) || [];
+  const live = liveShotEntry(state);
+  if (!live) return hist.slice(-3);
+  return hist.slice(-2).concat(live);
 }

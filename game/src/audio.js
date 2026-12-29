@@ -1,4 +1,4 @@
-/** Procedural hall sound: pebble hiss, broom swish, granite clack, a chiêng chime. No samples. */
+/** Stone slide rumble, granite collision clack, and broom sweep hiss, plus a chiêng chime. Synthesized in WebAudio. No samples and no network. */
 
 let audioCtx = null;
 let noiseBuffer = null;

@@ -1,4 +1,4 @@
-/** Three skips: Mai draws, Khói peels, Vàng plays the hammer. */
+/** Skip AI: Mai draws, Khói peels, and Vàng plays the hammer. */
 
 import { SHEET, SKIPS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';

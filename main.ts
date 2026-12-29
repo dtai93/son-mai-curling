@@ -1,4 +1,8 @@
-// Hands Sơn Mài Curling to the judge: a sorted copy of game/ and screenshots/
+// Sơn Mài Curling — Cửu Long Ice Hall
+// A top-down curling match: real curl and sweep physics, eight shot calls,
+// skip-AI forecast, lacquer memory lanes, hammer and last-stone tactics,
+// and the five-rock Free Guard Zone. Hồng Hạc meets Bạch Ngọc for eight ends.
+// Hands the hall to the judge: a sorted copy of game/ and screenshots/
 // into MAKEFUN_OUTPUT_DIR (or /output), then the dossier the scorer reads.
 
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';

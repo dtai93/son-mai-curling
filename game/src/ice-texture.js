@@ -207,44 +207,115 @@ const BOARD_SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 export function drawRinkBoards(ctx, sheet, cam) {
   const topIce = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
   const botIce = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
-  paintMarginBoard(ctx, sheet, sheet.y, topIce, 'CỬU LONG ICE HALL');
-  paintMarginBoard(ctx, sheet, botIce, sheet.y + sheet.h, 'LACQUER CUP');
+  paintStand(ctx, sheet, sheet.y, topIce, true);
+  paintStand(ctx, sheet, botIce, sheet.y + sheet.h, false);
 }
 
-function paintMarginBoard(ctx, sheet, y0, y1, label) {
+function paintStand(ctx, sheet, y0, y1, top) {
   const gap = y1 - y0;
-  if (gap < 30) return;
-  const h = Math.min(40, gap - 12);
-  const y = y0 + (gap - h) / 2;
-  paintBoard(ctx, sheet.x + 14, y, sheet.w - 28, h, label);
-}
-
-function paintBoard(ctx, x, y, w, h, label) {
-  roundPath(ctx, x, y, w, h, 6);
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  g.addColorStop(0, '#4a221c');
-  g.addColorStop(0.45, '#1a0b09');
-  g.addColorStop(1, '#3a1612');
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(244, 212, 130, 0.45)';
-  ctx.lineWidth = 1;
+  if (gap < 16) return;
+  const x = sheet.x;
+  const w = sheet.w;
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(x + 14, y + 4);
-  ctx.lineTo(x + w - 14, y + 4);
-  ctx.moveTo(x + 14, y + h - 4);
-  ctx.lineTo(x + w - 14, y + h - 4);
-  ctx.stroke();
-  ctx.font = `700 13px ${BOARD_SANS}`;
+  ctx.rect(x, Math.min(y0, y1), w, Math.abs(gap));
+  ctx.clip();
+  const g = ctx.createLinearGradient(x, y0, x, y1);
+  g.addColorStop(0, top ? '#3a1612' : '#1a0b09');
+  g.addColorStop(0.5, '#120706');
+  g.addColorStop(1, top ? '#1a0b09' : '#3a1612');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, Math.min(y0, y1), w, Math.abs(gap));
+  paintLanterns(ctx, x, y0, w, gap, top ? 2 : 5);
+  paintCrowd(ctx, x, y0, w, gap, top);
+  paintLotus(ctx, x + 36, y0 + gap * 0.5, Math.min(16, gap * 0.28));
+  paintCrane(ctx, x + w - 48, y0 + gap * 0.55, Math.min(18, gap * 0.32), !top);
+  const font = gap >= 52 ? 24 : gap >= 36 ? 18 : 14;
+  ctx.font = `700 ${font}px ${BOARD_SANS}`;
+  ctx.fillStyle = PALETTE.goldBright;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+  const reserve = top && gap > 140 ? 240 : 0;
+  const cx = x + (w - reserve) / 2;
+  const bannerY = top ? y0 + Math.min(gap * 0.28, font * 0.7) : y1 - Math.min(gap * 0.28, font * 0.7);
+  ctx.fillText('CỬU LONG ICE HALL · LACQUER CUP', cx, bannerY);
+  ctx.restore();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+}
+
+function paintLanterns(ctx, x, y, w, h, salt) {
+  const n = Math.max(4, Math.floor(w / 120));
+  for (let i = 0; i < n; i++) {
+    const px = x + ((i + 0.5) * w) / n;
+    const py = y + Math.min(Math.abs(h) * 0.42, 22);
+    const glow = ctx.createRadialGradient(px, py, 1, px, py, 22);
+    glow.addColorStop(0, 'rgba(255, 210, 120, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 150, 50, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(px, py, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = (i + salt) % 2 ? '#f2c56a' : '#e7a04a';
+    ctx.fillRect(px - 3, py - 5, 6, 9);
+  }
+}
+
+function paintCrowd(ctx, x, y0, w, h, top) {
+  const n = Math.max(10, Math.floor(w / 22));
+  const edge = top ? y0 + h - 4 : y0 + 4;
+  for (let i = 0; i < n; i++) {
+    const px = x + ((i + 0.5) * w) / n;
+    const lift = (i * 5 + (top ? 1 : 4)) % 6;
+    const head = 3.2 + (i % 3);
+    const cy = top ? edge - 8 - lift : edge + 8 + lift;
+    ctx.fillStyle = i % 4 === 0 ? '#4a2018' : '#1a0c0a';
+    ctx.beginPath();
+    ctx.arc(px, cy, head, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(px - head, top ? cy : cy - 2, head * 2, top ? 8 : 8);
+    if (i % 5 === 0) {
+      ctx.fillStyle = 'rgba(255, 196, 96, 0.8)';
+      ctx.fillRect(px - 1, cy - head - 2, 2, 2);
+    }
+  }
+}
+
+function paintLotus(ctx, x, y, s) {
+  if (s < 6) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = 'rgba(244, 212, 130, 0.9)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.ellipse(0, -s * 0.42, s * 0.16, s * 0.4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 0.14, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintCrane(ctx, x, y, s, flip) {
+  if (s < 6) return;
+  ctx.save();
+  ctx.translate(x, y);
+  if (flip) ctx.scale(-1, 1);
+  ctx.strokeStyle = 'rgba(244, 212, 130, 0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-s, s * 0.15);
+  ctx.quadraticCurveTo(-s * 0.2, -s * 0.05, s * 0.1, -s * 0.5);
+  ctx.quadraticCurveTo(s * 0.28, -s * 0.7, s * 0.5, -s * 0.42);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.1, 0);
+  ctx.quadraticCurveTo(s * 0.35, -s * 0.32, s * 0.8, -s * 0.02);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function strokeGold(ctx, x, y, w, h, r) {

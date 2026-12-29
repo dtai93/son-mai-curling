@@ -2,13 +2,14 @@
 
 import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
 import { releaseVelocity, stepWorld } from './physics.js';
-import { chooseAiShot, selectAiPersonality } from './ai.js';
+import { chooseAiShot, selectAiPersonality } from './skip-ai.js';
 import { advanceEndAndHammer, evaluateFreeGuardZone, scoreEnd, snapshotStones } from './rules.js';
 import { advanceTournamentBracket, cupSkipId, recordMatchResult } from './tournament.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
+import { recordStoppedShot } from './forecast.js';
 import { buildShotScene, createMatch } from './shots.js';
 
 export function bootSonMai(canvas) {
@@ -87,6 +88,11 @@ export function stepMatch(state, dt) {
     } else {
       syncHumanSweep(state);
     }
+    const rock = state.delivery;
+    if (rock && rock.alive && rock.x >= SHEET.hogX) {
+      if (state.yHog == null) state.yHog = rock.y;
+      if (state.sweeping) state.sweepClock = (state.sweepClock || 0) + step;
+    }
     const before = state.impacts.length;
     stepWorld(state, step);
     if (state.impacts.length > before) playSafe(() => playGraniteClack(state.impacts[state.impacts.length - 1].power));
@@ -144,6 +150,7 @@ export function finishDelivery(state) {
   }
   const ruling = evaluateFreeGuardZone(state, state.fgzSnapshot || []);
   if (ruling.violation) restoreGuards(state, ruling.restored);
+  recordStoppedShot(state);
   if (state.activeTrail && state.activeTrail.points.length) {
     state.replay.trail = {
       points: state.activeTrail.points.map((p) => ({ x: p.x, y: p.y })),
@@ -214,6 +221,8 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.replay.hold = null;
   state.sweeping = false;
   state.sweepHeat = 0;
+  state.sweepClock = 0;
+  state.yHog = null;
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;
     state.sweepHeat = 0.35;
