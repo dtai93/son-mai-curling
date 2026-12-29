@@ -71,13 +71,14 @@ export function advanceEndAndHammer(state, result) {
   while (state.endScores.length < state.end) {
     state.endScores.push(null);
   }
-  const row = { hong: 0, bach: 0, blank: !result || result.blank || !result.team };
+  const row = { hong: 0, bach: 0, blank: !result || result.blank || !result.team, hammer: state.hammer };
   if (!row.blank) row[result.team] = result.points;
   state.endScores[state.end - 1] = row;
   if (!row.blank) state.hammer = otherTeam(result.team);
   state.totals = totalsOf(state.endScores);
   state.end += 1;
   state.stones = [];
+  state.lanes = [];
   state.stonesThrown = 0;
   state.trails = [];
   state.activeTrail = null;

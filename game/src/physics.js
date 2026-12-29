@@ -2,6 +2,7 @@
 
 import { PHYSICS, SHEET, weightToSpeed } from './config.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
+import { laneBiasFor, polishFromStone } from './lacquer-lanes.js';
 import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping.js';
 
 export function computeCurlAcceleration(speed, spin, sweep) {
@@ -13,7 +14,7 @@ export function computeCurlAcceleration(speed, spin, sweep) {
   return turn * mag + PHYSICS.fall * (1 - 0.5 * s);
 }
 
-export function stepStoneMotion(stone, dt, sweep) {
+export function stepStoneMotion(stone, dt, sweep, bias) {
   let speed = Math.hypot(stone.vx, stone.vy);
   if (!stone.moving || speed < PHYSICS.stopSpeed) {
     stone.vx = 0;
@@ -21,7 +22,9 @@ export function stepStoneMotion(stone, dt, sweep) {
     stone.moving = false;
     return stone;
   }
-  const decel = applySweepFriction(speed, typeof sweep === 'number' ? sweep : 0);
+  const drag = bias && bias.drag ? bias.drag : 1;
+  const curlMul = bias && bias.curl ? bias.curl : 1;
+  const decel = applySweepFriction(speed, typeof sweep === 'number' ? sweep : 0) * drag;
   speed = Math.max(0, speed - decel * dt);
   if (speed < PHYSICS.stopSpeed) {
     stone.vx = 0;
@@ -30,7 +33,7 @@ export function stepStoneMotion(stone, dt, sweep) {
     return stone;
   }
   const sweepAmt = typeof sweep === 'number' ? sweep : 0;
-  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt);
+  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt) * curlMul;
   let dHead = (aLat / Math.max(speed, 0.3)) * dt;
   const cap = 0.38 * dt;
   if (dHead > cap) dHead = cap;
@@ -63,7 +66,7 @@ export function predictShotTrajectory(shot) {
   const sweep = shot.sweep || 0;
   const points = [];
   for (let i = 0; i < 1600; i++) {
-    stepStoneMotion(stone, 1 / 40, sweep);
+    stepStoneMotion(stone, 1 / 40, sweep, laneBiasFor(shot.lanes, stone));
     if (i % 2 === 0) {
       points.push({
         x: stone.x,
@@ -105,8 +108,11 @@ function stepWorldOnce(state, dt) {
     const stone = state.stones[i];
     if (!stone.alive || !stone.moving) continue;
     const sweep = stone === delivery ? sweepAmt : 0;
-    stepStoneMotion(stone, dt, sweep);
-    if (stone.x >= SHEET.hogX) stone.crossedHog = true;
+    stepStoneMotion(stone, dt, sweep, laneBiasFor(state.lanes, stone));
+    if (stone.x >= SHEET.hogX) {
+      stone.crossedHog = true;
+      polishFromStone(state, stone, sweep > 0.2);
+    }
     if (stone === delivery && sweep > 0.2) {
       recordBrushTrail(state, stone);
       if (state.rng() < dt * 42) spawnFrostParticles(state, stone, sweep);
@@ -185,6 +191,7 @@ export function measureIceTelemetry(weight, aimY, spin, sweep) {
     curlMeters,
     curlCut: 1 - wetCurl / dryCurl,
     carryMeters: wet.x - dry.x,
+    splitSeconds: sw > 0 ? wet.hog : dry.hog,
   };
   telemetryCache.set(key, read);
   return read;

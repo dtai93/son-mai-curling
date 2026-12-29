@@ -1,6 +1,7 @@
 /** Keyboard and mouse: line, weight, curl, the hack, and the broom. */
 
 import { SHEET, WEIGHTS } from './config.js';
+import { applyForecastCall } from './forecast.js';
 
 export function bindKeyboardAndMouse(canvas, api) {
   canvas.tabIndex = 0;
@@ -178,6 +179,7 @@ function pressButton(api, live, id) {
   else if (id === 'measure') api.measure();
   else if (id === 'next') api.next();
   else if (id.indexOf('weight:') === 0) api.setWeight(Number(id.slice(7)));
+  else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
   else if (id === 'spin:1') live.spin = 1;
   else if (id === 'spin:-1') live.spin = -1;
 }

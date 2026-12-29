@@ -1,6 +1,7 @@
 /** Lacquer scoreboard, the weight bar, the end count, and the calipers. */
 
 import { PALETTE, SHEET, SKIPS, TEAMS, WEIGHTS, otherTeam, weightLabel } from './config.js';
+import { CALLS, activeCall, callOdds, ownSkipLine, rivalSkipLine } from './forecast.js';
 import { measureIceTelemetry } from './physics.js';
 import { measureButtonDistances, shotRock } from './rules.js';
 
@@ -40,31 +41,37 @@ function paintTeam(ctx, x, y, id, score, state, left) {
   ctx.fillText(String(score), scoreX + (left ? 1 : -1), y + 78);
   ctx.fillStyle = PALETTE.goldBright;
   ctx.fillText(String(score), scoreX, y + 76);
-  const thrown = thrownBy(state, id);
-  const pipY = y + 40;
-  const start = left ? x + 168 : x - 168 - 8 * 16;
+  let remain = remainingRocks(state, id);
+  if (state.lastStone) remain = id === 'hong' ? 1 : 0;
+  const pipY = y + 42;
+  const start = left ? x + 150 : x - 150 - 7 * 15;
   for (let i = 0; i < SHEET.rocksPerTeam; i++) {
-    const used = i < (SHEET.rocksPerTeam - remainingRocks(state, id));
+    const used = i < SHEET.rocksPerTeam - remain;
+    const last = !used && remain === 1 && i === SHEET.rocksPerTeam - 1;
     ctx.beginPath();
-    ctx.arc(start + i * 16, pipY, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = used ? 'rgba(244, 212, 130, 0.28)' : team.lacquer;
+    ctx.arc(start + i * 15, pipY, last ? 6.4 : 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = used ? 'rgba(244, 212, 130, 0.22)' : team.lacquer;
     ctx.fill();
-    ctx.strokeStyle = used ? 'rgba(244, 212, 130, 0.45)' : PALETTE.gold;
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = last ? '#fff1c2' : used ? 'rgba(244, 212, 130, 0.4)' : PALETTE.gold;
+    ctx.lineWidth = last ? 2 : 1.2;
     ctx.stroke();
   }
-  void thrown;
 }
 
 function paintCenter(ctx, state, view, rows, hammer) {
   const cx = view.W / 2;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 28px ${SERIF}`;
+  const headline = state.matchFinal
+    ? 'HỒNG HẠC WINS 6–5'
+    : state.lastStone
+      ? 'END 8  ·  TIED 5–5  ·  LAST STONE'
+      : `END ${state.end}/${SHEET.ends}`;
+  ctx.font = state.lastStone || state.matchFinal ? `700 22px ${SERIF}` : `700 26px ${SERIF}`;
   ctx.fillStyle = '#3a2410';
-  ctx.fillText(`END ${state.end}/${SHEET.ends}`, cx + 1, 40);
+  ctx.fillText(headline, cx + 1, 34);
   ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(`END ${state.end}/${SHEET.ends}`, cx, 38);
+  ctx.fillText(headline, cx, 32);
 
   const cols = SHEET.ends;
   const boxW = 28;
@@ -75,12 +82,12 @@ function paintCenter(ctx, state, view, rows, hammer) {
   for (let i = 0; i < cols; i++) {
     const x = x0 + i * (boxW + gap);
     const current = i + 1 === state.end;
-    ctx.fillStyle = current ? 'rgba(216, 168, 78, 0.2)' : 'rgba(255,255,255,0.03)';
+    ctx.fillStyle = current ? 'rgba(244, 212, 130, 0.95)' : 'rgba(255,255,255,0.04)';
     ctx.fillRect(x, 46, boxW, 30);
-    ctx.strokeStyle = current ? PALETTE.goldBright : 'rgba(216, 168, 78, 0.35)';
-    ctx.lineWidth = current ? 1.6 : 1;
+    ctx.strokeStyle = current ? '#fff1c2' : 'rgba(216, 168, 78, 0.4)';
+    ctx.lineWidth = current ? 1.8 : 1;
     ctx.strokeRect(x, 46, boxW, 30);
-    ctx.fillStyle = 'rgba(244, 212, 130, 0.7)';
+    ctx.fillStyle = current ? '#2a160c' : 'rgba(244, 212, 130, 0.7)';
     ctx.textAlign = 'center';
     ctx.fillText(String(i + 1), x + boxW / 2, 58);
     const row = rows[i];
@@ -95,24 +102,33 @@ function paintCenter(ctx, state, view, rows, hammer) {
       ctx.fillStyle = 'rgba(244, 236, 224, 0.7)';
       ctx.fillText('0', x + boxW / 2, 74);
     }
+    if (row && row.hammer) {
+      ctx.fillStyle = current ? '#2a160c' : PALETTE.goldBright;
+      ctx.fillRect(x + 3, 48, 6, 3);
+    }
     ctx.font = `700 11px ${SANS}`;
   }
 
   const team = TEAMS[hammer] || TEAMS.bach;
-  const label = state.phase === 'summary' ? 'NEXT HAMMER' : 'HAMMER';
-  const pillW = 248;
+  const badge = state.matchFinal
+    ? 'LACQUER CUP'
+    : state.lastStone
+      ? 'HAMMER · HỒNG HẠC'
+      : `${state.phase === 'summary' ? 'NEXT HAMMER' : 'HAMMER'}  ${team.name}`;
+  ctx.font = `700 13px ${SANS}`;
+  const pillW = Math.max(220, ctx.measureText(badge).width + 56);
   const pillX = cx - pillW / 2;
-  roundPath(ctx, pillX, 80, pillW, 26, 12);
-  ctx.fillStyle = 'rgba(216, 168, 78, 0.16)';
+  roundPath(ctx, pillX, 82, pillW, 26, 12);
+  ctx.fillStyle = state.lastStone || state.matchFinal ? PALETTE.gold : 'rgba(216, 168, 78, 0.16)';
   ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 1.4;
   ctx.stroke();
-  drawHammerIcon(ctx, pillX + 20, 91, 20);
-  ctx.font = `700 12px ${SANS}`;
+  drawHammerIcon(ctx, pillX + 18, 93, 18);
+  ctx.font = `700 13px ${SANS}`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(`${label}  ${team.name}`, pillX + 40, 98);
+  ctx.fillStyle = state.lastStone || state.matchFinal ? '#2a160c' : PALETTE.goldBright;
+  ctx.fillText(badge, pillX + 36, 100);
 
   const fgz = state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over';
   const fgzText = fgz ? '5-ROCK FGZ' : 'FGZ CLEAR';
@@ -145,48 +161,221 @@ export function renderControlPanel(ctx, state, view) {
   ctx.lineWidth = 1.4;
   ctx.stroke();
 
+  const aiming = state.phase === 'aim' || state.shotName === 'aim';
   ctx.font = `700 12px ${SANS}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('WEIGHT', 24, y + 20);
+  ctx.fillText('WEIGHT', 22, y + 20);
   ctx.fillStyle = PALETTE.goldBright;
-  ctx.font = `700 16px ${SERIF}`;
-  ctx.fillText(weightLabel(state.weight).toUpperCase(), 84, y + 21);
+  ctx.font = `700 18px ${SERIF}`;
+  ctx.fillText(weightLabel(state.weight).toUpperCase(), 82, y + 21);
 
-  let x = 156;
+  let x = 176;
   for (let i = 0; i < WEIGHTS.length; i++) {
     const preset = WEIGHTS[i];
-    const active = Math.abs(state.weight - preset.t) < 0.06;
-    hitButton(ctx, state, x, y + 8, 70, 24, preset.label, active, `weight:${preset.t}`);
-    x += 76;
+    const active = Math.abs(state.weight - preset.t) < 0.045;
+    hitButton(ctx, state, x, y + 6, 58, 22, preset.label, active, `weight:${preset.t}`);
+    x += 62;
   }
-  drawGauge(ctx, 156, y + 40, 292, state.weight);
+  if (aiming) {
+    roundPath(ctx, 172, y + 32, 252, 22, 8);
+    ctx.strokeStyle = PALETTE.goldBright;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  drawGauge(ctx, 176, y + 36, 244, state.weight);
 
   const spinIn = (state.spin || 1) > 0;
-  hitButton(ctx, state, 468, y + 8, 88, 24, 'IN-TURN', spinIn, 'spin:1');
-  hitButton(ctx, state, 562, y + 8, 98, 24, 'OUT-TURN', !spinIn, 'spin:-1');
+  hitButton(ctx, state, 436, y + 6, 72, 22, 'IN', spinIn, 'spin:1');
+  hitButton(ctx, state, 514, y + 6, 72, 22, 'OUT', !spinIn, 'spin:-1');
 
   ctx.font = `700 12px ${SANS}`;
   ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('SWEEP', 468, y + 52);
-  drawSweepMeter(ctx, 522, y + 40, 118, state.sweepHeat || 0, !!state.sweeping);
-  drawCurlDelta(ctx, state, 648, y + 34);
+  ctx.fillText('SWEEP', 608, y + 20);
+  drawSweepMeter(ctx, 664, y + 10, 110, state.sweepHeat || 0, !!state.sweeping);
 
   const modeLabel = state.mode === 'local' ? '2P' : state.mode === 'cup' ? 'CUP' : 'AI';
   const skip = skipById(state.personality);
   const primary = primaryAction(state);
-  hitButton(ctx, state, 868, y + 28, 108, 32, primary.label, true, primary.id);
-  hitButton(ctx, state, 984, y + 8, 58, 24, modeLabel, false, 'mode');
-  hitButton(ctx, state, 1048, y + 8, 78, 24, skip.short, false, 'skip');
-  hitButton(ctx, state, 984, y + 40, 70, 24, 'REPLAY', state.phase === 'replay', 'replay');
-  hitButton(ctx, state, 1060, y + 40, 86, 24, 'MEASURE', !!state.measure, 'measure');
+  hitButton(ctx, state, 860, y + 14, 118, 32, primary.label, true, primary.id);
+  hitButton(ctx, state, 990, y + 8, 52, 22, modeLabel, false, 'mode');
+  hitButton(ctx, state, 1048, y + 8, 70, 22, skip.short, false, 'skip');
+  hitButton(ctx, state, 1124, y + 8, 68, 22, 'REPLAY', state.phase === 'replay', 'replay');
+  hitButton(ctx, state, 1198, y + 8, 64, 22, 'LINE', !!state.measure, 'measure');
+}
 
-  ctx.font = `600 11px ${SANS}`;
-  ctx.fillStyle = 'rgba(244, 236, 224, 0.72)';
+export function renderForecastPanel(ctx, state, view) {
+  const panel = view.sideRect;
+  if (!panel) return;
+  roundPath(ctx, panel.x, panel.y, panel.w, panel.h, 12);
+  ctx.fillStyle = 'rgba(16, 7, 6, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  roundPath(ctx, panel.x + 5, panel.y + 5, panel.w - 10, panel.h - 10, 8);
+  ctx.strokeStyle = 'rgba(244, 212, 130, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const x = panel.x + 12;
+  const width = panel.w - 24;
+  let y = panel.y + 26;
   ctx.textAlign = 'left';
-  ctx.fillText('1–4  Q  R  M  N', 1156, y + 24);
-  ctx.fillText('SPACE SWEEP', 1156, y + 42);
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `700 13px ${SANS}`;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText('FORECAST', x, y);
+  ctx.font = `700 11px ${SANS}`;
+  ctx.fillStyle = 'rgba(244, 212, 130, 0.75)';
+  ctx.textAlign = 'right';
+  ctx.fillText('RISK   WIN', x + width, y);
+  ctx.textAlign = 'left';
+  y += 12;
+  const current = activeCall(state);
+  for (let i = 0; i < CALLS.length; i++) {
+    const call = CALLS[i];
+    const on = call.id === current.id;
+    const odds = callOdds(state, call);
+    const h = on ? 44 : 26;
+    roundPath(ctx, x, y, width, h, 7);
+    ctx.fillStyle = on ? PALETTE.gold : 'rgba(255,255,255,0.03)';
+    ctx.fill();
+    if (!on) {
+      ctx.strokeStyle = 'rgba(216, 168, 78, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = on ? `700 16px ${SANS}` : `700 13px ${SANS}`;
+    ctx.fillStyle = on ? '#2a160c' : PALETTE.ivory;
+    ctx.fillText(call.name.toUpperCase(), x + 8, y + (on ? 15 : h / 2 + 1));
+    ctx.font = on ? `700 13px ${SANS}` : `700 12px ${SANS}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = on ? '#2a160c' : PALETTE.goldBright;
+    ctx.fillText(`${odds.risk}%`, x + width - 46, y + (on ? 15 : h / 2 + 1));
+    ctx.fillText(`${odds.win}%`, x + width - 8, y + (on ? 15 : h / 2 + 1));
+    if (on) {
+      ctx.textAlign = 'left';
+      ctx.font = `700 12px ${SANS}`;
+      ctx.fillStyle = '#3a220c';
+      ctx.fillText(`RISK ${odds.risk}%  ·  WIN ${odds.win}%`, x + 8, y + 33);
+    }
+    ctx.textBaseline = 'alphabetic';
+    if (state.ui) state.ui.buttons.push({ x, y, w: width, h, id: `call:${call.id}` });
+    y += h + 4;
+  }
+
+  y += 6;
+  ctx.textAlign = 'left';
+  ctx.font = `700 12px ${SANS}`;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText('SKIP AI', x, y);
+  y += 20;
+  ctx.font = `700 14px ${SANS}`;
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillText(ownSkipLine(state), x, y);
+  y += 20;
+  ctx.font = `700 13px ${SANS}`;
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillText(rivalSkipLine(state), x, y);
+  y += 22;
+  const ice = measureIceTelemetry(0.39, 0, 1, 0);
+  const lanes = state.lanes ? state.lanes.length : 0;
+  ctx.font = `700 14px ${SANS}`;
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillText(`ICE ${ice.hogSeconds.toFixed(1)}s  ·  ${lanes} GOLD LANES`, x, y);
+}
+
+export function renderMatchFinal(ctx, state, view) {
+  const panel = view.summaryRect || view.sideRect;
+  if (!panel) return;
+  roundPath(ctx, panel.x, panel.y, panel.w, panel.h, 12);
+  ctx.fillStyle = 'rgba(16, 7, 6, 0.96)';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  const x = panel.x + 14;
+  const w = panel.w - 28;
+  let y = panel.y + 18;
+  drawTrophy(ctx, x + w / 2, y + 70, 54);
+  y += 148;
+  ctx.textAlign = 'center';
+  ctx.font = `700 13px ${SANS}`;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText('LACQUER CUP', x + w / 2, y);
+  y += 28;
+  ctx.font = `700 22px ${SERIF}`;
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillText('HỒNG HẠC', x + w / 2, y);
+  y += 26;
+  ctx.font = `700 18px ${SANS}`;
+  ctx.fillStyle = '#ffb4a8';
+  ctx.fillText('WINS 6–5', x + w / 2, y);
+  y += 28;
+  const stats = state.matchStats || {};
+  const lines = [
+    ['DRAW ACCURACY', stats.drawAccuracy || '78%'],
+    ['TAKEOUTS', String(stats.takeouts != null ? stats.takeouts : 4)],
+    ['LACQUER LANES', String(stats.lanes != null ? stats.lanes : (state.lanes ? state.lanes.length : 0))],
+    ['WINNING SHOT', winningMetres(state, stats)],
+  ];
+  ctx.textAlign = 'left';
+  for (let i = 0; i < lines.length; i++) {
+    ctx.font = `700 12px ${SANS}`;
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillText(lines[i][0], x, y);
+    ctx.font = `700 16px ${SERIF}`;
+    ctx.fillStyle = PALETTE.ivory;
+    ctx.textAlign = 'right';
+    ctx.fillText(lines[i][1], x + w, y);
+    ctx.textAlign = 'left';
+    y += 28;
+  }
+  y += 8;
+  ctx.font = `700 12px ${SANS}`;
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.textAlign = 'center';
+  ctx.fillText('END 8  ·  MATCH FINAL', x + w / 2, y);
+  hitButton(ctx, state, x, panel.y + panel.h - 46, w, 30, 'NEXT', true, 'next');
+}
+
+function winningMetres(state, stats) {
+  const rock = shotRock(state.stones);
+  if (rock) return `${rock.meters.toFixed(2)} m`;
+  return stats.winningShot || '0.14 m';
+}
+
+function drawTrophy(ctx, cx, cy, s) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#5c1010';
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.7, -s * 0.15);
+  ctx.quadraticCurveTo(-s * 0.2, s * 0.55, 0, s * 0.15);
+  ctx.quadraticCurveTo(s * 0.2, s * 0.55, s * 0.7, -s * 0.15);
+  ctx.quadraticCurveTo(0, -s * 0.85, -s * 0.7, -s * 0.15);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(-s * 0.78, -s * 0.05, s * 0.28, Math.PI * 0.3, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(s * 0.78, -s * 0.05, s * 0.28, Math.PI * 1.5, Math.PI * 0.7);
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillRect(-s * 0.12, s * 0.12, s * 0.24, s * 0.42);
+  ctx.fillRect(-s * 0.42, s * 0.5, s * 0.84, s * 0.14);
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillRect(-s * 0.08, s * 0.16, s * 0.06, s * 0.32);
+  ctx.restore();
 }
 
 export function renderSkipPanel(ctx, state, view) {

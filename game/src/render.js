@@ -2,9 +2,9 @@
 
 import { PALETTE, SHEET, TEAMS, weightLabel } from './config.js';
 import { buildPebbledIceCanvas, drawHouseRings, drawLacquerFrame, drawRinkBoards } from './ice-texture.js';
-import { predictShotTrajectory } from './physics.js';
+import { measureIceTelemetry, predictShotTrajectory } from './physics.js';
 import { shotRock } from './rules.js';
-import { renderControlPanel, renderEndSummary, renderMeasureOverlay, renderScoreboard, renderSkipPanel } from './hud.js';
+import { renderControlPanel, renderEndSummary, renderForecastPanel, renderMatchFinal, renderMeasureOverlay, renderScoreboard } from './hud.js';
 
 const SERIF = '"Palatino Linotype", Palatino, "Times New Roman", serif';
 const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
@@ -13,16 +13,17 @@ export function layoutGame(state) {
   const W = 1280;
   const H = 720;
   const summary = state.phase === 'summary' || state.phase === 'over' || state.shotName === 'summary';
-  const top = 112;
-  const bot = 90;
-  const panel = 332;
+  const top = 118;
+  const bot = 74;
+  const panel = 258;
   const sheet = {
-    x: 14,
-    y: top + 6,
-    w: W - 28 - panel,
-    h: H - top - bot - 12,
+    x: 10,
+    y: top + 4,
+    w: W - 20 - panel - 8,
+    h: H - top - bot - 8,
   };
-  const sideRect = { x: sheet.x + sheet.w + 12, y: sheet.y, w: panel - 18, h: sheet.h };
+  const sideRect = { x: sheet.x + sheet.w + 8, y: sheet.y, w: panel - 4, h: sheet.h };
+  const mode = cameraMode(state);
   return {
     W,
     H,
@@ -32,41 +33,47 @@ export function layoutGame(state) {
     sideRect,
     summaryRect: summary ? sideRect : null,
     summary,
-    cam: sheetCamera(sheet),
+    cam: sheetCamera(sheet, mode),
   };
 }
 
-function sheetCamera(sheet) {
-  const nearFrac = 0.17;
-  const hogScreen = sheet.x + sheet.w * nearFrac;
-  const ppm = Math.min(
-    (sheet.w * (1 - nearFrac) - 12) / (SHEET.backBoard - SHEET.hogX),
-    (sheet.h * 0.9) / (SHEET.halfWidth * 2),
-  );
+function cameraMode(state) {
+  if (!state) return 'play';
+  if (state.shotName === 'takeout') return 'house';
+  if (state.shotName === 'summary' || state.matchFinal) return 'house';
+  if (state.shotName === 'aim') return 'full';
+  if (state.shotName === 'sweep') return 'play';
+  if (state.phase === 'aim') return 'full';
+  if (state.phase === 'summary' || state.phase === 'over') return 'house';
+  return 'play';
+}
+
+function sheetCamera(sheet, mode) {
+  let xStart = SHEET.hogX - 0.45;
+  let xEnd = SHEET.backBoard + 0.2;
+  if (mode === 'full') {
+    xStart = SHEET.hackX - 0.85;
+    xEnd = SHEET.backBoard + 0.45;
+  } else if (mode === 'house') {
+    xStart = SHEET.teeX - 3.05;
+    xEnd = SHEET.teeX + 2.45;
+  }
+  const span = Math.max(1, xEnd - xStart);
+  const ppm = Math.min((sheet.w - 16) / span, (sheet.h - 16) / (SHEET.halfWidth * 2));
+  const used = span * ppm;
+  const x0 = sheet.x + (sheet.w - used) / 2;
   const midY = sheet.y + sheet.h * 0.5;
-  const x0 = sheet.x + 6;
   return {
     ppm,
-    hogScreen,
+    mode,
+    xStart,
+    xEnd,
+    hogScreen: x0 + (SHEET.hogX - xStart) * ppm,
     toScreen(x, y) {
-      let sx;
-      if (x <= SHEET.hogX) {
-        const t = (x - SHEET.hackX) / (SHEET.hogX - SHEET.hackX);
-        sx = x0 + Math.max(0, Math.min(1.08, t)) * (hogScreen - x0);
-      } else {
-        sx = hogScreen + (x - SHEET.hogX) * ppm;
-      }
-      return [sx, midY - y * ppm];
+      return [x0 + (x - xStart) * ppm, midY - y * ppm];
     },
     toWorld(sx, sy) {
-      let x;
-      if (sx <= hogScreen) {
-        const span = Math.max(1, hogScreen - x0);
-        x = SHEET.hackX + ((sx - x0) / span) * (SHEET.hogX - SHEET.hackX);
-      } else {
-        x = SHEET.hogX + (sx - hogScreen) / ppm;
-      }
-      return [x, (midY - sy) / ppm];
+      return [xStart + (sx - x0) / ppm, (midY - sy) / ppm];
     },
   };
 }
@@ -80,20 +87,26 @@ export function renderFrame(ctx, state) {
   drawLacquerFrame(ctx, view);
   clipSheet(ctx, view.sheet);
   renderSheet(ctx, state, view);
+  renderLacquerLanes(ctx, state, view.cam);
+  renderSplitPaths(ctx, state, view.cam);
   renderBrushTrails(ctx, state, view.cam);
   if (state.phase === 'aim' || state.shotName === 'aim') renderAimTrajectory(ctx, state, view.cam);
+  renderVelocityStreaks(ctx, state, view.cam);
   renderStones(ctx, state, view.cam);
   renderShotRing(ctx, state, view);
   renderMeasureOverlay(ctx, state, view);
   renderImpactEffects(ctx, state, view.cam);
   renderBrooms(ctx, state, view.cam);
+  drawSpeedPill(ctx, state, view.cam);
+  drawIceBanners(ctx, state, view);
   drawCallPlaque(ctx, state, view);
   drawVignette(ctx, view.sheet);
   ctx.restore();
   renderScoreboard(ctx, state, view);
   renderControlPanel(ctx, state, view);
-  if (view.summary) renderEndSummary(ctx, state, view);
-  else renderSkipPanel(ctx, state, view);
+  if (state.matchFinal || (state.shotName === 'summary' && state.phase === 'over')) renderMatchFinal(ctx, state, view);
+  else if (view.summary) renderEndSummary(ctx, state, view);
+  else renderForecastPanel(ctx, state, view);
 }
 
 function clipSheet(ctx, sheet) {
@@ -104,9 +117,20 @@ function clipSheet(ctx, sheet) {
 
 export function renderSheet(ctx, state, view) {
   const { sheet, cam } = view;
-  const ice = buildPebbledIceCanvas(Math.round(sheet.w), Math.round(sheet.h), state.seed || 1);
-  ctx.drawImage(ice, sheet.x, sheet.y, sheet.w, sheet.h);
-  drawLampSheen(ctx, sheet);
+  ctx.fillStyle = '#140a08';
+  ctx.fillRect(sheet.x, sheet.y, sheet.w, sheet.h);
+  const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  const iceLeft = cam.toScreen(cam.xStart, 0)[0];
+  const iceRight = cam.toScreen(cam.xEnd, 0)[0];
+  const ix = Math.max(sheet.x, Math.min(iceLeft, iceRight));
+  const iy = Math.max(sheet.y, Math.min(iceTop, iceBot));
+  const iw = Math.min(sheet.x + sheet.w, Math.max(iceLeft, iceRight)) - ix;
+  const ih = Math.min(sheet.y + sheet.h, Math.max(iceTop, iceBot)) - iy;
+  if (iw > 2 && ih > 2) {
+    const ice = buildPebbledIceCanvas(Math.round(iw), Math.round(ih), state.seed || 1);
+    ctx.drawImage(ice, ix, iy, iw, ih);
+  }
   drawHistoricWear(ctx, cam);
   drawFgzBand(ctx, state, cam);
   drawLines(ctx, cam);
@@ -125,12 +149,10 @@ function drawLines(ctx, cam) {
   ctx.lineWidth = 2;
   strokeWorld(ctx, cam, SHEET.teeX, -SHEET.sideLine, SHEET.teeX, SHEET.sideLine);
   strokeWorld(ctx, cam, SHEET.backX, -SHEET.sideLine, SHEET.backX, SHEET.sideLine);
-  ctx.strokeStyle = 'rgba(28, 58, 68, 0.45)';
-  ctx.lineWidth = 1.5;
-  strokeWorld(ctx, cam, SHEET.nearHogX, -SHEET.sideLine, SHEET.nearHogX, SHEET.sideLine);
-  ctx.strokeStyle = PALETTE.vermilion;
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#8f1d1d';
+  ctx.lineWidth = 4;
   strokeWorld(ctx, cam, SHEET.hogX, -SHEET.sideLine, SHEET.hogX, SHEET.sideLine);
+  strokeWorld(ctx, cam, SHEET.nearHogX, -SHEET.sideLine, SHEET.nearHogX, SHEET.sideLine);
   const hog = cam.toScreen(SHEET.hogX, -SHEET.sideLine);
   ctx.font = `700 14px ${SANS}`;
   ctx.fillStyle = PALETTE.vermilion;
@@ -165,6 +187,213 @@ function drawBumper(ctx, cam) {
   ctx.fillRect(top[0] - 2, y, 2, Math.abs(bot[1] - top[1]));
 }
 
+function renderLacquerLanes(ctx, state, cam) {
+  const lanes = state.lanes || [];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    if (!lane.points || lane.points.length < 2) continue;
+    ctx.beginPath();
+    for (let p = 0; p < lane.points.length; p++) {
+      const at = cam.toScreen(lane.points[p].x, lane.points[p].y);
+      if (p === 0) ctx.moveTo(at[0], at[1]);
+      else ctx.lineTo(at[0], at[1]);
+    }
+    const heat = lane.heat == null ? 0.8 : lane.heat;
+    ctx.strokeStyle = `rgba(196, 146, 48, ${(0.28 + 0.22 * heat).toFixed(3)})`;
+    ctx.lineWidth = 18;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 226, 150, ${(0.45 + 0.3 * heat).toFixed(3)})`;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 250, 230, ${(0.35 * heat).toFixed(3)})`;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([2, 10]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function renderSplitPaths(ctx, state, cam) {
+  if (state.shotName === 'takeout' || state.shotName === 'summary' || state.shotName === 'aim') return;
+  if (state.phase !== 'slide' && state.shotName !== 'sweep') return;
+  const sweep = state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0;
+  if (!state.weight && sweep <= 0) return;
+  const stone = state.delivery;
+  let dry;
+  let wet;
+  if (state.shotName === 'sweep' || !stone || !stone.moving) {
+    const origin = {
+      x: SHEET.hackX,
+      y: 0,
+      aimY: state.aimY || 0,
+      weight: state.weight,
+      spin: state.spin || 1,
+      lanes: state.lanes,
+    };
+    dry = predictShotTrajectory({ ...origin, sweep: 0 });
+    wet = predictShotTrajectory({ ...origin, sweep: sweep || 0.26 });
+  } else {
+    const moving = {
+      x: stone.x,
+      y: stone.y,
+      vx: stone.vx,
+      vy: stone.vy,
+      spin: stone.spin || 1,
+      lanes: state.lanes,
+    };
+    dry = predictShotTrajectory({ ...moving, sweep: 0 });
+    wet = predictShotTrajectory({ ...moving, sweep: Math.max(sweep, 0.2) });
+  }
+  strokeWorldPath(ctx, cam, dry, 'rgba(92, 70, 42, 0.9)', 3.2, [8, 7]);
+  strokeWorldPath(ctx, cam, wet, 'rgba(170, 224, 240, 0.4)', 12, []);
+  strokeWorldPath(ctx, cam, wet, 'rgba(103, 214, 232, 0.95)', 4, []);
+  strokeWorldPath(ctx, cam, wet, 'rgba(255, 232, 160, 0.95)', 1.5, []);
+  const end = wet[wet.length - 1];
+  if (end) drawBroomReticle(ctx, cam, end.x, end.y);
+  drawPathLegend(ctx, viewSafe(cam));
+}
+
+function viewSafe(cam) {
+  return cam;
+}
+
+function strokeWorldPath(ctx, cam, points, color, width, dash) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < points.length; i++) {
+    const at = cam.toScreen(points[i].x, points[i].y);
+    if (i === 0) ctx.moveTo(at[0], at[1]);
+    else ctx.lineTo(at[0], at[1]);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (dash && dash.length) ctx.setLineDash(dash);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBroomReticle(ctx, cam, x, y) {
+  const [sx, sy] = cam.toScreen(x, y);
+  const r = SHEET.ring4 * cam.ppm * 0.55;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(20, 16, 10, 0.75)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r, 0, Math.PI * 2);
+  ctx.moveTo(sx - r - 8, sy);
+  ctx.lineTo(sx + r + 8, sy);
+  ctx.moveTo(sx, sy - r - 8);
+  ctx.lineTo(sx, sy + r + 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPathLegend(ctx, cam) {
+  const anchor = cam.toScreen(Math.max(cam.xStart + 0.3, SHEET.hogX + 0.2), -SHEET.sideLine + 0.32);
+  ctx.save();
+  ctx.font = `700 13px ${SANS}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const text = '— SWEPT    --- UNSWEPT';
+  const w = ctx.measureText(text).width + 16;
+  roundPath(ctx, anchor[0], anchor[1] - 12, w, 24, 8);
+  ctx.fillStyle = 'rgba(12, 18, 24, 0.72)';
+  ctx.fill();
+  ctx.fillStyle = '#d7f6ff';
+  ctx.fillText('— SWEPT', anchor[0] + 8, anchor[1]);
+  const sweptW = ctx.measureText('— SWEPT    ').width;
+  ctx.fillStyle = '#e6c27a';
+  ctx.fillText('--- UNSWEPT', anchor[0] + 8 + sweptW, anchor[1]);
+  ctx.restore();
+}
+
+function drawSpeedPill(ctx, state, cam) {
+  const stone = state.delivery;
+  if (!stone || !stone.alive || !stone.moving || state.shotName === 'takeout') return;
+  const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  const speed = Math.hypot(stone.vx, stone.vy);
+  const ice = measureIceTelemetry(state.weight, state.aimY || 0, state.spin || 1, state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0);
+  const split = ice.splitSeconds || ice.hogSeconds;
+  const text = `${speed.toFixed(2)} m/s  ·  ${split.toFixed(1)}s`;
+  ctx.save();
+  ctx.font = `700 15px ${SANS}`;
+  const w = ctx.measureText(text).width + 16;
+  const x = sx - w - 18;
+  const y = sy + 22;
+  roundPath(ctx, x, y, w, 26, 8);
+  ctx.fillStyle = 'rgba(10, 16, 22, 0.82)';
+  ctx.fill();
+  ctx.strokeStyle = '#7ee7f7';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = '#e8fbff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 8, y + 14);
+  ctx.restore();
+}
+
+function drawIceBanners(ctx, state, view) {
+  const { sheet, cam } = view;
+  if (state.lastStone) {
+    const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+    const y = Math.max(sheet.y + 3, Math.min(iceTop + 6, sheet.y + 8));
+    drawRibbon(ctx, sheet.x + sheet.w * 0.5 - 250, y, 500, 26, 'END 8  ·  TIED 5–5  ·  LAST STONE', '#2a160c', PALETTE.gold);
+  }
+  if (state.banner) {
+    drawRibbon(ctx, sheet.x + 18, sheet.y + 10, Math.min(460, sheet.w - 36), 34, state.banner, '#fff6d4', '#8f1d1d');
+  }
+  const count = state.lanes ? state.lanes.length : 0;
+  if (count && state.shotName !== 'summary') {
+    const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+    const label = `LACQUER MEMORY  ·  ${count} GOLD LANES`;
+    ctx.save();
+    ctx.font = `700 13px ${SANS}`;
+    const w = ctx.measureText(label).width + 16;
+    const x = sheet.x + 12;
+    const y = Math.min(sheet.y + sheet.h - 30, iceBot - 28);
+    roundPath(ctx, x, y, w, 22, 8);
+    ctx.fillStyle = 'rgba(28, 16, 8, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.goldBright;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + 8, y + 12);
+    ctx.restore();
+  }
+}
+
+function drawRibbon(ctx, x, y, w, h, text, ink, fill) {
+  ctx.save();
+  roundPath(ctx, x, y, w, h, 8);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.font = `700 15px ${SANS}`;
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + w / 2, y + h / 2 + 1);
+  ctx.restore();
+}
+
 export function renderBrushTrails(ctx, state, cam) {
   const trails = state.trails || [];
   for (let t = 0; t < trails.length; t++) {
@@ -185,16 +414,17 @@ export function renderAimTrajectory(ctx, state, cam) {
     weight: state.weight,
     spin,
     sweep: 0,
+    lanes: state.lanes,
   });
   if (points.length < 2) return;
   const arc = smoothAimArc(points, cam);
   traceScreen(ctx, arc);
-  ctx.strokeStyle = 'rgba(216, 168, 78, 0.38)';
-  ctx.lineWidth = 16;
+  ctx.strokeStyle = 'rgba(216, 168, 78, 0.45)';
+  ctx.lineWidth = 18;
   ctx.stroke();
   traceScreen(ctx, arc);
   ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 5;
   ctx.stroke();
   traceScreen(ctx, arc);
   ctx.setLineDash([2, 12]);
@@ -204,7 +434,7 @@ export function renderAimTrajectory(ctx, state, cam) {
   ctx.setLineDash([]);
   const last = points[points.length - 1];
   const [gx, gy] = cam.toScreen(last.x, last.y);
-  const ghostR = SHEET.stoneR * cam.ppm;
+  const ghostR = SHEET.stoneR * cam.ppm * SHEET.stoneScale;
   ctx.beginPath();
   ctx.arc(gx, gy, ghostR + 5, 0, Math.PI * 2);
   ctx.strokeStyle = PALETTE.goldBright;
@@ -233,7 +463,7 @@ export function renderStones(ctx, state, cam) {
   for (let i = 0; i < list.length; i++) {
     const stone = list[i];
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    drawStone(ctx, sx, sy, stone.r * cam.ppm, stone, 1);
+    drawStone(ctx, sx, sy, stone.r * cam.ppm * SHEET.stoneScale, stone, 1);
   }
 }
 
@@ -247,8 +477,8 @@ export function renderBrooms(ctx, state, cam) {
   const px = -fy;
   const py = fx;
   const sway = Math.sin(phase) * 0.05;
-  const upper = cam.toScreen(stone.x + fx * 0.28 + px * (0.64 + sway), stone.y + fy * 0.28 + py * (0.64 + sway));
-  const lower = cam.toScreen(stone.x + fx * 0.22 - px * (0.64 - sway), stone.y + fy * 0.22 - py * (0.64 - sway));
+  const upper = cam.toScreen(stone.x + fx * 0.42 + px * (1.02 + sway), stone.y + fy * 0.42 + py * (1.02 + sway));
+  const lower = cam.toScreen(stone.x + fx * 0.34 - px * (1.02 - sway), stone.y + fy * 0.34 - py * (1.02 - sway));
   drawSweeper(ctx, upper[0], upper[1], 0.72, phase);
   drawSweeper(ctx, lower[0], lower[1], -0.72, phase + 1.7);
 }
@@ -257,6 +487,7 @@ function drawSweeper(ctx, x, y, lean, phase) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(lean);
+  ctx.scale(1.6, 1.6);
   const reach = Math.sin(phase) * 5;
   ctx.fillStyle = 'rgba(18, 12, 10, 0.32)';
   ctx.beginPath();
@@ -352,7 +583,7 @@ function renderShotRing(ctx, state, view) {
   const rock = shotRock(state.stones);
   if (!rock) return;
   const [sx, sy] = view.cam.toScreen(rock.x, rock.y);
-  const r = SHEET.stoneR * view.cam.ppm;
+  const r = SHEET.stoneR * view.cam.ppm * SHEET.stoneScale;
   const pulse = state.frozen ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin((state.clock || 0) * 5));
   ctx.save();
   ctx.beginPath();
@@ -412,7 +643,7 @@ function drawFgzBand(ctx, state, cam) {
   const front = SHEET.teeX - SHEET.houseR;
   const active = state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over';
   if (active) {
-    ctx.fillStyle = 'rgba(216, 168, 78, 0.07)';
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.07)';
     fillWorldRect(ctx, cam, SHEET.hogX, front, -SHEET.sideLine, SHEET.sideLine);
   }
   ctx.save();
@@ -474,6 +705,11 @@ export function renderImpactEffects(ctx, state, cam) {
     const [sx, sy] = cam.toScreen(impact.x, impact.y);
     const alpha = Math.max(0, 1 - impact.age / impact.life);
     const radius = Math.max(26, cam.ppm * (0.32 + impact.age * 2.5));
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius * 1.22, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(200, 32, 32, ${(0.92 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 6;
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(sx, sy, radius, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(244, 212, 130, ${0.95 * alpha})`;
@@ -541,30 +777,41 @@ function drawStone(ctx, sx, sy, r, stone, alpha) {
   ctx.stroke();
   if (team === 'hong') {
     const top = ctx.createRadialGradient(sx - r * 0.22, sy - r * 0.28, r * 0.08, sx, sy, r * 0.74);
-    top.addColorStop(0, '#ff7a62');
-    top.addColorStop(0.55, PALETTE.cinnabar);
-    top.addColorStop(1, '#7a140e');
+    top.addColorStop(0, '#ff6a45');
+    top.addColorStop(0.45, '#e23a22');
+    top.addColorStop(1, '#8d140e');
     ctx.beginPath();
-    ctx.arc(sx, sy, r * 0.7, 0, Math.PI * 2);
+    ctx.arc(sx, sy, r * 0.72, 0, Math.PI * 2);
     ctx.fillStyle = top;
     ctx.fill();
+    ctx.strokeStyle = '#fff1c9';
+    ctx.lineWidth = Math.max(1.4, r * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.22, sy + r * 0.08);
+    ctx.lineTo(sx, sy - r * 0.22);
+    ctx.lineTo(sx + r * 0.22, sy + r * 0.08);
+    ctx.stroke();
   } else {
+    const jade = ctx.createRadialGradient(sx - r * 0.2, sy - r * 0.24, r * 0.06, sx, sy, r * 0.74);
+    jade.addColorStop(0, '#b8ffe4');
+    jade.addColorStop(0.4, '#34d399');
+    jade.addColorStop(1, '#047857');
     ctx.beginPath();
-    ctx.arc(sx, sy, r * 0.7, 0, Math.PI * 2);
-    ctx.fillStyle = PALETTE.jadeBright;
+    ctx.arc(sx, sy, r * 0.72, 0, Math.PI * 2);
+    ctx.fillStyle = jade;
     ctx.fill();
-    const ivory = ctx.createRadialGradient(sx - r * 0.12, sy - r * 0.16, r * 0.04, sx, sy, r * 0.46);
-    ivory.addColorStop(0, '#fffaf0');
-    ivory.addColorStop(1, TEAMS.bach.ivory);
+    const ivory = ctx.createRadialGradient(sx - r * 0.1, sy - r * 0.14, r * 0.02, sx, sy, r * 0.4);
+    ivory.addColorStop(0, '#fffef6');
+    ivory.addColorStop(1, '#f5c542');
     ctx.beginPath();
-    ctx.arc(sx, sy, r * 0.4, 0, Math.PI * 2);
+    ctx.arc(sx, sy, r * 0.34, 0, Math.PI * 2);
     ctx.fillStyle = ivory;
     ctx.fill();
   }
   ctx.beginPath();
-  ctx.arc(sx, sy, r * 0.7, 0, Math.PI * 2);
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = Math.max(1.6, r * 0.07);
+  ctx.arc(sx, sy, r * 0.72, 0, Math.PI * 2);
+  ctx.strokeStyle = team === 'bach' ? '#f5c542' : PALETTE.goldBright;
+  ctx.lineWidth = Math.max(2.2, r * 0.09);
   ctx.stroke();
   ctx.save();
   ctx.beginPath();
@@ -667,7 +914,34 @@ function drawArrow(ctx, x1, y1, x2, y2, color) {
   ctx.fill();
 }
 
+function renderVelocityStreaks(ctx, state, cam) {
+  if (state.shotName !== 'takeout') return;
+  const stones = state.stones || [];
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone === state.delivery) continue;
+    const speed = Math.hypot(stone.vx, stone.vy);
+    if (speed < 0.45) continue;
+    const reach = 0.55;
+    const [x1, y1] = cam.toScreen(stone.x, stone.y);
+    const [x0, y0] = cam.toScreen(stone.x - (stone.vx / speed) * reach, stone.y - (stone.vy / speed) * reach);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = stone.team === 'bach' ? 'rgba(16, 185, 129, 0.95)' : 'rgba(226, 58, 34, 0.92)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 248, 220, 0.95)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawCallPlaque(ctx, state, view) {
+  if (state.banner || state.lastStone || state.matchFinal || state.shotName === 'summary' || state.shotName === 'takeout') return;
   const sheet = view.sheet;
   const x = sheet.x + 12;
   const y = sheet.y + 12;
@@ -707,8 +981,8 @@ function drawVignette(ctx, sheet) {
   const cx = sheet.x + sheet.w * 0.55;
   const cy = sheet.y + sheet.h * 0.5;
   const g = ctx.createRadialGradient(cx, cy, sheet.h * 0.2, cx, cy, sheet.w * 0.62);
-  g.addColorStop(0, 'rgba(90, 40, 24, 0)');
-  g.addColorStop(1, 'rgba(48, 16, 10, 0.2)');
+  g.addColorStop(0, 'rgba(20, 32, 44, 0)');
+  g.addColorStop(1, 'rgba(16, 24, 32, 0.12)');
   ctx.fillStyle = g;
   ctx.fillRect(sheet.x, sheet.y, sheet.w, sheet.h);
 }

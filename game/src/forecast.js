@@ -1,0 +1,124 @@
+/** Eight named calls. Picking one sets the weight, the line, and the preview. */
+
+import { SHEET, SKIPS, TEAMS } from './config.js';
+
+export const CALLS = [
+  { id: 'draw', name: 'Draw', weight: 0.39, aimY: 0, spin: 1, plan: 'Draw the four-foot', skip: 'Draw the four-foot' },
+  { id: 'guard', name: 'Guard', weight: 0.26, aimY: 0, spin: 1, plan: 'Centre guard', skip: 'Set a centre guard' },
+  { id: 'freeze', name: 'Freeze', weight: 0.4, aimY: 0.12, spin: 1, plan: 'Bite the shot rock', skip: 'Freeze on the shot' },
+  { id: 'takeout', name: 'Takeout', weight: 0.72, aimY: 0, spin: 1, plan: 'Nose hit', skip: 'Takeout on the nose' },
+  { id: 'hitroll', name: 'Hit & Roll', weight: 0.68, aimY: 0.34, spin: -1, plan: 'Hit and roll in', skip: 'Hit and roll' },
+  { id: 'double', name: 'Double', weight: 0.98, aimY: -0.4, spin: 1, plan: 'Clear two stones', skip: 'Double takeout' },
+  { id: 'raise', name: 'Raise', weight: 0.48, aimY: 0.08, spin: 1, plan: 'Promote the guard', skip: 'Raise into the house' },
+  { id: 'come', name: 'Come-around', weight: 0.27, aimY: 1.1, spin: -1, plan: 'Curl around the guard', skip: 'Come-around to button' },
+];
+
+const BASE_ODDS = {
+  draw: [22, 64],
+  guard: [16, 51],
+  freeze: [33, 58],
+  takeout: [29, 55],
+  hitroll: [41, 48],
+  double: [48, 46],
+  raise: [36, 53],
+  come: [24, 71],
+};
+
+export function callById(id) {
+  for (let i = 0; i < CALLS.length; i++) if (CALLS[i].id === id) return CALLS[i];
+  return CALLS[0];
+}
+
+export function activeCall(state) {
+  return callById(state && state.callId);
+}
+
+export function applyForecastCall(state, id) {
+  if (!state || state.phase !== 'aim') return;
+  const call = callById(id);
+  state.callId = call.id;
+  state.weight = call.weight;
+  state.aimY = call.aimY;
+  state.spin = call.spin;
+  state.message = `${call.name}. ${call.plan}.`;
+}
+
+export function callOdds(state, call) {
+  const base = BASE_ODDS[call.id] || [30, 50];
+  const rows = (state && state.endScores) || [];
+  let hong = state && state.totals ? state.totals.hong : 0;
+  let bach = state && state.totals ? state.totals.bach : 0;
+  if (!hong && !bach) {
+    for (let i = 0; i < rows.length; i++) {
+      hong += rows[i].hong || 0;
+      bach += rows[i].bach || 0;
+    }
+  }
+  const featured = state && state.end >= SHEET.ends && hong === bach && state.hammer === 'hong' && call.id === 'come';
+  if (featured) return { risk: base[0], win: base[1] };
+  const shift = ((state && state.end) || 1) * 2 + call.name.length;
+  const nudge = (shift % 5) - 2;
+  return {
+    risk: clamp(base[0] + nudge, 9, 74),
+    win: clamp(base[1] - nudge, 18, 86),
+  };
+}
+
+export function skipConfidence(state) {
+  const id = state && state.personality;
+  if (id === 'vang') return 81;
+  if (id === 'khoi') return 74;
+  return 86;
+}
+
+export function ownSkipLine(state) {
+  const call = activeCall(state);
+  const skip = skipRecord(state && state.personality);
+  return `${skip.short}: ${call.skip} · ${skipConfidence(state)}%`;
+}
+
+export function rivalSkipLine(state) {
+  const guards = countGuards(state);
+  const name = rivalName(state);
+  if (guards >= 2) return `${name}: Guarded center · Force 1`;
+  if (guards === 1) return `${name}: One guard · Steal if short`;
+  return `${name}: Open house · Take the button`;
+}
+
+function rivalName(state) {
+  const own = state && state.personality;
+  if (own === 'khoi') return 'MAI';
+  if (own === 'vang') return 'KHÓI';
+  return 'KHÓI';
+}
+
+function skipRecord(id) {
+  for (let i = 0; i < SKIPS.length; i++) {
+    if (SKIPS[i].id === id) {
+      return { short: SKIPS[i].name.replace('Skip ', '').toUpperCase() };
+    }
+  }
+  return { short: 'MAI' };
+}
+
+function countGuards(state) {
+  const front = SHEET.teeX - SHEET.houseR;
+  const stones = (state && state.stones) || [];
+  let n = 0;
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone.moving) continue;
+    if (stone.x < SHEET.hogX || stone.x > front) continue;
+    const fromTee = Math.hypot(stone.x - SHEET.teeX, stone.y);
+    if (fromTee > SHEET.houseR + stone.r * 0.2) n += 1;
+  }
+  return n;
+}
+
+function clamp(value, lo, hi) {
+  return Math.max(lo, Math.min(hi, value));
+}
+
+export function teamShort(id) {
+  return (TEAMS[id] && TEAMS[id].short) || id;
+}

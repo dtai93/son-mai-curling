@@ -16,11 +16,11 @@ export function buildPebbledIceCanvas(width, height, seed) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   const base = ctx.createLinearGradient(0, 0, 0, h);
-  base.addColorStop(0, '#d5e4ea');
+  base.addColorStop(0, '#dbeaf3');
   base.addColorStop(0.18, PALETTE.iceLo);
   base.addColorStop(0.5, PALETTE.iceHi);
-  base.addColorStop(0.82, '#e7f1f4');
-  base.addColorStop(1, '#d0e0e7');
+  base.addColorStop(0.82, '#f7fbfe');
+  base.addColorStop(1, '#d7e6f1');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
 
@@ -75,9 +75,9 @@ export function buildPebbledIceCanvas(width, height, seed) {
     const cx = w * (0.22 + i * 0.28);
     const cy = h * (0.42 + (i % 2) * 0.08);
     const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.26);
-    glow.addColorStop(0, 'rgba(255, 246, 226, 0.22)');
-    glow.addColorStop(0.42, 'rgba(255, 228, 190, 0.07)');
-    glow.addColorStop(1, 'rgba(255, 228, 190, 0)');
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.2)');
+    glow.addColorStop(0.45, 'rgba(232, 242, 250, 0.05)');
+    glow.addColorStop(1, 'rgba(232, 242, 250, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
   }
@@ -114,38 +114,53 @@ export function drawHouseRings(ctx, cam) {
   const [cx, cy] = cam.toScreen(SHEET.teeX, 0);
   const ppm = cam.ppm;
   const rings = [
-    [SHEET.houseR, PALETTE.vermilion],
-    [SHEET.ring8, PALETTE.ivory],
-    [SHEET.ring4, PALETTE.jade],
-    [SHEET.buttonR, PALETTE.gold],
+    [SHEET.houseR, PALETTE.houseBlue, PALETTE.houseBlueBright],
+    [SHEET.ring8, PALETTE.houseWhite, '#ffffff'],
+    [SHEET.ring4, PALETTE.houseRed, PALETTE.houseRedBright],
   ];
   for (let i = 0; i < rings.length; i++) {
+    const radius = rings[i][0] * ppm;
+    const shade = ctx.createRadialGradient(cx - radius * 0.18, cy - radius * 0.2, radius * 0.1, cx, cy, radius);
+    shade.addColorStop(0, rings[i][2]);
+    shade.addColorStop(1, rings[i][1]);
     ctx.beginPath();
-    ctx.arc(cx, cy, rings[i][0] * ppm, 0, Math.PI * 2);
-    ctx.fillStyle = rings[i][1];
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = shade;
     ctx.fill();
   }
+  const button = Math.max(5, SHEET.buttonR * ppm);
   ctx.beginPath();
-  ctx.arc(cx, cy, SHEET.buttonR * ppm, 0, Math.PI * 2);
-  ctx.strokeStyle = PALETTE.goldDeep;
-  ctx.lineWidth = 2;
+  ctx.arc(cx, cy, button, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
-  ctx.fillStyle = '#3a2a12';
+  ctx.arc(cx, cy, Math.max(1.6, button * 0.22), 0, Math.PI * 2);
+  ctx.fillStyle = '#1a120c';
   ctx.fill();
+  ctx.strokeStyle = 'rgba(28, 42, 58, 0.85)';
+  ctx.lineWidth = 1.3;
+  const hair = Math.max(10, button * 1.8);
+  ctx.beginPath();
+  ctx.moveTo(cx - hair, cy);
+  ctx.lineTo(cx + hair, cy);
+  ctx.moveTo(cx, cy - hair);
+  ctx.lineTo(cx, cy + hair);
+  ctx.stroke();
   const edges = [SHEET.houseR, SHEET.ring8, SHEET.ring4];
   for (let i = 0; i < edges.length; i++) {
     ctx.beginPath();
     ctx.arc(cx, cy, edges[i] * ppm, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(28, 16, 12, 0.72)';
-    ctx.lineWidth = i === 0 ? 2.5 : 1.6;
+    ctx.strokeStyle = 'rgba(12, 18, 28, 0.82)';
+    ctx.lineWidth = i === 0 ? 3 : 2;
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.arc(cx, cy, SHEET.houseR * ppm + 2.5, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(244, 212, 130, 0.85)';
-  ctx.lineWidth = 1.5;
+  ctx.arc(cx, cy, SHEET.houseR * ppm + 2.4, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(244, 212, 130, 0.9)';
+  ctx.lineWidth = 1.7;
   ctx.stroke();
 }
 
@@ -190,13 +205,18 @@ export function drawLacquerFrame(ctx, view) {
 const BOARD_SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
 export function drawRinkBoards(ctx, sheet, cam) {
-  const topIce = cam.toScreen(SHEET.hogX, SHEET.sideLine)[1];
-  const botIce = cam.toScreen(SHEET.hogX, -SHEET.sideLine)[1];
-  const boardH = 26;
-  const topY = sheet.y + 7;
-  const botY = sheet.y + sheet.h - 7 - boardH;
-  if (topY + boardH < topIce - 6) paintBoard(ctx, sheet.x + 10, topY, sheet.w - 20, boardH, 'CỬU LONG ICE HALL');
-  if (botY > botIce + 6) paintBoard(ctx, sheet.x + 10, botY, sheet.w - 20, boardH, 'LACQUER CUP');
+  const topIce = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  const botIce = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  paintMarginBoard(ctx, sheet, sheet.y, topIce, 'CỬU LONG ICE HALL');
+  paintMarginBoard(ctx, sheet, botIce, sheet.y + sheet.h, 'LACQUER CUP');
+}
+
+function paintMarginBoard(ctx, sheet, y0, y1, label) {
+  const gap = y1 - y0;
+  if (gap < 30) return;
+  const h = Math.min(40, gap - 12);
+  const y = y0 + (gap - h) / 2;
+  paintBoard(ctx, sheet.x + 14, y, sheet.w - 28, h, label);
 }
 
 function paintBoard(ctx, x, y, w, h, label) {

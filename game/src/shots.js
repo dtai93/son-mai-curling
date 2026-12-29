@@ -1,7 +1,8 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
 import { SHEET } from './config.js';
-import { releaseVelocity, stepWorld, predictShotTrajectory } from './physics.js';
+import { seedLane } from './lacquer-lanes.js';
+import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
 import { createLacquerCup, cupSkipId } from './tournament.js';
@@ -48,6 +49,11 @@ export function createMatch(seed, mode) {
     frozen: false,
     shotName: null,
     clock: 0,
+    lanes: [],
+    callId: 'draw',
+    lastStone: false,
+    matchFinal: false,
+    matchStats: null,
     ui: null,
     cupPending: false,
     cupRecorded: false,
@@ -64,7 +70,6 @@ export function buildShotScene(name, seed) {
   const state = createMatch(seed || 1, 'ai');
   state.shotName = scene;
   state.frozen = true;
-  layEndFour(state);
   if (scene === 'aim') buildAim(state);
   else if (scene === 'sweep') buildSweep(state);
   else if (scene === 'takeout') buildTakeout(state);
@@ -74,163 +79,266 @@ export function buildShotScene(name, seed) {
   return state;
 }
 
-function layEndFour(state) {
-  state.end = 4;
-  state.endScores = [
-    { hong: 1, bach: 0, blank: false },
-    { hong: 0, bach: 2, blank: false },
-    { hong: 2, bach: 0, blank: false },
-  ];
-  state.totals = { hong: 3, bach: 2 };
-  state.hammer = 'bach';
-  state.thrower = 'hong';
-  state.spin = 1;
-  state.weight = 0.39;
-  state.aimY = -1.05;
-}
-
 function buildAim(state) {
   state.phase = 'aim';
-  state.stonesThrown = 6;
-  state.nextId = 7;
-  state.aimY = -0.2;
+  state.end = 3;
+  state.endScores = [
+    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
+  ];
+  state.totals = { hong: 1, bach: 2 };
+  state.hammer = 'bach';
+  state.thrower = 'hong';
+  state.stonesThrown = 4;
+  state.nextId = 8;
+  state.callId = 'draw';
+  state.aimY = -0.18;
   state.weight = 0.39;
   state.spin = 1;
   state.stones = [
-    rest(1, 'hong', 36.55, -0.15, 0.5),
-    rest(2, 'bach', 36.35, -0.85, -0.7),
-    rest(3, 'hong', 35.45, -0.72, 1.2),
-    rest(4, 'bach', 35.15, 0.15, 0.3),
-    rest(5, 'hong', 36.85, 0.55, -1.1),
-    rest(6, 'bach', 35.0, 1.48, 0.8),
+    rest(1, 'bach', 36.25, 0.28, 0.4),
+    rest(2, 'hong', 35.55, -0.72, -0.6),
+    rest(3, 'bach', 35.95, 1.02, 0.8),
+    rest(4, 'hong', 31.55, 0.15, 0.2),
   ];
-  const points = physicsTrail(0.7, 0.36, -1, 0.2, SHEET.hogX - 0.05, 35.3);
-  state.trails = [{ points, team: 'bach', alpha: 1, fresh: false }];
-  frostAlong(state, points);
-  state.message = 'Draw the button. In-turn.';
+  state.lanes = [seedLane(21, 'hong', bend(30.2, 0.05, 35.2, 0.55, 0.28))];
+  state.message = 'Call the draw from the hack.';
   state.broomPhase = 0.4;
 }
 
 function buildSweep(state) {
   state.phase = 'slide';
-  state.stonesThrown = 4;
-  state.weight = 0.39;
-  state.aimY = 0;
-  state.spin = 1;
-  const resting = [
-    rest(1, 'bach', 31.05, 1.38, 0.4),
-    rest(2, 'hong', 30.55, -1.22, -0.5),
-    rest(3, 'bach', 36.22, -0.48, 0.55),
-    rest(4, 'hong', 35.62, 0.9, 1.05),
-    rest(5, 'bach', 36.7, 0.36, -0.45),
-    rest(6, 'hong', 35.28, -0.86, 0.25),
+  state.end = 8;
+  state.endScores = [
+    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
   ];
-  const sim = simulateDelivery(resting, 0, 0.39, 1, SHEET.hogX, (delivery) => delivery.x >= 33.15);
-  adopt(state, sim);
+  state.totals = { hong: 5, bach: 5 };
+  state.hammer = 'hong';
+  state.thrower = 'hong';
+  state.lastStone = true;
+  state.stonesThrown = 15;
+  state.callId = 'come';
+  state.weight = 0.27;
+  state.aimY = 1.1;
+  state.spin = -1;
+  state.personality = 'mai';
+  const resting = [
+    rest(1, 'bach', 36.42, -0.34, -0.4),
+    rest(2, 'hong', 35.62, 0.55, 0.8),
+    rest(3, 'bach', 36.18, 0.72, 0.3),
+    rest(4, 'hong', 35.3, -0.88, 1.1),
+    rest(5, 'bach', 36.88, 1.18, -0.5),
+    rest(6, 'hong', 36.95, -0.82, 0.6),
+    rest(7, 'bach', 31.66, -0.47, 0.2),
+    rest(8, 'hong', 30.4, 1.22, -0.3),
+  ];
+  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, 30.72);
+  state.stones = ride.stones;
+  state.delivery = ride.delivery;
+  state.trails = [ride.trail];
+  state.activeTrail = ride.trail;
+  state.particles = [];
+  state.impacts = [];
   state.sweeping = true;
-  state.sweepHeat = 0.8;
+  state.sweepHeat = 0.48;
   state.broomPhase = 1.15;
-  state.weight = 0.39;
-  state.aimY = 0;
-  state.spin = 1;
+  state.lanes = [
+    seedLane(31, 'bach', bend(29.9, 1.45, 35.2, 1.25, 0.18)),
+    seedLane(32, 'hong', bend(30.1, -1.45, 35.6, -1.25, -0.16)),
+    seedLane(33, 'bach', bend(30.4, 1.15, 34.2, 1.55, 0.12)),
+  ];
   const stone = state.delivery;
   if (stone) {
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 16; i++) {
       const side = ((i * 5) % 9) - 4;
       state.particles.push({
-        x: stone.x - 0.16 - (i % 6) * 0.055,
-        y: stone.y + side * 0.038,
-        vx: -0.25,
-        vy: side * 0.03,
-        life: 1.4,
-        age: 0.04 + (i % 5) * 0.03,
-        r: 0.018 + (i % 3) * 0.01,
+        x: stone.x - 0.16 - (i % 5) * 0.05,
+        y: stone.y + side * 0.035,
+        vx: -0.2,
+        vy: side * 0.02,
+        life: 1.5,
+        age: 0.05,
+        r: 0.02,
         kind: 'frost',
       });
     }
   }
-  const approach = predictShotTrajectory({
-    x: SHEET.hackX,
-    y: 0,
-    aimY: 0,
-    weight: 0.39,
-    spin: 1,
-    sweep: 0,
-  });
-  if (state.activeTrail) {
-    const before = [];
-    for (let i = 0; i < approach.length; i++) {
-      const point = approach[i];
-      if (point.x < 22 || point.x >= SHEET.hogX - 0.05) continue;
-      before.push({ x: point.x, y: point.y });
-    }
-    if (before.length) state.activeTrail.points = before.concat(state.activeTrail.points);
-  }
-  state.message = 'Sweep. Curl it past the guard.';
+  state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
 }
 
 function buildTakeout(state) {
   state.phase = 'slide';
-  state.stonesThrown = 6;
-  state.weight = 0.7;
-  state.aimY = -0.2;
-  state.spin = 1;
-  const resting = [
-    rest(1, 'bach', 36.1, 0.08, 0.3),
-    rest(2, 'hong', 35.35, -0.72, -0.5),
-    rest(3, 'bach', 36.85, -0.85, 0.8),
-    rest(4, 'hong', 35.05, 0.95, 1.1),
-    rest(5, 'bach', 36.55, 1.15, -0.9),
+  state.end = 6;
+  state.endScores = [
+    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
+    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
+    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
   ];
-  const sim = simulateDelivery(resting, -0.2, 0.7, 1, SHEET.hogX, (delivery, simState, steps, hitAt) => {
-    return hitAt >= 0 && steps >= hitAt + 7;
+  state.totals = { hong: 4, bach: 3 };
+  state.hammer = 'bach';
+  state.thrower = 'hong';
+  state.stonesThrown = 10;
+  state.callId = 'double';
+  state.weight = 0.98;
+  state.aimY = -0.4;
+  state.spin = 1;
+  const line = predictShotTrajectory({
+    x: SHEET.hackX,
+    y: 0,
+    aimY: -0.4,
+    weight: 0.98,
+    spin: 1,
+    sweep: 0,
+  });
+  const py = yOnPath(line, 35.55);
+  const resting = [
+    rest(1, 'bach', 35.55, py + 0.34, 0.2),
+    rest(2, 'bach', 36.33, py + 0.5, -0.4),
+  ];
+  const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
+    return secondAt >= 0 && steps >= secondAt + 12;
   });
   adopt(state, sim);
+  state.stones.push(rest(3, 'hong', 34.72, 1.18, 0.4));
+  state.stones.push(rest(4, 'bach', 37.05, -1.05, -0.2));
+  state.stones.push(rest(5, 'hong', 34.9, -1.25, 0.7));
   state.sweeping = false;
-  state.broomPhase = 0.2;
-  state.message = 'Hack weight. Takeout.';
+  state.sweepHeat = 0;
+  state.callId = 'double';
+  state.weight = 0.98;
+  state.aimY = -0.4;
+  const hitSpeed = sim.hitSpeed || 0;
+  state.banner = `DOUBLE TAKEOUT!  ·  ${hitSpeed.toFixed(2)} m/s`;
+  state.message = 'Double takeout.';
   state.nextId = 100;
 }
 
 function buildSummary(state) {
   state.mode = 'cup';
   state.cup = createLacquerCup(state.seed);
-  state.cup.match = 1;
+  state.cup.match = 2;
   state.cup.results.push({
     match: 0,
     skip: 'mai',
     round: 'Opening',
     winner: 'hong',
-    hong: 6,
+    hong: 7,
     bach: 4,
   });
-  state.personality = 'khoi';
-  state.phase = 'summary';
+  state.cup.results.push({
+    match: 1,
+    skip: 'khoi',
+    round: 'Semi-Final',
+    winner: 'hong',
+    hong: 6,
+    bach: 5,
+  });
+  state.personality = 'mai';
+  state.phase = 'over';
+  state.matchFinal = true;
+  state.end = 8;
+  state.endScores = [
+    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+  ];
+  state.totals = { hong: 6, bach: 5 };
+  state.hammer = 'bach';
+  state.thrower = 'bach';
   state.stonesThrown = 16;
-  state.measure = true;
+  state.measure = false;
   state.stones = [
-    rest(1, 'hong', 36.05, 0.05, 0.4),
-    rest(2, 'hong', 36.42, -0.5, -0.7),
-    rest(3, 'bach', 36.55, 0.62, 0.5),
-    rest(4, 'bach', 35.4, -0.9, 1.0),
-    rest(5, 'hong', 31.6, 0.9, -0.3),
-    rest(6, 'bach', 32.3, -1.05, 0.6),
-    rest(7, 'hong', 35.7, 1.05, 0.9),
-    rest(8, 'bach', 34.55, 0.35, -1.1),
+    rest(1, 'hong', SHEET.teeX, 0.14, 0.2),
+    rest(2, 'bach', 36.38, -0.46, -0.5),
+    rest(3, 'hong', 35.35, 0.88, 0.8),
+    rest(4, 'bach', 35.2, -0.78, 0.35),
+    rest(5, 'bach', 36.78, 0.62, -0.9),
+    rest(6, 'hong', 34.55, -1.15, 0.4),
   ];
-  const scored = scoreEnd(state.stones);
-  state.summary = scored;
-  const inTurn = physicsTrail(-1.05, 0.39, 1, 0.8, SHEET.hogX, 35.7);
-  const outTurn = physicsTrail(1.1, 0.37, -1, 0.55, SHEET.hogX, 34.9);
-  state.trails = [
-    { points: inTurn, team: 'hong', alpha: 1, fresh: false },
-    { points: outTurn, team: 'bach', alpha: 1, fresh: true },
+  state.summary = scoreEnd(state.stones);
+  state.lanes = [
+    seedLane(41, 'hong', bend(31.2, 0.2, 35.6, 0.1, 0.35)),
+    seedLane(42, 'bach', bend(31.4, -0.7, 35.2, -0.4, 0.2)),
+    seedLane(43, 'hong', bend(32.0, 1.1, 35.8, 0.7, -0.15)),
   ];
-  frostAlong(state, inTurn);
-  frostAlong(state, outTurn);
-  state.message = 'End scored.';
-  state.broomPhase = 0.6;
+  state.matchStats = {
+    drawAccuracy: '78%',
+    takeouts: 4,
+    lanes: 3,
+    winningShot: '0.14 m',
+  };
+  state.message = 'Hồng Hạc wins the Lacquer Cup.';
+  state.broomPhase = 0.4;
+}
+
+function yOnPath(points, x) {
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].x >= x && points[i - 1].x <= x) {
+      const span = points[i].x - points[i - 1].x || 1e-6;
+      const t = (x - points[i - 1].x) / span;
+      return points[i - 1].y + (points[i].y - points[i - 1].y) * t;
+    }
+  }
+  return 0;
+}
+
+function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
+  const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
+  const delivery = {
+    id: 99,
+    team: 'hong',
+    x: SHEET.hackX,
+    y: 0,
+    vx: vel.vx,
+    vy: vel.vy,
+    spin,
+    handle: spin > 0 ? -0.6 : 0.6,
+    r: SHEET.stoneR,
+    alive: true,
+    moving: true,
+    crossedHog: false,
+    out: null,
+  };
+  const stones = resting.map((stone) => ({ ...stone }));
+  stones.push(delivery);
+  const trail = { points: [], team: 'hong', alpha: 1, fresh: true };
+  const dt = 1 / 40;
+  for (let i = 0; i < 2400 && delivery.moving && delivery.x < stopX; i++) {
+    stepStoneMotion(delivery, dt, sweep, null);
+    if (delivery.x >= SHEET.hogX) delivery.crossedHog = true;
+    const last = trail.points[trail.points.length - 1];
+    if (!last || Math.hypot(delivery.x - last.x, delivery.y - last.y) > 0.11) {
+      trail.points.push({ x: delivery.x, y: delivery.y });
+    }
+  }
+  return { stones, delivery, trail };
+}
+
+function bend(x0, y0, x1, y1, bow) {
+  const points = [];
+  const steps = 8;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    points.push({
+      x: x0 + (x1 - x0) * t,
+      y: y0 + (y1 - y0) * t + Math.sin(Math.PI * t) * bow,
+    });
+  }
+  return points;
 }
 
 function rest(id, team, x, y, handle) {
@@ -281,12 +389,24 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
     rng: mulberry32(1),
   };
   let hitAt = -1;
-  for (let i = 0; i < 1700; i++) {
+  let secondAt = -1;
+  sim.hitCount = 0;
+  sim.hitSpeed = 0;
+  for (let i = 0; i < 2400; i++) {
     sim.sweeping = sweepFrom != null && delivery.alive && delivery.moving && delivery.x >= sweepFrom;
+    const approach = Math.hypot(delivery.vx, delivery.vy);
     const before = sim.impacts.length;
     stepWorld(sim, 1 / 60);
-    if (hitAt < 0 && sim.impacts.length > before) hitAt = i;
-    if (until(delivery, sim, i, hitAt)) break;
+    const added = sim.impacts.length - before;
+    if (added > 0) {
+      sim.hitCount += added;
+      if (hitAt < 0) {
+        hitAt = i;
+        sim.hitSpeed = approach;
+      }
+      if (secondAt < 0 && sim.hitCount >= 2) secondAt = i;
+    }
+    if (until(delivery, sim, i, hitAt, secondAt)) break;
     if (!delivery.alive || (!delivery.moving && hitAt < 0 && delivery.x > SHEET.backBoard)) break;
   }
   return sim;
