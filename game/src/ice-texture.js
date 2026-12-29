@@ -54,10 +54,10 @@ export function buildPebbledIceCanvas(width, height, seed) {
   for (let i = 0; i < 3; i++) {
     const cx = w * (0.22 + i * 0.28);
     const cy = h * (0.42 + (i % 2) * 0.08);
-    const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.24);
-    glow.addColorStop(0, 'rgba(255,255,255,0.20)');
-    glow.addColorStop(0.45, 'rgba(255,255,255,0.06)');
-    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.26);
+    glow.addColorStop(0, 'rgba(255, 246, 226, 0.22)');
+    glow.addColorStop(0.42, 'rgba(255, 228, 190, 0.07)');
+    glow.addColorStop(1, 'rgba(255, 228, 190, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
   }

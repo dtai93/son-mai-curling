@@ -285,16 +285,17 @@ function physicsTrail(aimY, weight, spin, sweep, fromX, toX) {
 }
 
 function frostAlong(state, points) {
-  for (let i = 0; i < points.length; i += 3) {
+  for (let i = 2; i < points.length; i += 8) {
     const p = points[i];
+    const side = ((i * 5) % 7) - 3;
     state.particles.push({
       x: p.x,
-      y: p.y + (i % 2 === 0 ? 0.07 : -0.07),
+      y: p.y + side * 0.035,
       vx: 0,
       vy: 0,
       life: 2,
-      age: 0.12,
-      r: 0.04,
+      age: 0.2,
+      r: 0.016,
       kind: 'frost',
     });
   }

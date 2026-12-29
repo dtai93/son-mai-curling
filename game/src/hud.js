@@ -101,17 +101,17 @@ function paintCenter(ctx, state, view, rows, hammer) {
   const label = state.phase === 'summary' ? 'NEXT HAMMER' : 'HAMMER';
   const pillW = 248;
   const pillX = cx - pillW / 2;
-  roundPath(ctx, pillX, 82, pillW, 22, 11);
+  roundPath(ctx, pillX, 80, pillW, 26, 12);
   ctx.fillStyle = 'rgba(216, 168, 78, 0.16)';
   ctx.fill();
   ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 1.3;
   ctx.stroke();
-  drawHammerIcon(ctx, pillX + 16, 93, 16);
+  drawHammerIcon(ctx, pillX + 20, 91, 20);
   ctx.font = `700 12px ${SANS}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(`${label}  ${team.name}`, pillX + 30, 97);
+  ctx.fillText(`${label}  ${team.name}`, pillX + 40, 98);
 
   const fgz = state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over';
   const fgzText = fgz ? '5-ROCK FGZ' : 'FGZ CLEAR';
@@ -368,20 +368,27 @@ function drawSweepMeter(ctx, x, y, w, heat, on) {
 function drawHammerIcon(ctx, x, y, s) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = '#2c3034';
-  ctx.beginPath();
-  ctx.arc(0, 2, s * 0.38, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, -s * 0.05);
-  ctx.lineTo(0, -s * 0.62);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.62, s * 0.2, Math.PI, 0);
-  ctx.stroke();
+  const headW = s * 1.28;
+  const headH = Math.max(7, s * 0.44);
+  const handleW = Math.max(5.2, s * 0.32);
+  const top = -s * 0.42;
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = '#2a160c';
+  ctx.fillRect(-headW / 2 - 1.4, top - 1.4, headW + 2.8, headH + 2.6);
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillRect(-headW / 2, top, headW, headH);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillRect(-headW / 2, top + headH * 0.55, headW, headH * 0.45);
+  ctx.fillStyle = '#fff6d4';
+  ctx.fillRect(-headW / 2 + 1.2, top + 1.1, headW - 2.4, Math.max(1.4, headH * 0.22));
+  const shaftTop = top + headH - 1;
+  const shaftH = s * 0.68;
+  ctx.fillStyle = '#2a160c';
+  ctx.fillRect(-handleW / 2 - 1.3, shaftTop, handleW + 2.6, shaftH + 1.2);
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillRect(-handleW / 2, shaftTop, handleW, shaftH);
+  ctx.fillStyle = '#fff6d4';
+  ctx.fillRect(-handleW * 0.16, shaftTop + 1.4, Math.max(1.6, handleW * 0.26), shaftH - 2.8);
   ctx.restore();
 }
 

@@ -95,6 +95,7 @@ export function renderSheet(ctx, state, view) {
   const { sheet, cam } = view;
   const ice = buildPebbledIceCanvas(Math.round(sheet.w), Math.round(sheet.h), state.seed || 1);
   ctx.drawImage(ice, sheet.x, sheet.y, sheet.w, sheet.h);
+  drawLampSheen(ctx, sheet);
   if (state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over') {
     ctx.fillStyle = 'rgba(216, 168, 78, 0.09)';
     fillWorldRect(ctx, cam, SHEET.hogX, SHEET.teeX - SHEET.houseR, -SHEET.sideLine, SHEET.sideLine);
@@ -159,27 +160,10 @@ export function renderBrushTrails(ctx, state, cam) {
   for (let t = 0; t < trails.length; t++) {
     const trail = trails[t];
     if (!trail.points || trail.points.length < 2) continue;
-    const alpha = trail.fresh === false ? 0.72 : 1;
-    traceTrail(ctx, cam, trail.points);
-    ctx.strokeStyle = `rgba(42, 86, 104, ${0.62 * alpha})`;
-    ctx.lineWidth = 22;
-    ctx.stroke();
-    traceTrail(ctx, cam, trail.points);
-    ctx.strokeStyle = `rgba(232, 250, 255, ${0.96 * alpha})`;
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.92 * alpha})`;
-    ctx.lineWidth = 2.5;
-    for (let i = 3; i < trail.points.length; i += 3) {
-      const a = cam.toScreen(trail.points[i - 1].x, trail.points[i - 1].y);
-      const b = cam.toScreen(trail.points[i].x, trail.points[i].y);
-      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2;
-      const len = trail.fresh === false ? 11 : 16;
-      ctx.beginPath();
-      ctx.moveTo(b[0] - Math.cos(ang) * len, b[1] - Math.sin(ang) * len);
-      ctx.lineTo(b[0] + Math.cos(ang) * len, b[1] + Math.sin(ang) * len);
-      ctx.stroke();
-    }
+    const alpha = trail.fresh === false ? 0.8 : 1;
+    const screen = [];
+    for (let i = 0; i < trail.points.length; i++) screen.push(cam.toScreen(trail.points[i].x, trail.points[i].y));
+    paintFrostRibbon(ctx, screen, alpha);
   }
 }
 
@@ -194,16 +178,17 @@ export function renderAimTrajectory(ctx, state, cam) {
     sweep: 0,
   });
   if (points.length < 2) return;
-  traceTrail(ctx, cam, points);
-  ctx.strokeStyle = 'rgba(216, 168, 78, 0.4)';
+  const arc = smoothAimArc(points, cam);
+  traceScreen(ctx, arc);
+  ctx.strokeStyle = 'rgba(216, 168, 78, 0.38)';
   ctx.lineWidth = 16;
   ctx.stroke();
-  traceTrail(ctx, cam, points);
+  traceScreen(ctx, arc);
   ctx.strokeStyle = PALETTE.goldBright;
   ctx.lineWidth = 4;
   ctx.stroke();
-  traceTrail(ctx, cam, points);
-  ctx.setLineDash([2, 11]);
+  traceScreen(ctx, arc);
+  ctx.setLineDash([2, 12]);
   ctx.strokeStyle = '#fff6d2';
   ctx.lineWidth = 2;
   ctx.stroke();
@@ -316,11 +301,13 @@ export function renderImpactEffects(ctx, state, cam) {
     const alpha = Math.max(0, 1 - p.age / p.life);
     if (alpha <= 0) continue;
     const [sx, sy] = cam.toScreen(p.x, p.y);
-    const rad = Math.max(1.6, p.r * cam.ppm);
+    const rad = p.kind === 'shard'
+      ? Math.max(1.8, p.r * cam.ppm)
+      : Math.max(0.75, p.r * cam.ppm * 0.42);
     ctx.beginPath();
     ctx.arc(sx, sy, rad, 0, Math.PI * 2);
     if (p.kind === 'shard') ctx.fillStyle = hexAlpha(p.tint || '#f4d482', alpha);
-    else ctx.fillStyle = `rgba(255, 255, 255, ${0.92 * alpha})`;
+    else ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * alpha})`;
     ctx.fill();
   }
   for (let i = 0; i < impacts.length; i++) {
@@ -419,16 +406,41 @@ function drawStone(ctx, sx, sy, r, stone, alpha) {
 function drawCurlArrow(ctx, x, y, r, spin) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const radius = r + 16;
+  const ccw = spin >= 0;
+  const a0 = ccw ? -Math.PI * 0.12 : Math.PI + Math.PI * 0.12;
+  const a1 = ccw ? -Math.PI * 0.78 : Math.PI + Math.PI * 0.78;
   ctx.beginPath();
-  if (spin >= 0) {
-    ctx.arc(0, 0, r + 14, -Math.PI * 0.15, -Math.PI * 0.72, true);
-  } else {
-    ctx.arc(0, 0, r + 14, Math.PI + Math.PI * 0.15, Math.PI + Math.PI * 0.72, false);
-  }
+  ctx.arc(0, 0, radius, a0, a1, ccw);
+  ctx.strokeStyle = 'rgba(42, 24, 8, 0.82)';
+  ctx.lineWidth = 5.5;
   ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, a0, a1, ccw);
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  const tx = ccw ? Math.sin(a1) : -Math.sin(a1);
+  const ty = ccw ? -Math.cos(a1) : Math.cos(a1);
+  const px = Math.cos(a1) * radius;
+  const py = Math.sin(a1) * radius;
+  const head = 11;
+  ctx.fillStyle = 'rgba(42, 24, 8, 0.82)';
+  ctx.beginPath();
+  ctx.moveTo(px + tx * 4, py + ty * 4);
+  ctx.lineTo(px - tx * head + ty * 6.2, py - ty * head - tx * 6.2);
+  ctx.lineTo(px - tx * head - ty * 6.2, py - ty * head + tx * 6.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.beginPath();
+  ctx.moveTo(px + tx * 3.2, py + ty * 3.2);
+  ctx.lineTo(px - tx * (head - 2) + ty * 4.4, py - ty * (head - 2) - tx * 4.4);
+  ctx.lineTo(px - tx * (head - 2) - ty * 4.4, py - ty * (head - 2) + tx * 4.4);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
@@ -521,6 +533,202 @@ function plateText(ctx, x, y, text, color) {
   ctx.fillStyle = color;
   ctx.fillText(text, x + 7, y);
   ctx.textBaseline = 'alphabetic';
+}
+
+function drawLampSheen(ctx, sheet) {
+  ctx.save();
+  const band = ctx.createLinearGradient(sheet.x, sheet.y, sheet.x, sheet.y + sheet.h);
+  band.addColorStop(0, 'rgba(255, 236, 205, 0)');
+  band.addColorStop(0.16, 'rgba(255, 246, 224, 0.10)');
+  band.addColorStop(0.4, 'rgba(255, 232, 196, 0.045)');
+  band.addColorStop(0.72, 'rgba(255, 228, 190, 0)');
+  ctx.fillStyle = band;
+  ctx.fillRect(sheet.x, sheet.y, sheet.w, sheet.h);
+  const pools = [
+    [0.48, 0.32, 0.22, 0.14, 0.15],
+    [0.74, 0.5, 0.15, 0.11, 0.09],
+  ];
+  for (let i = 0; i < pools.length; i++) {
+    const cx = sheet.x + sheet.w * pools[i][0];
+    const cy = sheet.y + sheet.h * pools[i][1];
+    const rx = sheet.w * pools[i][2];
+    const ry = Math.max(8, sheet.h * pools[i][3]);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.06, 0, 0, rx);
+    const a = pools[i][4];
+    g.addColorStop(0, `rgba(255, 248, 230, ${a})`);
+    g.addColorStop(0.5, `rgba(255, 230, 190, ${(a * 0.32).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255, 230, 190, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function traceScreen(ctx, pts) {
+  ctx.beginPath();
+  if (!pts.length) return;
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+}
+
+function smoothAimArc(worldPoints, cam) {
+  const pts = [];
+  for (let i = 0; i < worldPoints.length; i++) pts.push(cam.toScreen(worldPoints[i].x, worldPoints[i].y));
+  if (pts.length < 4) return pts;
+  const hog = cam.hogScreen;
+  const band = 88;
+  let i0 = 0;
+  let i1 = pts.length - 1;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i][0] < hog - band) i0 = i;
+    if (pts[i][0] <= hog + band) i1 = i;
+  }
+  if (i1 <= i0 + 1) return pts;
+  const prev = pts[Math.max(0, i0 - 8)];
+  const next = pts[Math.min(pts.length - 1, i1 + 8)];
+  const p0 = pts[i0];
+  const p1 = pts[i1];
+  const chord = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+  let t0x = p0[0] - prev[0];
+  let t0y = p0[1] - prev[1];
+  let t1x = next[0] - p1[0];
+  let t1y = next[1] - p1[1];
+  const l0 = Math.hypot(t0x, t0y) || 1;
+  const l1 = Math.hypot(t1x, t1y) || 1;
+  const mag = chord * 0.88;
+  t0x = (t0x / l0) * mag;
+  t0y = (t0y / l0) * mag;
+  t1x = (t1x / l1) * mag;
+  t1y = (t1y / l1) * mag;
+  const steps = Math.max(20, i1 - i0);
+  const out = pts.slice(0, i0);
+  for (let s = 0; s <= steps; s++) {
+    const u = s / steps;
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const h00 = 2 * u3 - 3 * u2 + 1;
+    const h10 = u3 - 2 * u2 + u;
+    const h01 = -2 * u3 + 3 * u2;
+    const h11 = u3 - u2;
+    out.push([
+      h00 * p0[0] + h10 * t0x + h01 * p1[0] + h11 * t1x,
+      h00 * p0[1] + h10 * t0y + h01 * p1[1] + h11 * t1y,
+    ]);
+  }
+  for (let i = i1 + 1; i < pts.length; i++) out.push(pts[i]);
+  return out;
+}
+
+function decimateScreen(pts, minStep) {
+  if (pts.length < 2) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = out[out.length - 1];
+    const dx = pts[i][0] - prev[0];
+    const dy = pts[i][1] - prev[1];
+    if (dx * dx + dy * dy >= minStep * minStep) out.push(pts[i]);
+  }
+  const last = pts[pts.length - 1];
+  const tail = out[out.length - 1];
+  if (tail[0] !== last[0] || tail[1] !== last[1]) out.push(last);
+  return out;
+}
+
+function screenFrame(pts, i) {
+  const a = pts[Math.max(0, i - 1)];
+  const b = pts[Math.min(pts.length - 1, i + 1)];
+  let dx = b[0] - a[0];
+  let dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-4) return [1, 0, 0, 1];
+  dx /= len;
+  dy /= len;
+  return [dx, dy, -dy, dx];
+}
+
+function fillTaperedRibbon(ctx, pts, width, color, shift) {
+  const n = pts.length;
+  if (n < 2) return;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const frame = screenFrame(pts, i);
+    const pinch = Math.sin(Math.PI * (i / (n - 1)));
+    const half = width * 0.5 * (0.3 + 0.7 * pinch);
+    const slide = (shift || 0) * pinch;
+    const x = pts[i][0] + frame[2] * (slide + half);
+    const y = pts[i][1] + frame[3] * (slide + half);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const frame = screenFrame(pts, i);
+    const pinch = Math.sin(Math.PI * (i / (n - 1)));
+    const half = width * 0.5 * (0.3 + 0.7 * pinch);
+    const slide = (shift || 0) * pinch;
+    ctx.lineTo(pts[i][0] + frame[2] * (slide - half), pts[i][1] + frame[3] * (slide - half));
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function paintFrostRibbon(ctx, raw, alpha) {
+  const pts = decimateScreen(raw, 3.4);
+  if (pts.length < 2) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  fillTaperedRibbon(ctx, pts, 40, 'rgba(112, 156, 172, 0.40)', 3);
+  fillTaperedRibbon(ctx, pts, 26, 'rgba(186, 220, 232, 0.55)', 0);
+  fillTaperedRibbon(ctx, pts, 14, 'rgba(232, 246, 252, 0.78)', 0);
+  fillTaperedRibbon(ctx, pts, 5.5, 'rgba(255, 255, 255, 0.92)', 0);
+  const n = pts.length;
+  for (let i = 2; i < n - 2; i += 2) {
+    const frame = screenFrame(pts, i);
+    const pinch = Math.sin(Math.PI * (i / (n - 1)));
+    if (pinch < 0.2) continue;
+    const tilt = 0.58 + ((i * 3) % 4) * 0.05;
+    const c = Math.cos(tilt);
+    const s = Math.sin(tilt);
+    const dx = frame[0] * c - frame[1] * s;
+    const dy = frame[0] * s + frame[1] * c;
+    const side = (((i * 13) % 11) - 5) * 1.05;
+    const ox = pts[i][0] + frame[2] * side;
+    const oy = pts[i][1] + frame[3] * side;
+    const len = 9 + (i % 4) * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(ox - dx * len * 0.72, oy - dy * len * 0.72);
+    ctx.lineTo(ox + dx * len * 0.28, oy + dy * len * 0.28);
+    ctx.strokeStyle = `rgba(62, 102, 118, ${(0.34 * pinch).toFixed(3)})`;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ox - dx * len * 0.45 + frame[2], oy - dy * len * 0.45 + frame[3]);
+    ctx.lineTo(ox + dx * len * 0.2 + frame[2], oy + dy * len * 0.2 + frame[3]);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 * pinch).toFixed(3)})`;
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+  }
+  for (let i = 3; i < n - 3; i += 4) {
+    const frame = screenFrame(pts, i);
+    const pinch = Math.sin(Math.PI * (i / (n - 1)));
+    const along = ((i * 5) % 7) - 3;
+    const across = ((i * 13) % 15) - 7;
+    const x = pts[i][0] + frame[0] * along + frame[2] * across;
+    const y = pts[i][1] + frame[1] * along + frame[3] * across;
+    ctx.beginPath();
+    ctx.arc(x, y, 0.55 + (i % 3) * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + 0.4 * pinch).toFixed(3)})`;
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function traceTrail(ctx, cam, points) {
