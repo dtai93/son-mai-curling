@@ -1,0 +1,39 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #0d0706;
+  color: #f4d482;
+  font-family: "Segoe UI", Candara, "Trebuchet MS", sans-serif;
+  overflow: hidden;
+}
+
+h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+
+#sheet {
+  display: block;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  margin: 0 auto;
+  background: #0d0706;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+#fault {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  margin: 0;
+  color: #ffb4a8;
+  font: 16px/1.4 "Segoe UI", sans-serif;
+}
