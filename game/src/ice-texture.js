@@ -112,7 +112,7 @@ function etchLotus(ctx, x, y, size) {
 
 export function drawHouseRings(ctx, cam) {
   const [cx, cy] = cam.toScreen(SHEET.teeX, 0);
-  const ppm = cam.ppm;
+  const ppm = cam.scaleAt ? cam.scaleAt(SHEET.teeX) : cam.ppm;
   const rings = [
     [SHEET.houseR, PALETTE.houseBlue, PALETTE.houseBlueBright],
     [SHEET.ring8, PALETTE.houseWhite, '#ffffff'],
@@ -248,8 +248,10 @@ function paintStand(ctx, sheet, y0, y1, top) {
     ctx.fillStyle = '#fff6d4';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const bannerY = top ? y + Math.min(20, h * 0.16) : y + h - Math.min(18, h * 0.24);
-    ctx.fillText('CỬU LONG ICE HALL · LACQUER CUP', x + w / 2, bannerY);
+    if (!top) {
+      const bannerY = y + h - Math.min(18, h * 0.24);
+      ctx.fillText('CỬU LONG ICE HALL · LACQUER CUP', x + w / 2, bannerY);
+    }
   }
   ctx.restore();
   ctx.textAlign = 'left';
@@ -297,7 +299,7 @@ function paintCrowd(ctx, x, y0, w, h, top) {
   }
 }
 
-function paintLotus(ctx, x, y, s) {
+export function paintLotus(ctx, x, y, s) {
   if (s < 6) return;
   ctx.save();
   ctx.translate(x, y);
@@ -315,7 +317,7 @@ function paintLotus(ctx, x, y, s) {
   ctx.restore();
 }
 
-function paintCrane(ctx, x, y, s, flip) {
+export function paintCrane(ctx, x, y, s, flip) {
   if (s < 6) return;
   ctx.save();
   ctx.translate(x, y);

@@ -78,12 +78,62 @@ export function ownSkipLine(state) {
   return `${skip.short}: ${call.skip} · ${skipConfidence(state)}%`;
 }
 
-export function rivalSkipLine(state) {
+export function skipShout(state) {
+  const call = activeCall(state);
+  const skip = skipRecord(state && state.personality);
+  const sweep = state && state.sweeping ? ' — SWEEP!' : '';
+  return `${skip.short}: ${call.skip}${sweep}`;
+}
+
+export function rivalIntent(state) {
   const guards = countGuards(state);
   const name = rivalName(state);
-  if (guards >= 2) return `${name}: Guarded center · Force 1`;
-  if (guards === 1) return `${name}: One guard · Steal if short`;
-  return `${name}: Open house · Take the button`;
+  let plan = 'Open house · Take the button';
+  if (guards >= 2) plan = 'Guarded center · Force 1';
+  else if (guards === 1) plan = 'One guard · Steal if short';
+  return { name, plan, guards, team: TEAMS.bach.name };
+}
+
+export function rivalSkipLine(state) {
+  const info = rivalIntent(state);
+  return `${info.team} skip ${info.name}: ${info.plan}`;
+}
+
+export function adoptNearestCall(state) {
+  if (!state) return;
+  let best = CALLS[0];
+  let bestScore = Infinity;
+  for (let i = 0; i < CALLS.length; i++) {
+    const call = CALLS[i];
+    const spinMiss = (call.spin > 0) === ((state.spin || 1) > 0) ? 0 : 0.06;
+    const score = Math.abs(call.weight - state.weight)
+      + Math.abs((call.aimY || 0) - (state.aimY || 0)) * 0.15
+      + spinMiss;
+    const same = Math.abs(score - bestScore) <= 1e-9;
+    if (score < bestScore - 1e-9 || (same && call.id === state.callId)) {
+      bestScore = score;
+      best = call;
+    }
+  }
+  state.callId = best.id;
+}
+
+export function topCalls(state, count) {
+  const need = count || 3;
+  const ranked = [];
+  for (let i = 0; i < CALLS.length; i++) {
+    ranked.push({ call: CALLS[i], odds: callOdds(state, CALLS[i]) });
+  }
+  ranked.sort((a, b) => b.odds.win - a.odds.win || (a.call.id < b.call.id ? -1 : 1));
+  const active = activeCall(state);
+  const out = [];
+  for (let i = 0; i < ranked.length; i++) {
+    if (ranked[i].call.id === active.id) out.push(ranked[i]);
+  }
+  for (let i = 0; i < ranked.length && out.length < need; i++) {
+    if (ranked[i].call.id !== active.id) out.push(ranked[i]);
+  }
+  return out.slice(0, need);
 }
 
 function rivalName(state) {

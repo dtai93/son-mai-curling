@@ -1,14 +1,15 @@
 /** The sheet: ice, lines, hog, hack, the free-guard band, and lacquer memory lanes. */
 
 import { PALETTE, SHEET } from './config.js';
-import { buildPebbledIceCanvas, drawHouseRings, drawRinkBoards } from './ice-texture.js';
+import { buildPebbledIceCanvas, drawHouseRings, drawRinkBoards, paintLotus } from './ice-texture.js';
 
 const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
 export function renderSheet(ctx, state, view) {
   const { sheet, cam } = view;
-  ctx.fillStyle = '#8a4a28';
+  ctx.fillStyle = '#c98448';
   ctx.fillRect(sheet.x, sheet.y, sheet.w, sheet.h);
+  if (cam.mode === 'broadcast') drawBroadcastDecor(ctx, sheet, cam);
   const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
   const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
   const iceLeft = cam.toScreen(cam.xStart, 0)[0];
@@ -18,8 +19,11 @@ export function renderSheet(ctx, state, view) {
   const iw = Math.min(sheet.x + sheet.w, Math.max(iceLeft, iceRight)) - ix;
   const ih = Math.min(sheet.y + sheet.h, Math.max(iceTop, iceBot)) - iy;
   if (iw > 2 && ih > 2) {
-    const ice = buildPebbledIceCanvas(Math.round(iw), Math.round(ih), state.seed || 1);
+    const ice = buildPebbledIceCanvas(Math.round(Math.max(2, iw)), Math.round(Math.max(2, ih)), state.seed || 1);
+    ctx.save();
+    if (cam.mode === 'broadcast') clipIcePolygon(ctx, cam);
     ctx.drawImage(ice, ix, iy, iw, ih);
+    ctx.restore();
   }
   drawHistoricWear(ctx, cam);
   drawFgzBand(ctx, state, cam);
@@ -27,7 +31,8 @@ export function renderSheet(ctx, state, view) {
   drawHouseRings(ctx, cam);
   drawHacks(ctx, cam);
   drawBumper(ctx, cam);
-  drawRinkBoards(ctx, sheet, cam);
+  if (cam.mode !== 'broadcast') drawRinkBoards(ctx, sheet, cam);
+  if (cam.mode !== 'house') drawSheetTags(ctx, cam);
 }
 
 function drawLines(ctx, cam) {
@@ -43,14 +48,122 @@ function drawLines(ctx, cam) {
   ctx.lineWidth = 4;
   strokeWorld(ctx, cam, SHEET.hogX, -SHEET.sideLine, SHEET.hogX, SHEET.sideLine);
   strokeWorld(ctx, cam, SHEET.nearHogX, -SHEET.sideLine, SHEET.nearHogX, SHEET.sideLine);
-  const hog = cam.toScreen(SHEET.hogX, -SHEET.sideLine);
-  ctx.font = `700 14px ${SANS}`;
-  ctx.fillStyle = PALETTE.vermilion;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  if (labelFits(ctx, cam, 'HOG', hog[0] + 8, hog[1] - 4, 'left')) ctx.fillText('HOG', hog[0] + 8, hog[1] - 4);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+}
+
+function drawSheetTags(ctx, cam) {
+  ctx.font = `700 16px ${SANS}`;
+  ctx.fillStyle = '#fff6d4';
+  tagAt(ctx, cam, SHEET.hackX, 'HACK');
+  tagAt(ctx, cam, SHEET.nearHogX, 'HOG LINE');
+  tagAt(ctx, cam, SHEET.hogX, 'HOG LINE');
+  tagAt(ctx, cam, SHEET.backX, 'BACK LINE');
+  tagAt(ctx, cam, SHEET.teeX, 'BUTTON');
+  if (cam.mode === 'broadcast') {
+    ctx.font = `700 16px ${SANS}`;
+    const fx = SHEET.hogX - 0.9;
+    const fy = -1.72;
+    const fp = cam.toScreen(fx, fy);
+    const fw = ctx.measureText('FREE GUARD ZONE').width + 12;
+    if (tagBoxFits(cam, fx, fy, fw)) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      roundPath(ctx, fp[0] - fw / 2, fp[1] - 11, fw, 22, 5);
+      ctx.fillStyle = 'rgba(20, 10, 8, 0.78)';
+      ctx.fill();
+      ctx.fillStyle = '#fff6d4';
+      ctx.fillText('FREE GUARD ZONE', fp[0], fp[1] + 1);
+    }
+  }
+}
+
+function tagAt(ctx, cam, worldX, text) {
+  const x = cam.mode === 'broadcast' && text === 'HACK' ? worldX + 0.85 : cam.mode === 'broadcast' && text === 'BACK LINE' ? worldX - 1.35 : worldX;
+  const yWorld = cam.mode === 'broadcast' ? broadcastTagY(text, x) : SHEET.sideLine + 0.02;
+  const p = cam.toScreen(x, yWorld);
+  ctx.font = `700 16px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 12;
+  if (!tagBoxFits(cam, x, yWorld, w)) return;
+  roundPath(ctx, p[0] - w / 2, p[1] - 11, w, 22, 5);
+  ctx.fillStyle = 'rgba(20, 10, 8, 0.78)';
+  ctx.fill();
+  ctx.fillStyle = '#fff6d4';
+  ctx.fillText(text, p[0], p[1] + 1);
+}
+
+function broadcastTagY(text, worldX) {
+  if (text === 'HACK' || worldX < SHEET.nearHogX + 1.2) return SHEET.sideLine - 0.72;
+  if (text === 'BACK LINE') return 1.58;
+  if (text === 'BUTTON') return -SHEET.houseR - 0.14;
+  return -SHEET.sideLine + 0.78;
+}
+
+function tagBoxFits(cam, worldX, worldY, w) {
+  const p = cam.toScreen(worldX, worldY);
+  if (cam.mode === 'broadcast' && cam.ppmX) {
+    const iceL = cam.toScreen(cam.xStart, 0)[0];
+    const iceR = cam.toScreen(cam.xEnd, 0)[0];
+    const top = cam.toScreen(worldX, SHEET.sideLine)[1];
+    const bot = cam.toScreen(worldX, -SHEET.sideLine)[1];
+    const left = p[0] - w / 2;
+    const insideX = left >= Math.min(iceL, iceR) + 2 && left + w <= Math.max(iceL, iceR) - 2;
+    const insideY = p[1] > Math.min(top, bot) + 8 && p[1] < Math.max(top, bot) - 8;
+    return insideX && insideY;
+  }
+  const iceT = Math.min(cam.toScreen(worldX, SHEET.sideLine)[1], cam.toScreen(worldX, -SHEET.sideLine)[1]);
+  const iceB = Math.max(cam.toScreen(worldX, SHEET.sideLine)[1], cam.toScreen(worldX, -SHEET.sideLine)[1]);
+  const iceL = Math.min(cam.toScreen(cam.xStart, 0)[0], cam.toScreen(cam.xEnd, 0)[0]) + 8;
+  const iceR = Math.max(cam.toScreen(cam.xStart, 0)[0], cam.toScreen(cam.xEnd, 0)[0]) - 8;
+  const left = p[0] - w / 2;
+  return left >= iceL && left + w <= iceR && p[1] >= iceT - 26 && p[1] <= iceB - 6;
+}
+
+function clipIcePolygon(ctx, cam) {
+  const n = 28;
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const x = cam.xStart + ((cam.xEnd - cam.xStart) * i) / n;
+    const p = cam.toScreen(x, SHEET.sideLine);
+    if (i === 0) ctx.moveTo(p[0], p[1]);
+    else ctx.lineTo(p[0], p[1]);
+  }
+  for (let i = n; i >= 0; i--) {
+    const x = cam.xStart + ((cam.xEnd - cam.xStart) * i) / n;
+    const p = cam.toScreen(x, -SHEET.sideLine);
+    ctx.lineTo(p[0], p[1]);
+  }
+  ctx.closePath();
+  ctx.clip();
+}
+
+function drawBroadcastDecor(ctx, sheet, cam) {
+  for (let i = 0; i < 3; i++) {
+    const sx = sheet.x + 36 + i * 58;
+    const sy = sheet.y + 78;
+    if (broadcastInside(cam, sx, sy)) continue;
+    ctx.fillStyle = i % 2 ? '#ffe7a4' : '#ffc15a';
+    ctx.fillRect(sx - 6, sy - 10, 12, 18);
+    ctx.fillStyle = '#fff8dc';
+    ctx.fillRect(sx - 2, sy - 5, 4, 8);
+  }
+  if (!broadcastInside(cam, sheet.x + 48, sheet.y + 118)) paintLotus(ctx, sheet.x + 48, sheet.y + 118, 26);
+  ctx.font = `700 18px ${SANS}`;
+  ctx.fillStyle = '#fff6d4';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  if (!broadcastInside(cam, sheet.x + 90, sheet.y + 36)) ctx.fillText('CỬU LONG ICE HALL', sheet.x + 16, sheet.y + 36);
+}
+
+function broadcastInside(cam, sx, sy) {
+  if (!cam.ppmX) return false;
+  const origin = cam.toScreen(cam.xStart, 0)[0];
+  const x = cam.xStart + (sx - origin) / cam.ppmX;
+  const top = cam.toScreen(x, SHEET.sideLine)[1];
+  const bot = cam.toScreen(x, -SHEET.sideLine)[1];
+  return sy > Math.min(top, bot) + 6 && sy < Math.max(top, bot) - 6;
 }
 
 function drawHacks(ctx, cam) {
@@ -58,6 +171,7 @@ function drawHacks(ctx, cam) {
     const [sx, sy] = cam.toScreen(SHEET.hackX, side * 0.42);
     ctx.save();
     ctx.translate(sx, sy);
+    if (cam.scaleAt) ctx.scale(Math.max(0.55, cam.scaleAt(SHEET.hackX) / 80), Math.max(0.55, cam.scaleAt(SHEET.hackX) / 80));
     ctx.fillStyle = '#140c0a';
     ctx.fillRect(-16, -7, 32, 14);
     ctx.strokeStyle = PALETTE.goldDeep;
@@ -92,11 +206,12 @@ export function renderLacquerLanes(ctx, state, cam) {
       else ctx.lineTo(at[0], at[1]);
     }
     const heat = lane.heat == null ? 0.8 : lane.heat;
-    ctx.strokeStyle = `rgba(212, 175, 78, ${(0.12 + 0.1 * heat).toFixed(3)})`;
-    ctx.lineWidth = 8;
+    const wide = cam.mode === 'broadcast' ? 14 : 10;
+    ctx.strokeStyle = `rgba(212, 160, 40, ${(0.45 + 0.4 * heat).toFixed(3)})`;
+    ctx.lineWidth = wide;
     ctx.stroke();
-    ctx.strokeStyle = `rgba(255, 236, 186, ${(0.2 + 0.16 * heat).toFixed(3)})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(255, 236, 170, ${(0.75 + 0.2 * heat).toFixed(3)})`;
+    ctx.lineWidth = Math.max(2, wide * 0.28);
     ctx.stroke();
     for (let p = 0; p < lane.points.length; p++) {
       if ((i * 5 + p * 3) % 2 !== 0) continue;
@@ -150,12 +265,14 @@ function drawFgzBand(ctx, state, cam) {
   strokeWorld(ctx, cam, SHEET.hogX, SHEET.sideLine - 0.08, front, SHEET.sideLine - 0.08);
   strokeWorld(ctx, cam, SHEET.hogX, -SHEET.sideLine + 0.08, front, -SHEET.sideLine + 0.08);
   ctx.setLineDash([]);
-  const mid = cam.toScreen((SHEET.hogX + front) * 0.5, SHEET.sideLine - 0.28);
-  ctx.font = `700 16px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.fillStyle = active ? PALETTE.goldBright : 'rgba(244, 212, 130, 0.72)';
-  if (labelFits(ctx, cam, 'FREE GUARD ZONE', mid[0], mid[1], 'center')) ctx.fillText('FREE GUARD ZONE', mid[0], mid[1]);
+  if (cam.mode !== 'broadcast') {
+    const mid = cam.toScreen((SHEET.hogX + front) * 0.5, SHEET.sideLine - 0.28);
+    ctx.font = `700 16px ${SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = active ? PALETTE.goldBright : 'rgba(244, 212, 130, 0.72)';
+    if (labelFits(ctx, cam, 'FREE GUARD ZONE', mid[0], mid[1], 'center')) ctx.fillText('FREE GUARD ZONE', mid[0], mid[1]);
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.restore();
@@ -199,4 +316,15 @@ function fillWorldRect(ctx, cam, x0, x1, y0, y1) {
   }
   ctx.closePath();
   ctx.fill();
+}
+
+function roundPath(ctx, x, y, w, h, r) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
 }

@@ -162,11 +162,21 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[6], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  state.lanes = [
-    seedLane(31, 'bach', bend(29.9, 1.45, 35.2, 1.25, 0.18)),
-    seedLane(32, 'hong', bend(30.1, -1.45, 35.6, -1.25, -0.16)),
-    seedLane(33, 'bach', bend(30.4, 1.15, 34.2, 1.55, 0.12)),
-  ];
+  const preview = predictShotTrajectory({
+    x: SHEET.hackX,
+    y: 0,
+    aimY: 1.1,
+    weight: 0.27,
+    spin: -1,
+    sweep: 0.48,
+  });
+  const lanePts = [];
+  for (let i = 0; i < preview.length; i += 4) {
+    const point = preview[i];
+    if (point.x < 20 || point.x > 34.1) continue;
+    lanePts.push({ x: point.x, y: point.y + 0.42 });
+  }
+  state.lanes = [seedLane(31, 'hong', lanePts.length > 3 ? lanePts : bend(24, 0.85, 33.5, 0.55, 0.08))];
   const stone = state.delivery;
   if (stone) {
     for (let i = 0; i < 16; i++) {

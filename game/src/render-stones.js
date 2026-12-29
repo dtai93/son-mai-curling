@@ -21,8 +21,8 @@ export function renderStones(ctx, state, cam) {
   for (let i = 0; i < list.length; i++) {
     const stone = list[i];
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    const boost = cam.mode === 'full' ? 2.25 : 1;
-    drawStone(ctx, sx, sy, stone.r * cam.ppm * SHEET.stoneScale * boost, stone, 1);
+    const ppm = cam.scaleAt ? cam.scaleAt(stone.x) : cam.ppm;
+    drawStone(ctx, sx, sy, stone.r * ppm * SHEET.stoneScale, stone, 1);
   }
 }
 
@@ -36,17 +36,20 @@ export function renderBrooms(ctx, state, cam) {
   const px = -fy;
   const py = fx;
   const sway = Math.sin(phase) * 0.05;
-  const upper = cam.toScreen(stone.x + fx * 0.08 + px * (1.38 + sway), stone.y + fy * 0.08 + py * (1.38 + sway));
-  const lower = cam.toScreen(stone.x + fx * 0.06 - px * (1.38 - sway), stone.y + fy * 0.06 - py * (1.38 - sway));
-  drawSweeper(ctx, upper[0], upper[1], 0.72, phase);
-  drawSweeper(ctx, lower[0], lower[1], -0.72, phase + 1.7);
+  const side = 0.92;
+  const upper = cam.toScreen(stone.x + fx * 0.1 + px * (side + sway), stone.y + fy * 0.1 + py * (side + sway));
+  const lower = cam.toScreen(stone.x + fx * 0.08 - px * (side - sway), stone.y + fy * 0.08 - py * (side - sway));
+  const ppm = cam.scaleAt ? cam.scaleAt(stone.x) : cam.ppm;
+  const fig = Math.max(1.35, Math.min(1.9, ppm / 68));
+  drawSweeper(ctx, upper[0], upper[1], 0.72, phase, fig);
+  drawSweeper(ctx, lower[0], lower[1], -0.72, phase + 1.7, fig);
 }
 
-function drawSweeper(ctx, x, y, lean, phase) {
+function drawSweeper(ctx, x, y, lean, phase, fig) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(lean);
-  ctx.scale(2.2, 2.2);
+  ctx.scale(fig || 1.5, fig || 1.5);
   const reach = Math.sin(phase) * 5;
   ctx.fillStyle = 'rgba(18, 12, 10, 0.32)';
   ctx.beginPath();

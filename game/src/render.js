@@ -1,7 +1,8 @@
 /** Frame, cameras, the called line, and the lacquer caption. */
 
-import { PALETTE, SHEET, TEAMS, weightLabel } from './config.js';
+import { PALETTE, SHEET, TEAMS } from './config.js';
 import { drawLacquerFrame } from './ice-texture.js';
+import { activeCall, rivalIntent, skipShout } from './forecast.js';
 import { measureIceTelemetry, predictShotTrajectory } from './physics.js';
 import { renderControlPanel, renderEndSummary, renderForecastPanel, renderMatchFinal, renderMeasureOverlay } from './hud.js';
 import { renderScoreboard } from './scoreboard.js';
@@ -16,10 +17,10 @@ export function layoutGame(state) {
   const W = 1280;
   const H = 800;
   const summary = state.phase === 'summary' || state.phase === 'over' || state.shotName === 'summary';
-  const top = 122;
-  const bot = 74;
-  const caption = 40;
-  const panel = summary ? 440 : 258;
+  const top = summary ? 88 : 96;
+  const bot = 68;
+  const caption = 0;
+  const panel = summary ? 340 : 188;
   const sheet = {
     x: 10,
     y: top + 4,
@@ -47,13 +48,14 @@ function cameraMode(state) {
   if (state.shotName === 'takeout') return 'house';
   if (state.shotName === 'summary' || state.matchFinal) return 'house';
   if (state.shotName === 'aim') return 'full';
-  if (state.shotName === 'sweep') return 'play';
+  if (state.shotName === 'sweep') return 'broadcast';
   if (state.phase === 'aim') return 'full';
   if (state.phase === 'summary' || state.phase === 'over') return 'house';
   return 'play';
 }
 
 function sheetCamera(sheet, mode) {
+  if (mode === 'broadcast') return broadcastCamera(sheet);
   let xStart = SHEET.hogX - 0.45;
   let xEnd = SHEET.backBoard + 0.2;
   if (mode === 'full') {
@@ -88,6 +90,38 @@ function sheetCamera(sheet, mode) {
   };
 }
 
+function broadcastCamera(sheet) {
+  const xStart = SHEET.hackX - 0.85;
+  const xEnd = SHEET.backBoard + 0.45;
+  const span = Math.max(1, xEnd - xStart);
+  const x0 = sheet.x + 14;
+  const ppmX = (sheet.w - 28) / span;
+  const near = (sheet.h - 16) / (SHEET.halfWidth * 2);
+  const far = near * 0.7;
+  const midY = sheet.y + 8 + SHEET.halfWidth * near;
+  function scaleAt(x) {
+    const u = Math.max(0, Math.min(1, (x - xStart) / span));
+    const s = u * u * (3 - 2 * u);
+    return far + (near - far) * s;
+  }
+  return {
+    ppm: near,
+    ppmX,
+    mode: 'broadcast',
+    xStart,
+    xEnd,
+    scaleAt,
+    hogScreen: x0 + (SHEET.hogX - xStart) * ppmX,
+    toScreen(x, y) {
+      return [x0 + (x - xStart) * ppmX, midY - y * scaleAt(x)];
+    },
+    toWorld(sx, sy) {
+      const x = xStart + (sx - x0) / ppmX;
+      return [x, (midY - sy) / Math.max(0.01, scaleAt(x))];
+    },
+  };
+}
+
 export function renderFrame(ctx, state) {
   const view = layoutGame(state);
   state.ui = { buttons: [], view, cam: view.cam };
@@ -112,39 +146,13 @@ export function renderFrame(ctx, state) {
   drawCallPlaque(ctx, state, view);
   drawVignette(ctx, view.sheet);
   renderHouseCallout(ctx, state, view);
+  drawSheetStory(ctx, state, view);
   ctx.restore();
   renderScoreboard(ctx, state, view);
   renderControlPanel(ctx, state, view);
   if (state.matchFinal || (state.shotName === 'summary' && state.phase === 'over')) renderMatchFinal(ctx, state, view);
   else if (view.summary) renderEndSummary(ctx, state, view);
   else renderForecastPanel(ctx, state, view);
-  renderFeatureCaption(ctx, view);
-}
-
-const FEATURE_LINE = 'Real curl & sweep physics · 8 shot calls · Skip AI forecast · Lacquer memory lanes · Hammer & last-stone tactics';
-
-function renderFeatureCaption(ctx, view) {
-  const h = view.caption || 40;
-  const y = view.H - h;
-  roundPath(ctx, 10, y + 2, view.W - 20, h - 6, 8);
-  ctx.fillStyle = '#140806';
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-  ctx.font = `700 24px ${SANS}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const max = view.W - 48;
-  const tw = ctx.measureText(FEATURE_LINE).width;
-  ctx.save();
-  ctx.translate(view.W / 2, y + h / 2);
-  if (tw > max) ctx.scale(max / tw, 1);
-  ctx.fillText(FEATURE_LINE, 0, 1);
-  ctx.restore();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
 }
 
 function clipSheet(ctx, sheet) {
@@ -184,24 +192,42 @@ function renderSplitPaths(ctx, state, cam) {
     dry = predictShotTrajectory({ ...moving, sweep: 0 });
     wet = predictShotTrajectory({ ...moving, sweep: Math.max(sweep, 0.2) });
   }
-  strokeWorldPath(ctx, cam, dry, '#e6c27a', 4, [10, 8]);
-  if (state.shotName === 'sweep') {
-    const arc = sweepRibbonPoints(wet, stone);
+  const wide = cam.mode === 'broadcast' || cam.mode === 'full';
+  strokeWorldPath(ctx, cam, dry, '#e6c27a', wide ? 5 : 4, [14, 9]);
+  if (state.shotName === 'sweep' || state.sweeping) {
+    const arc = cam.mode === 'play' ? sweepRibbonPoints(wet, stone) : wet;
     const screen = [];
     for (let i = 0; i < arc.length; i++) screen.push(cam.toScreen(arc[i].x, arc[i].y));
-    paintFrostRibbon(ctx, screen, 1, false, 0.78);
-    strokeWorldPath(ctx, cam, arc, 'rgba(236, 252, 255, 0.98)', 4.2, []);
+    paintFrostRibbon(ctx, screen, 1, false, wide ? 0.5 : 0.78);
+    strokeWorldPath(ctx, cam, arc, 'rgba(236, 252, 255, 0.98)', wide ? 3 : 4.2, []);
   } else {
     strokeWorldPath(ctx, cam, wet, 'rgba(103, 214, 232, 0.95)', 4.5, []);
     strokeWorldPath(ctx, cam, wet, 'rgba(255, 232, 160, 0.95)', 1.6, []);
   }
   const end = wet[wet.length - 1];
-  if (end) drawBroomReticle(ctx, cam, end.x, end.y);
-  drawPathLegend(ctx, viewSafe(cam));
+  if (end && cam.mode !== 'broadcast') drawBroomReticle(ctx, cam, end.x, end.y);
+  if (wide) drawPathTags(ctx, cam, wet, dry);
+  else drawPathLegend(ctx, cam);
 }
 
-function viewSafe(cam) {
-  return cam;
+function drawPathTags(ctx, cam, wet, dry) {
+  pathPlate(ctx, cam, 17.2, -0.22, 'SWEPT', '#d7f6ff');
+  pathPlate(ctx, cam, 23.4, -0.95, 'UNSWEPT', '#e6c27a');
+}
+
+function pathPlate(ctx, cam, x, y, text, color) {
+  const at = cam.toScreen(x, y);
+  ctx.save();
+  ctx.font = `700 20px ${SANS}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 16;
+  roundPath(ctx, at[0], at[1] - 14, w, 28, 8);
+  ctx.fillStyle = 'rgba(12, 16, 22, 0.82)';
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, at[0] + 8, at[1]);
+  ctx.restore();
 }
 
 function sweepRibbonPoints(wet, stone) {
@@ -279,7 +305,7 @@ function drawPathLegend(ctx, cam) {
 
 function drawSpeedPill(ctx, state, cam) {
   const stone = state.delivery;
-  if (!stone || !stone.alive || !stone.moving || state.shotName === 'takeout') return;
+  if (!stone || !stone.alive || !stone.moving || state.shotName === 'takeout' || cam.mode === 'broadcast') return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const speed = Math.hypot(stone.vx, stone.vy);
   const ice = measureIceTelemetry(state.weight, state.aimY || 0, state.spin || 1, state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0);
@@ -304,32 +330,136 @@ function drawSpeedPill(ctx, state, cam) {
 }
 
 function drawIceBanners(ctx, state, view) {
-  const { sheet, cam } = view;
-  if (state.banner) {
-    const bw = Math.min(560, sheet.w - 28);
+  const { sheet } = view;
+  if (state.shotName === 'takeout' && state.banner) {
+    const bw = Math.min(sheet.w - 24, 980);
+    drawRibbon(ctx, sheet.x + (sheet.w - bw) / 2, sheet.y + 16, bw, 92, state.banner, '#fff6d4', '#8f1d1d', 42);
+    return;
+  }
+  if (state.banner && state.shotName !== 'sweep') {
+    const bw = Math.min(640, sheet.w - 28);
     drawRibbon(ctx, sheet.x + (sheet.w - bw) / 2, sheet.y + 12, bw, 46, state.banner, '#fff6d4', '#8f1d1d', 24);
   }
-  const count = state.lanes ? state.lanes.length : 0;
-  if (count && state.shotName !== 'summary') {
-    const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
-    const label = `LACQUER MEMORY  ·  ${count} GOLD LANES`;
-    ctx.save();
-    ctx.font = `700 13px ${SANS}`;
-    const w = ctx.measureText(label).width + 16;
-    const x = sheet.x + 12;
-    const y = Math.min(sheet.y + sheet.h - 30, iceBot - 28);
-    roundPath(ctx, x, y, w, 22, 8);
-    ctx.fillStyle = 'rgba(28, 16, 8, 0.78)';
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = PALETTE.goldBright;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, x + 8, y + 12);
-    ctx.restore();
+}
+
+function drawSheetStory(ctx, state, view) {
+  const cam = view.cam;
+  const sheet = view.sheet;
+  if (cam.mode === 'broadcast') drawBroadcastStory(ctx, state, view);
+  else if (state.shotName === 'aim' || (!state.shotName && state.phase === 'aim')) drawAimHeadline(ctx, state, view);
+  else if (state.matchFinal || state.shotName === 'summary') {
+    drawRibbon(ctx, sheet.x + 18, sheet.y + 14, Math.min(sheet.w - 36, 760), 78, 'HỒNG HẠC WINS 6–5', '#2a160c', PALETTE.gold, 46);
   }
+  if (cam.mode === 'broadcast' || cam.mode === 'full') drawLaneCaption(ctx, state, view);
+}
+
+function drawBroadcastStory(ctx, state, view) {
+  const sheet = view.sheet;
+  const cam = view.cam;
+  const call = activeCall(state);
+  const x = sheet.x + 250;
+  const y = sheet.y + 8;
+  const boxW = Math.min(560, sheet.w - 270);
+  roundPath(ctx, x, y, boxW, 46, 10);
+  ctx.fillStyle = 'rgba(20, 8, 6, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 26px ${SERIF}`;
+  ctx.fillStyle = '#fff6d4';
+  const headline = `LAST STONE · ${call.name.toUpperCase()} FOR THE CUP`;
+  const hw = ctx.measureText(headline).width;
+  ctx.save();
+  ctx.translate(x + 14, y + 24);
+  if (hw > boxW - 28) ctx.scale((boxW - 28) / hw, 1);
+  ctx.fillText(headline, 0, 0);
+  ctx.restore();
+  placeBubble(ctx, cam, sheet, 9.4, 1.68, skipShout(state), '#102028', '#d7f6ff');
+  if (state.sweeping && state.delivery) placeBubble(ctx, cam, sheet, 27.2, 1.7, 'SWEEP! HARD!', '#3a120c', '#ffe7a8');
+}
+
+function placeBubble(ctx, cam, sheet, worldX, worldY, text, fill, ink) {
+  ctx.save();
+  ctx.font = `700 20px ${SANS}`;
+  const w = ctx.measureText(text).width + 20;
+  ctx.restore();
+  const at = cam.toScreen(worldX, worldY);
+  const top = cam.toScreen(worldX, SHEET.sideLine)[1];
+  const bot = cam.toScreen(worldX, -SHEET.sideLine)[1];
+  if (at[1] < Math.min(top, bot) + 8 || at[1] + 32 > Math.max(top, bot) - 8) return;
+  if (at[0] < sheet.x + 8 || at[0] + w > sheet.x + sheet.w - 8) return;
+  bubble(ctx, at[0], at[1], text, fill, ink);
+}
+
+function drawAimHeadline(ctx, state, view) {
+  const sheet = view.sheet;
+  const call = activeCall(state);
+  const spin = (state.spin || 1) > 0 ? 'IN-TURN' : 'OUT-TURN';
+  const w = Math.min(420, sheet.w * 0.42);
+  roundPath(ctx, sheet.x + 16, sheet.y + 16, w, 118, 12);
+  ctx.fillStyle = 'rgba(20, 8, 6, 0.9)';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 64px ${SERIF}`;
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillText(call.name.toUpperCase(), sheet.x + 32, sheet.y + 58);
+  ctx.font = `700 26px ${SANS}`;
+  ctx.fillStyle = '#fff6d4';
+  ctx.fillText(spin, sheet.x + 34, sheet.y + 104);
+}
+
+function drawLaneCaption(ctx, state, view) {
+  const lanes = state.lanes || [];
+  if (!lanes.length || !lanes[0].points || lanes[0].points.length < 2) return;
+  const cam = view.cam;
+  const pts = lanes[0].points;
+  if (cam.mode === 'full') {
+    const at = cam.toScreen(16, SHEET.sideLine);
+    bubble(ctx, at[0] - 20, at[1] - 42, 'LACQUER MEMORY', '#3a2808', PALETTE.goldBright);
+    return;
+  }
+  const mid = pointNearX(pts, 15);
+  const at = cam.toScreen(mid.x, 1.2);
+  bubble(ctx, at[0], at[1], 'LACQUER MEMORY', '#3a2808', PALETTE.goldBright);
+  const note = cam.toScreen(mid.x, 0.82);
+  bubble(ctx, note[0], note[1], 'Bends the next stone', '#3a2808', '#fff1c2');
+}
+
+function pointNearX(points, x) {
+  let best = points[0];
+  let bestD = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const d = Math.abs(points[i].x - x);
+    if (d < bestD) {
+      best = points[i];
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function bubble(ctx, x, y, text, fill, ink) {
+  ctx.save();
+  ctx.font = `700 20px ${SANS}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 20;
+  roundPath(ctx, x, y, w, 32, 10);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.fillStyle = ink;
+  ctx.fillText(text, x + 10, y + 17);
+  ctx.restore();
 }
 
 function drawRibbon(ctx, x, y, w, h, text, ink, fill, fontPx) {
@@ -363,12 +493,12 @@ export function renderAimTrajectory(ctx, state, cam) {
   const arc = smoothAimArc(points, cam);
   const full = cam.mode === 'full';
   traceScreen(ctx, arc);
-  ctx.strokeStyle = full ? 'rgba(255, 206, 80, 0.8)' : 'rgba(216, 168, 78, 0.55)';
-  ctx.lineWidth = full ? 34 : 22;
+  ctx.strokeStyle = full ? 'rgba(255, 206, 80, 0.88)' : 'rgba(216, 168, 78, 0.55)';
+  ctx.lineWidth = full ? 14 : 18;
   ctx.stroke();
   traceScreen(ctx, arc);
   ctx.strokeStyle = full ? '#fff3c4' : PALETTE.goldBright;
-  ctx.lineWidth = full ? 11 : 6;
+  ctx.lineWidth = full ? 4 : 5;
   ctx.stroke();
   traceScreen(ctx, arc);
   ctx.setLineDash([2, 12]);
@@ -378,7 +508,7 @@ export function renderAimTrajectory(ctx, state, cam) {
   ctx.setLineDash([]);
   const last = points[points.length - 1];
   const [gx, gy] = cam.toScreen(last.x, last.y);
-  const ghostR = SHEET.stoneR * cam.ppm * SHEET.stoneScale * (cam.mode === 'full' ? 2.25 : 1);
+  const ghostR = SHEET.stoneR * cam.ppm * SHEET.stoneScale;
   ctx.beginPath();
   ctx.arc(gx, gy, ghostR + 5, 0, Math.PI * 2);
   ctx.strokeStyle = PALETTE.goldBright;
@@ -397,7 +527,8 @@ export function renderAimTrajectory(ctx, state, cam) {
     handle: spin > 0 ? -0.9 : 0.9,
   }, 1);
   const tag = cam.toScreen(points[Math.min(points.length - 1, 8)].x, points[Math.min(points.length - 1, 8)].y);
-  plateText(ctx, tag[0] + 12, tag[1] - 28, `${weightLabel(state.weight).toUpperCase()} · ${spin > 0 ? 'IN-TURN' : 'OUT-TURN'}`, PALETTE.goldBright);
+  const call = activeCall(state);
+  plateText(ctx, tag[0] + 12, tag[1] - 28, `${call.name.toUpperCase()} · ${spin > 0 ? 'IN-TURN' : 'OUT-TURN'}`, PALETTE.goldBright);
 }
 
 function drawCurlArrow(ctx, x, y, r, spin) {
@@ -442,7 +573,7 @@ function drawCurlArrow(ctx, x, y, r, spin) {
 }
 
 function drawCallPlaque(ctx, state, view) {
-  if (state.banner || state.lastStone || state.matchFinal || state.shotName === 'summary' || state.shotName === 'takeout') return;
+  if (state.shotName || state.banner || state.lastStone || state.matchFinal || state.phase === 'summary' || state.phase === 'over') return;
   const sheet = view.sheet;
   const cam = view.cam;
   const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
@@ -457,20 +588,18 @@ function drawCallPlaque(ctx, state, view) {
   ctx.lineWidth = 1.4;
   ctx.stroke();
   const team = TEAMS[state.thrower] || TEAMS.hong;
+  const call = activeCall(state);
   let title = team.name;
-  let sub = `${weightLabel(state.weight)} · ${state.spin > 0 ? 'In-turn' : 'Out-turn'}`;
+  let sub = `${call.name} · ${state.spin > 0 ? 'In-turn' : 'Out-turn'}`;
   if (state.phase === 'slide' && state.sweeping) {
     title = 'SWEEPING';
-    sub = 'Hold the line';
+    sub = call.name;
   } else if (state.phase === 'slide' && state.impacts && state.impacts.length) {
-    title = 'TAKEOUT';
-    sub = weightLabel(state.weight);
+    title = call.name.toUpperCase();
+    sub = state.spin > 0 ? 'In-turn' : 'Out-turn';
   } else if (state.phase === 'slide') {
     title = 'RUNNING';
-    sub = weightLabel(state.weight);
-  } else if (state.phase === 'summary' || state.phase === 'over') {
-    title = 'MEASURE';
-    sub = 'Button count';
+    sub = call.name;
   }
   ctx.font = `700 16px ${SERIF}`;
   ctx.fillStyle = PALETTE.goldBright;

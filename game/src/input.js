@@ -1,7 +1,7 @@
 /** Keyboard and mouse: line, weight, curl, the hack, and the broom. */
 
-import { SHEET, WEIGHTS } from './config.js';
-import { applyForecastCall } from './forecast.js';
+import { SHEET } from './config.js';
+import { CALLS, adoptNearestCall, applyForecastCall } from './forecast.js';
 
 export function bindKeyboardAndMouse(canvas, api) {
   canvas.tabIndex = 0;
@@ -122,11 +122,13 @@ export function bindKeyboardAndMouse(canvas, api) {
       api.nudgeAim(-0.08);
       return;
     }
-    if (key === 'Digit1' || key === 'Numpad1') api.setWeight(WEIGHTS[0].t);
-    else if (key === 'Digit2' || key === 'Numpad2') api.setWeight(WEIGHTS[1].t);
-    else if (key === 'Digit3' || key === 'Numpad3') api.setWeight(WEIGHTS[2].t);
-    else if (key === 'Digit4' || key === 'Numpad4') api.setWeight(WEIGHTS[3].t);
-    else if (key === 'KeyQ') api.toggleSpin();
+    const digit = callDigit(key);
+    if (digit) {
+      event.preventDefault();
+      applyForecastCall(live, CALLS[digit - 1].id);
+      return;
+    }
+    if (key === 'KeyQ') api.toggleSpin();
     else if (key === 'KeyM') api.measure();
     else if (key === 'KeyR') api.replay();
     else if (key === 'KeyN') api.next();
@@ -180,8 +182,21 @@ function pressButton(api, live, id) {
   else if (id === 'next') api.next();
   else if (id.indexOf('weight:') === 0) api.setWeight(Number(id.slice(7)));
   else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
-  else if (id === 'spin:1') live.spin = 1;
-  else if (id === 'spin:-1') live.spin = -1;
+  else if (id === 'spin:1' || id === 'spin:-1') {
+    if (live.phase === 'aim') {
+      live.spin = id === 'spin:1' ? 1 : -1;
+      adoptNearestCall(live);
+    }
+  }
+}
+
+function callDigit(key) {
+  const keys = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+  const pads = ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'];
+  const a = keys.indexOf(key);
+  if (a >= 0) return a + 1;
+  const b = pads.indexOf(key);
+  return b >= 0 ? b + 1 : 0;
 }
 
 function hitButton(state, x, y) {

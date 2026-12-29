@@ -9,7 +9,7 @@ import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js'
 import { playGongChime, playGraniteClack, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
-import { recordStoppedShot } from './forecast.js';
+import { adoptNearestCall, recordStoppedShot } from './forecast.js';
 import { buildShotScene, createMatch } from './shots.js';
 
 export function bootSonMai(canvas) {
@@ -25,16 +25,28 @@ export function bootSonMai(canvas) {
     },
     deliver: () => deliverStone(state),
     nudgeWeight: (delta) => {
-      if (state.phase === 'aim' && humanTurn(state)) state.weight = clamp(state.weight + delta, 0.06, 0.98);
+      if (state.phase === 'aim' && humanTurn(state)) {
+        state.weight = clamp(state.weight + delta, 0.06, 0.98);
+        adoptNearestCall(state);
+      }
     },
     setWeight: (value) => {
-      if (state.phase === 'aim' && humanTurn(state)) state.weight = value;
+      if (state.phase === 'aim' && humanTurn(state)) {
+        state.weight = value;
+        adoptNearestCall(state);
+      }
     },
     nudgeAim: (delta) => {
-      if (state.phase === 'aim' && humanTurn(state)) state.aimY = clamp((state.aimY || 0) + delta, -1.55, 1.55);
+      if (state.phase === 'aim' && humanTurn(state)) {
+        state.aimY = clamp((state.aimY || 0) + delta, -1.55, 1.55);
+        adoptNearestCall(state);
+      }
     },
     toggleSpin: () => {
-      if (state.phase === 'aim' && humanTurn(state)) state.spin = state.spin > 0 ? -1 : 1;
+      if (state.phase === 'aim' && humanTurn(state)) {
+        state.spin = state.spin > 0 ? -1 : 1;
+        adoptNearestCall(state);
+      }
     },
     replay: () => {
       if (!state.frozen && state.phase !== 'slide') startShotReplay(state);
@@ -53,11 +65,31 @@ export function bootSonMai(canvas) {
     },
   });
   window.__sonMai = () => state;
+  window.__sonMaiHold = (on) => {
+    state.hold = !!on;
+  };
+  window.__sonMaiPump = (n, dt) => {
+    const steps = Math.max(0, n | 0);
+    const h = typeof dt === 'number' ? dt : 0.05;
+    for (let i = 0; i < steps; i++) stepMatch(state, h);
+    renderFrame(ctx, state);
+    const fault = document.getElementById('fault');
+    return {
+      phase: state.phase,
+      end: state.end,
+      stonesThrown: state.stonesThrown,
+      mode: state.mode,
+      thrower: state.thrower,
+      message: state.message,
+      totals: state.totals,
+      fault: fault && !fault.hidden ? fault.textContent : '',
+    };
+  };
   let last = 0;
   const draw = (now) => {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
-    stepMatch(state, dt);
+    if (!state.hold) stepMatch(state, dt);
     renderFrame(ctx, state);
     if (document.body && document.body.dataset.ready !== '1') document.body.dataset.ready = '1';
     requestAnimationFrame(draw);
@@ -113,6 +145,7 @@ export function stepMatch(state, dt) {
       state.aimY = plan.aimY;
       state.weight = plan.weight;
       state.spin = plan.spin;
+      adoptNearestCall(state);
       state.message = `${plan.personality.name} calls ${plan.kind}.`;
       if (state.aiTimer <= 0) state.aiTimer = 0.7;
     }
@@ -134,6 +167,7 @@ export function launchAiDelivery(state) {
   state.aimY = plan.aimY;
   state.weight = plan.weight;
   state.spin = plan.spin;
+  adoptNearestCall(state);
   state.message = `${plan.personality.name} plays ${plan.kind}.`;
   beginDelivery(state, plan.aimY, plan.weight, plan.spin, plan);
   return true;

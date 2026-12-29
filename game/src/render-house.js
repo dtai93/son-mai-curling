@@ -8,23 +8,41 @@ const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
 export function renderHouseCallout(ctx, state, view) {
   const cam = view.cam;
-  if (!cam || cam.mode !== 'full') return;
+  if (!cam || (cam.mode !== 'full' && cam.mode !== 'broadcast')) return;
   const sheet = view.sheet;
   const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
-  const gap = iceTop - sheet.y;
-  if (gap < 160) return;
-  const y = sheet.y + 42;
-  const h = Math.max(168, iceTop - y - 8);
-  const w = Math.min(sheet.w - 36, Math.round(h * 1.28));
-  const x = sheet.x + (sheet.w - w) / 2;
+  let x;
+  let y;
+  let w;
+  let h;
+  if (cam.mode === 'broadcast') {
+    w = Math.min(368, Math.round(sheet.w * 0.36));
+    h = 228;
+    x = sheet.x + 12;
+    y = sheet.y + sheet.h - h - 10;
+    if (y < sheet.y + 8) return;
+  } else {
+    const gap = iceTop - sheet.y;
+    if (gap < 160) return;
+    y = sheet.y + 12;
+    h = iceTop - y - 32;
+    if (h < 180) return;
+    w = Math.min(sheet.w * 0.5, Math.round(h * 1.22));
+    x = sheet.x + sheet.w - w - 14;
+  }
   roundPath(ctx, x, y, w, h, 12);
   ctx.save();
   ctx.clip();
   ctx.fillStyle = '#d5e4ee';
   ctx.fillRect(x, y, w, h);
-  const ppm = Math.min((w - 36) / (SHEET.houseR * 2.15), (h - 28) / (SHEET.houseR * 2.15));
-  const cx = x + w * 0.56;
+  const spanX = cam.mode === 'broadcast' ? 9.2 : SHEET.houseR * 2.15;
+  const spanY = cam.mode === 'broadcast' ? 4.7 : SHEET.houseR * 2.15;
+  const focusX = cam.mode === 'broadcast' ? 33.5 : SHEET.teeX;
+  const ppm = Math.min((w - 28) / spanX, (h - 24) / spanY);
+  const cx = x + w * (cam.mode === 'broadcast' ? 0.46 : 0.56);
   const cy = y + h * 0.52;
+  const hx = cx + (SHEET.teeX - focusX) * ppm;
+  const hy = cy;
   const rings = [
     [SHEET.houseR, '#1d5fa7'],
     [SHEET.ring8, '#f4f8fc'],
@@ -33,7 +51,7 @@ export function renderHouseCallout(ctx, state, view) {
   ];
   for (let i = 0; i < rings.length; i++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, rings[i][0] * ppm, 0, Math.PI * 2);
+    ctx.arc(hx, hy, rings[i][0] * ppm, 0, Math.PI * 2);
     ctx.fillStyle = rings[i][1];
     ctx.fill();
     ctx.strokeStyle = 'rgba(20, 16, 12, 0.9)';
@@ -43,17 +61,41 @@ export function renderHouseCallout(ctx, state, view) {
   ctx.strokeStyle = 'rgba(255,255,255,0.75)';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(cx - SHEET.houseR * ppm, cy);
-  ctx.lineTo(cx + SHEET.houseR * ppm, cy);
-  ctx.moveTo(cx, cy - SHEET.houseR * ppm);
-  ctx.lineTo(cx, cy + SHEET.houseR * ppm);
+  ctx.moveTo(hx - SHEET.houseR * ppm, hy);
+  ctx.lineTo(hx + SHEET.houseR * ppm, hy);
+  ctx.moveTo(hx, hy - SHEET.houseR * ppm);
+  ctx.lineTo(hx, hy + SHEET.houseR * ppm);
   ctx.stroke();
+  if (cam.mode === 'broadcast' && state.delivery) {
+    const swept = predictShotTrajectory({
+      x: SHEET.hackX,
+      y: 0,
+      aimY: state.aimY || 0,
+      weight: state.weight,
+      spin: state.spin || 1,
+      sweep: 0.48,
+      lanes: state.lanes,
+    });
+    const dry = predictShotTrajectory({
+      x: SHEET.hackX,
+      y: 0,
+      aimY: state.aimY || 0,
+      weight: state.weight,
+      spin: state.spin || 1,
+      sweep: 0,
+      lanes: state.lanes,
+    });
+    strokeInset(ctx, dry, cx, cy, ppm, focusX, 'rgba(230, 194, 122, 0.95)', 3, [6, 5]);
+    strokeInset(ctx, swept, cx, cy, ppm, focusX, 'rgba(120, 220, 240, 0.95)', 4, []);
+  }
   const stones = state.stones || [];
   for (let i = 0; i < stones.length; i++) {
     const stone = stones[i];
     if (!stone.alive) continue;
-    if (Math.hypot(stone.x - SHEET.teeX, stone.y) > SHEET.houseR * 1.4) continue;
-    const sx = cx + (stone.x - SHEET.teeX) * ppm;
+    const nearHouse = Math.hypot(stone.x - SHEET.teeX, stone.y) <= SHEET.houseR * 1.55;
+    const inPlay = cam.mode === 'broadcast' && stone.x > 30;
+    if (!nearHouse && !inPlay && stone !== state.delivery) continue;
+    const sx = cx + (stone.x - focusX) * ppm;
     const sy = cy - stone.y * ppm;
     const rr = Math.max(9, stone.r * ppm * SHEET.stoneScale);
     ctx.beginPath();
@@ -127,11 +169,36 @@ export function renderHouseCallout(ctx, state, view) {
   ctx.textBaseline = 'alphabetic';
 }
 
+function strokeInset(ctx, points, cx, cy, ppm, focusX, color, width, dash) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  let moved = false;
+  for (let i = 0; i < points.length; i++) {
+    if (points[i].x < focusX - 4.2) continue;
+    const sx = cx + (points[i].x - focusX) * ppm;
+    const sy = cy - points[i].y * ppm;
+    if (!moved) {
+      ctx.moveTo(sx, sy);
+      moved = true;
+    } else ctx.lineTo(sx, sy);
+  }
+  if (moved) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    if (dash && dash.length) ctx.setLineDash(dash);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function renderShotRing(ctx, state, view) {
   const rock = shotRock(state.stones);
   if (!rock) return;
   const [sx, sy] = view.cam.toScreen(rock.x, rock.y);
-  const r = SHEET.stoneR * view.cam.ppm * SHEET.stoneScale;
+  const ppm = view.cam.scaleAt ? view.cam.scaleAt(rock.x) : view.cam.ppm;
+  const r = SHEET.stoneR * ppm * SHEET.stoneScale;
   const pulse = state.frozen ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin((state.clock || 0) * 5));
   ctx.save();
   ctx.beginPath();
