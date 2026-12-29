@@ -68,7 +68,7 @@ export function paintCup(ctx, state) {
   paintBigScore(ctx, state, 40, 168, 1200, 152);
   panel(ctx, 24, 344, 748, 388);
   text(ctx, 'LACQUER CUP', 40, 354, 22, PALETTE.ink, 'left');
-  paintBracket(ctx, state, 40, 392);
+  paintBracket(ctx, state, 40, 386, 708, 328);
   panel(ctx, 784, 344, 472, 388);
   paintFinalHouse(ctx, state, 828, 358, 214);
   const stats = computeMatchStats(state);
@@ -125,52 +125,55 @@ function paintBigScore(ctx, state, x, y, w) {
   }
 }
 
-function paintBracket(ctx, state, x, y) {
+function paintBracket(ctx, state, x, y, w, h) {
   const roles = { mai: 'drawer', khoi: 'hitter', vang: 'gambler' };
   const opps = [SKIPS[0], SKIPS[1], SKIPS[2]];
   const rounds = ['R1', 'R2', 'R3'];
   const labels = opps.map((skip) => `${skip.name.replace('Skip ', '').toUpperCase()} · ${roles[skip.id] || 'skip'}`);
-  ctx.font = `700 18px ${SANS}`;
-  let slotW = 156;
-  for (let i = 0; i < labels.length; i++) slotW = Math.max(slotW, ctx.measureText(labels[i]).width + 20);
-  slotW = Math.max(160, Math.min(slotW, 176));
-  const slotH = 40;
-  const champW = Math.max(150, ctx.measureText('CHAMPION').width + 28);
-  const right = x + 700;
-  const conn = Math.max(18, Math.floor((right - x - slotW * 3 - champW) / 3));
-  const topY = y + 28;
-  const botY = topY + slotH + 36;
+  const slotH = Math.max(72, Math.min(84, Math.floor((h - 36) * 0.42)));
+  const champW = 150;
+  const conn = 36;
+  const slotW = Math.max(150, Math.min(176, Math.floor((w - champW - conn * 3) / 3)));
+  const topY = y + 30;
+  const botY = y + h - slotH;
+  ctx.font = `700 22px ${SANS}`;
+  let nameSize = 22;
+  while (nameSize > 16 && ctx.measureText('HỒNG HẠC').width > slotW - 52) nameSize -= 1;
+  let oppSize = 20;
+  ctx.font = `700 ${oppSize}px ${SANS}`;
+  for (let i = 0; i < labels.length; i++) {
+    while (oppSize > 16 && ctx.measureText(labels[i]).width > slotW - 24) oppSize -= 1;
+  }
   for (let i = 0; i < 3; i++) {
     const sx = x + i * (slotW + conn);
-    text(ctx, rounds[i], sx, y, 18, PALETTE.ink, 'left');
+    text(ctx, rounds[i], sx, y, 20, PALETTE.ink, 'left');
     slot(ctx, sx, topY, slotW, slotH, true);
-    teamPip(ctx, sx + 16, topY + slotH / 2, 8);
-    text(ctx, 'HỒNG HẠC', sx + 30, topY + 9, 18, PALETTE.ink, 'left');
+    teamPip(ctx, sx + 20, topY + slotH / 2, 11);
+    text(ctx, 'HỒNG HẠC', sx + 38, topY + (slotH - nameSize) / 2 - 2, nameSize, PALETTE.ink, 'left');
     slot(ctx, sx, botY, slotW, slotH, false);
-    text(ctx, labels[i], sx + 10, botY + 9, 18, PALETTE.ink, 'left');
+    text(ctx, labels[i], sx + 12, botY + (slotH - oppSize) / 2 - 2, oppSize, PALETTE.ink, 'left');
     const y1 = topY + slotH / 2;
     const y2 = botY + slotH / 2;
-    const dest = i === 2 ? sx + slotW + conn : sx + slotW + conn;
-    const destY = topY + slotH / 2;
-    pairConnector(ctx, sx + slotW, y1, y2, dest, destY);
+    const dest = sx + slotW + conn;
+    pairConnector(ctx, sx + slotW, y1, y2, dest, y1);
   }
   const champX = x + 3 * (slotW + conn);
   const champY = topY;
-  roundRect(ctx, champX, champY, champW, slotH, 8);
+  roundRect(ctx, champX, champY, champW, slotH, 16);
   ctx.fillStyle = '#F2D16B';
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#C9A227';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#2A0E0A';
   ctx.stroke();
-  text(ctx, 'CHAMPION', champX + 12, champY + 9, 18, '#2A0E0A', 'left');
+  text(ctx, 'CHAMPION', champX + 14, champY + (slotH - 20) / 2 - 2, 20, '#2A0E0A', 'left');
 }
 
 function slot(ctx, x, y, w, h, gold) {
-  roundRect(ctx, x, y, w, h, 8);
+  roundRect(ctx, x, y, w, h, 16);
   ctx.fillStyle = gold ? PALETTE.goldBright : '#FFF8EC';
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = gold ? PALETTE.gold : PALETTE.lacquer;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = gold ? '#8A6A12' : '#2A0E0A';
   ctx.stroke();
 }
 
@@ -185,24 +188,24 @@ function teamPip(ctx, cx, cy, r) {
 }
 
 function pairConnector(ctx, xRight, yTop, yBot, destX, destY) {
-  const elbow = xRight + Math.max(8, Math.floor((destX - xRight) / 2));
-  const mid = (yTop + yBot) / 2;
+  const elbow = xRight + Math.max(12, Math.floor((destX - xRight) / 2));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#5A1410';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(xRight, yBot);
-  ctx.lineTo(elbow, yBot);
-  ctx.lineTo(elbow, mid);
-  ctx.stroke();
-  ctx.strokeStyle = '#C9A227';
+  ctx.strokeStyle = '#2A0E0A';
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(xRight, yTop);
   ctx.lineTo(elbow, yTop);
-  ctx.lineTo(elbow, mid);
+  ctx.lineTo(elbow, yBot);
+  ctx.lineTo(xRight, yBot);
   ctx.moveTo(elbow, yTop);
+  ctx.lineTo(destX, destY);
+  ctx.stroke();
+  ctx.strokeStyle = '#C9A227';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(xRight, yTop);
+  ctx.lineTo(elbow, yTop);
   ctx.lineTo(destX, destY);
   ctx.stroke();
 }

@@ -445,10 +445,7 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
     else ctx.lineTo(sx, sy);
   }
   ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
-  ctx.lineWidth = 9;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 10;
   ctx.stroke();
   const arrowAt = Math.max(1, Math.floor(points.length * 0.72));
   const prev = points[arrowAt - 1];
@@ -471,10 +468,30 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   ctx.font = `700 20px ${SANS}`;
   const w = ctx.measureText(label).width + 16;
   const h = 30;
-  let lx = ghost.sx + ghost.r + 10;
-  let ly = ghost.sy - h / 2;
-  if (lx + w > cam.rect.x + cam.rect.w - 8) lx = ghost.sx - w - ghost.r - 10;
-  ly = Math.max(cam.rect.y + 8, Math.min(ly, cam.rect.y + cam.rect.h - h - 8));
+  const bounds = { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
+  const slots = [
+    [ghost.sx + ghost.r + 18, ghost.sy - h / 2],
+    [ghost.sx - w / 2, ghost.sy + ghost.r + 14],
+    [ghost.sx - w - ghost.r - 18, ghost.sy - h / 2],
+    [ghost.sx - w / 2, ghost.sy - ghost.r - h - 14],
+  ];
+  let lx = slots[0][0];
+  let ly = slots[0][1];
+  const list = boxes || [];
+  for (let s = 0; s < slots.length; s++) {
+    const px = Math.max(bounds.x, Math.min(slots[s][0], bounds.x + bounds.w - w));
+    const py = Math.max(bounds.y, Math.min(slots[s][1], bounds.y + bounds.h - h));
+    let hit = false;
+    for (let i = 0; i < list.length; i++) {
+      const box = list[i];
+      if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) hit = true;
+    }
+    if (!hit) {
+      lx = px;
+      ly = py;
+      break;
+    }
+  }
   roundRect(ctx, lx, ly, w, h, 8);
   ctx.fillStyle = 'rgba(255,255,255,0.94)';
   ctx.fill();

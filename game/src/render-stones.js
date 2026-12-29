@@ -202,27 +202,161 @@ export function paintPathTags(ctx, cam, state, paths, boxes) {
   }
 }
 
-/** Thick team-coloured flight lines from the simulated replay, including stones that were struck. */
+/** Thick team-coloured flight lines. A white core is not used: it left only a thin double edge. */
 export function paintFlights(ctx, cam, flights) {
-  if (!flights || !flights.length) return;
+  const prepared = flightPolys(cam, flights);
+  if (!prepared.length) return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
   ctx.clip();
-  ctx.lineCap = 'round';
+  ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
-  for (let i = 0; i < flights.length; i++) {
-    const flight = flights[i];
-    const points = flight.points || [];
-    if (points.length < 2) continue;
-    trace(ctx, cam, points, null);
-    ctx.strokeStyle = flight.team === 'bach' ? '#1FA88B' : '#D7263D';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 3;
+  for (let i = 0; i < prepared.length; i++) {
+    const flight = prepared[i];
+    traceScreen(ctx, flight.pts);
+    ctx.strokeStyle = flight.color;
+    ctx.lineWidth = 10;
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+/** Arrowheads and short-trace extensions sit above the rocks. */
+export function paintFlightArrows(ctx, cam, flights) {
+  const prepared = flightPolys(cam, flights);
+  if (!prepared.length) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < prepared.length; i++) {
+    const flight = prepared[i];
+    if (flight.tail) {
+      traceScreen(ctx, flight.tail);
+      ctx.strokeStyle = flight.color;
+      ctx.lineWidth = 10;
+      ctx.stroke();
+    }
+    arrowHead(ctx, flight.tip[0], flight.tip[1], flight.ang, flight.color);
+  }
+  ctx.restore();
+}
+
+function flightPolys(cam, flights) {
+  const list = flights || [];
+  const out = [];
+  const radius = drawnRadius(cam, { r: SHEET.stoneR });
+  for (let i = 0; i < list.length; i++) {
+    const flight = list[i];
+    const points = flight.points || [];
+    if (points.length < 2) continue;
+    const pts = [];
+    for (let p = 0; p < points.length; p++) pts.push(cam.toScreen(points[p].x, points[p].y));
+    const dir = travelDir(pts);
+    if (!dir) continue;
+    let total = 0;
+    for (let p = 1; p < pts.length; p++) {
+      total += Math.hypot(pts[p][0] - pts[p - 1][0], pts[p][1] - pts[p - 1][1]);
+    }
+    const end = pts[pts.length - 1];
+    const color = flight.team === 'bach' ? '#1FA88B' : '#D7263D';
+    let tip;
+    let ang;
+    let tail = null;
+    if (total < 120) {
+      const reach = clampReach(cam, end[0], end[1], dir.ux, dir.uy, radius + 96);
+      const startAt = Math.max(radius * 0.35, Math.min(radius + 2, reach - 40));
+      tail = [
+        [end[0] + dir.ux * startAt, end[1] + dir.uy * startAt],
+        [end[0] + dir.ux * reach, end[1] + dir.uy * reach],
+      ];
+      tip = tail[1];
+      ang = Math.atan2(dir.uy, dir.ux);
+    } else {
+      const spot = pointBack(pts, radius + 52);
+      tip = [spot.x, spot.y];
+      ang = spot.ang;
+    }
+    out.push({ pts, tail, tip, ang, color });
+  }
+  return out;
+}
+
+function travelDir(pts) {
+  for (let i = pts.length - 1; i > 0; i--) {
+    const ax = pts[i][0] - pts[i - 1][0];
+    const ay = pts[i][1] - pts[i - 1][1];
+    const len = Math.hypot(ax, ay);
+    if (len >= 1) return { ux: ax / len, uy: ay / len };
+  }
+  return null;
+}
+
+/** Keep a short extension on the ice and under the line-name pills. */
+function clampReach(cam, x, y, ux, uy, dist) {
+  const rect = cam.rect;
+  const minX = rect.x + 20;
+  const maxX = rect.x + rect.w - 20;
+  const minY = rect.y + 46;
+  const maxY = rect.y + rect.h - 20;
+  let limit = dist;
+  if (ux > 0.02) limit = Math.min(limit, (maxX - x) / ux);
+  if (ux < -0.02) limit = Math.min(limit, (minX - x) / ux);
+  if (uy > 0.02) limit = Math.min(limit, (maxY - y) / uy);
+  if (uy < -0.02) limit = Math.min(limit, (minY - y) / uy);
+  return Math.max(36, limit);
+}
+
+function pointBack(pts, dist) {
+  let remain = dist;
+  for (let i = pts.length - 1; i > 0; i--) {
+    const ax = pts[i][0];
+    const ay = pts[i][1];
+    const bx = pts[i - 1][0];
+    const by = pts[i - 1][1];
+    const seg = Math.hypot(ax - bx, ay - by);
+    if (seg < 0.001) continue;
+    if (seg >= remain) {
+      const t = remain / seg;
+      return {
+        x: ax + (bx - ax) * t,
+        y: ay + (by - ay) * t,
+        ang: Math.atan2(ay - by, ax - bx),
+      };
+    }
+    remain -= seg;
+  }
+  const a = pts[0];
+  const b = pts[1];
+  return { x: a[0], y: a[1], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+}
+
+function traceScreen(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+}
+
+function arrowHead(ctx, x, y, ang, color) {
+  const len = 42;
+  const half = 18;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-len, half);
+  ctx.lineTo(-len * 0.58, 0);
+  ctx.lineTo(-len, -half);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#2A0E0A';
+  ctx.stroke();
   ctx.restore();
 }
 

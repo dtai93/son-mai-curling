@@ -107,16 +107,24 @@ function buildAim(state) {
   ];
   state.totals = { hong: 4, bach: 3 };
   state.hammer = 'hong';
-  state.thrower = 'bach';
-  state.stonesThrown = 0;
+  state.thrower = 'hong';
+  state.stonesThrown = 5;
   state.nextId = 8;
   state.callId = 'draw';
   state.aimY = -0.18;
   state.weight = 0.39;
   state.spin = 1;
   state.difficulty = 'club';
-  state.stones = [];
-  state.message = 'Bạch Ngọc to throw. Set the draw.';
+  // Screenshot staging only. The fifth stone sits above the draw, clear of
+  // the back-line name and the stop label. Weight, aim, and spin are unchanged.
+  state.stones = [
+    rest(1, 'hong', 34.55, -0.05, 0.4),
+    rest(2, 'bach', 34.5, -1.35, -0.3),
+    rest(3, 'hong', 35.85, -0.95, 0.6),
+    rest(4, 'bach', 37.25, -0.35, 0.2),
+    rest(5, 'bach', 34.66, 1.61, -0.5),
+  ];
+  state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
 }
 
@@ -333,6 +341,13 @@ function buildSummary(state) {
   ];
   state.lanesUsed = state.lanes.length;
   state.winningCall = 'come-around';
+  state.tally = {
+    draws: 6,
+    drawGood: 5,
+    takeouts: 2,
+    bestMeters: 0.14,
+    bestCall: 'come-around',
+  };
   state.message = 'Hồng Hạc wins the Lacquer Cup.';
   state.broomPhase = 0.4;
 }
