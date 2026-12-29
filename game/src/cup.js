@@ -3,7 +3,7 @@
 import { PALETTE, SHEET, SKIPS } from './config.js';
 import { mulberry32 } from './random.js';
 import { boardRows, drawHammerIcon } from './scoreboard.js';
-import { SANS, panel, text } from './theme.js';
+import { SANS, panel, roundRect, text } from './theme.js';
 import { winSeries } from './commentary.js';
 
 export function computeMatchStats(state) {
@@ -140,66 +140,86 @@ function strokeSeries(ctx, line, x, y, w, h, color) {
 
 function paintBracket(ctx, state, x, y) {
   const roles = { mai: 'drawer', khoi: 'hitter', vang: 'gambler' };
-  const results = (state.cup && state.cup.results) || [];
-  const nodes = [
-    { skip: SKIPS[0], cx: x + 36, cy: y + 36 },
-    { skip: SKIPS[1], cx: x + 230, cy: y + 96 },
-    { skip: SKIPS[2], cx: x + 420, cy: y + 36 },
-  ];
+  const r = 32;
+  const mai = { skip: SKIPS[0], cx: x + 48, cy: y + 86 };
+  const khoi = { skip: SKIPS[1], cx: x + 210, cy: y + 86 };
+  const lan = { skip: SKIPS[2], cx: x + 352, cy: y + 86 };
+  const lineY = y + 29;
+  const elbow = x + 132;
+  text(ctx, 'R1', x, y, 14, PALETTE.ink, 'left');
+  text(ctx, 'R2', khoi.cx - 46, y, 14, PALETTE.ink, 'left');
+  text(ctx, 'R3', lan.cx - 36, y, 14, PALETTE.ink, 'left');
+  roundRect(ctx, x, y + 16, 116, 26, 8);
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.stroke();
+  text(ctx, 'HỒNG HẠC', x + 10, y + 20, 14, PALETTE.ink, 'left');
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(mai.cx + r, mai.cy);
+  ctx.lineTo(elbow, mai.cy);
+  ctx.lineTo(elbow, lineY);
+  ctx.moveTo(khoi.cx, khoi.cy - r);
+  ctx.lineTo(khoi.cx, lineY);
+  ctx.moveTo(lan.cx, lan.cy - r);
+  ctx.lineTo(lan.cx, lineY);
+  ctx.stroke();
   ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 5;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(nodes[0].cx + 32, nodes[0].cy);
-  ctx.lineTo(x + 150, nodes[0].cy);
-  ctx.lineTo(x + 150, nodes[1].cy);
-  ctx.lineTo(nodes[1].cx - 32, nodes[1].cy);
-  ctx.moveTo(nodes[1].cx + 32, nodes[1].cy);
-  ctx.lineTo(x + 340, nodes[1].cy);
-  ctx.lineTo(x + 340, nodes[2].cy);
-  ctx.lineTo(nodes[2].cx + 78, nodes[2].cy);
+  ctx.moveTo(x + 116, lineY);
+  ctx.lineTo(x + 470, lineY);
   ctx.stroke();
+  roundRect(ctx, x + 470, lineY - 16, 108, 32, 8);
   ctx.fillStyle = PALETTE.goldBright;
-  ctx.beginPath();
-  ctx.arc(nodes[2].cx + 78, nodes[2].cy, 8, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = PALETTE.gold;
   ctx.stroke();
-  const rounds = ['R1', 'R2', 'R3'];
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    const skip = node.skip;
-    const won = results.some((row) => row.skip === skip.id && row.winner === 'hong') || (state.personality === skip.id && state.totals && state.totals.hong > state.totals.bach);
-    text(ctx, rounds[i], node.cx - 32, node.cy - 52, 14, PALETTE.ink, 'left');
-    ctx.beginPath();
-    ctx.arc(node.cx, node.cy, 32, 0, Math.PI * 2);
-    ctx.fillStyle = won ? PALETTE.goldBright : '#FFFFFF';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = won ? PALETTE.gold : PALETTE.lacquer;
-    ctx.stroke();
-    const jersey = skip.id === 'khoi' ? '#1FA88B' : PALETTE.lacquer;
-    ctx.fillStyle = '#F4D2B0';
-    ctx.beginPath();
-    ctx.arc(node.cx, node.cy - 8, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = PALETTE.ink;
-    ctx.beginPath();
-    ctx.arc(node.cx - 4, node.cy - 10, 1.6, 0, Math.PI * 2);
-    ctx.arc(node.cx + 4, node.cy - 10, 1.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(node.cx, node.cy - 4, 4, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-    ctx.fillStyle = jersey;
-    ctx.fillRect(node.cx - 10, node.cy + 4, 20, 14);
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.strokeRect(node.cx - 10, node.cy + 4, 20, 14);
-    const name = skip.name.replace('Skip ', '').toUpperCase();
-    text(ctx, `${name} · ${roles[skip.id] || skip.style}`, node.cx - 36, node.cy + 36, 16, PALETTE.ink, 'left');
-  }
+  text(ctx, 'CHAMPION', x + 482, lineY - 10, 14, PALETTE.ink, 'left');
+  badge(ctx, state, mai, roles, r);
+  badge(ctx, state, khoi, roles, r);
+  badge(ctx, state, lan, roles, r);
+}
+
+function badge(ctx, state, node, roles, r) {
+  const results = (state.cup && state.cup.results) || [];
+  const skip = node.skip;
+  const won = results.some((row) => row.skip === skip.id && row.winner === 'hong') || (state.personality === skip.id && state.totals && state.totals.hong > state.totals.bach);
+  ctx.beginPath();
+  ctx.arc(node.cx, node.cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = won ? PALETTE.goldBright : '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = won ? PALETTE.gold : PALETTE.lacquer;
+  ctx.stroke();
+  const jersey = skip.id === 'khoi' ? '#1FA88B' : PALETTE.lacquer;
+  ctx.fillStyle = '#F4D2B0';
+  ctx.beginPath();
+  ctx.arc(node.cx, node.cy - 8, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PALETTE.ink;
+  ctx.beginPath();
+  ctx.arc(node.cx - 4, node.cy - 10, 1.6, 0, Math.PI * 2);
+  ctx.arc(node.cx + 4, node.cy - 10, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(node.cx, node.cy - 4, 4, 0.2, Math.PI - 0.2);
+  ctx.stroke();
+  ctx.fillStyle = jersey;
+  ctx.fillRect(node.cx - 10, node.cy + 4, 20, 14);
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.strokeRect(node.cx - 10, node.cy + 4, 20, 14);
+  const name = skip.name.replace('Skip ', '').toUpperCase();
+  const label = `${name} · ${roles[skip.id] || skip.style}`;
+  ctx.font = `700 14px ${SANS}`;
+  const tw = ctx.measureText(label).width;
+  text(ctx, label, node.cx - tw / 2, node.cy + r + 4, 14, PALETTE.ink, 'left');
 }

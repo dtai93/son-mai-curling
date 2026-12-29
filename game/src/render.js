@@ -9,7 +9,7 @@ import { paintSpray } from './particles.js';
 import { paintAimLine, paintCrowd, paintSkip, paintSweepers, reserveSweepers } from './render-players.js';
 import { paintFullLabels, paintIceLabels } from './render-house.js';
 import { fullCamera, houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
-import { paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
+import { paintDryDash, paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, avoidRect, pill, ribbon } from './theme.js';
 
 const ICE = { x: 0, y: 190, w: 880, h: 420 };
@@ -69,6 +69,7 @@ export function renderFrame(ctx, state) {
   if (!aim && !replay) paintReadout(ctx, cam, state, travelReadout(state), boxes);
   paintSpray(ctx, cam, state);
   if (!aim) paintSweepers(ctx, cam, state, boxes);
+  if (!aim && !replay) paintDryDash(ctx, cam, state, paths);
   if (!aim && !replay) paintPathTags(ctx, cam, state, paths, boxes);
   if (replay) {
     const marks = state.marks || [];
@@ -80,7 +81,7 @@ export function renderFrame(ctx, state) {
   if (aim) paintFullLabels(ctx, cam, boxes);
   else paintIceLabels(ctx, cam, boxes);
   if (!aim && state.lanes && state.lanes.length) paintLaneLabel(ctx, iceRect, boxes);
-  if (!aim && state.lastStone) paintSkip(ctx, cam, boxes);
+  if (!aim && state.lastStone) paintSkip(ctx, cam, state);
   paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
   if (head) ribbon(ctx, iceRect.x + iceRect.w / 2, headY, head, 30);
   if (!aim) paintCommentary(ctx, state, comment);

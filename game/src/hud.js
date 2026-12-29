@@ -135,8 +135,24 @@ export function paintHud(ctx, state) {
   ctx.strokeRect(1.5, 617.5, 1277, 121);
   const call = activeCall(state);
   const pct = Math.round((state.weight || 0) * 100);
-  text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, PALETTE.ink, 'left');
-  paintWeightBar(ctx, state, 20, 658, 420, 22);
+  if (call.id === 'come') {
+    const label = `COME-AROUND ${pct}% · GUARD WEIGHT + SWEEP → BUTTON`;
+    let size = 20;
+    ctx.font = `700 ${size}px ${SANS}`;
+    while (size > 16 && ctx.measureText(label).width > 400) {
+      size -= 2;
+      ctx.font = `700 ${size}px ${SANS}`;
+    }
+    const natural = ctx.measureText(label).width;
+    const limit = 400;
+    ctx.letterSpacing = natural > limit ? `${(limit - natural) / (label.length - 1)}px` : '0px';
+    text(ctx, label, 20, 630, size, PALETTE.ink, 'left');
+    ctx.letterSpacing = '0px';
+    paintWeightBar(ctx, state, 20, 662, 420, 20);
+  } else {
+    text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, PALETTE.ink, 'left');
+    paintWeightBar(ctx, state, 20, 658, 420, 22);
+  }
   paintDial(ctx, state, 460, 624);
   const paths = shotPaths(state);
   const bend = pathBend(paths.wet, paths.dry);
@@ -178,7 +194,56 @@ function paintWeightBar(ctx, state, x, y, w, h, named) {
   ctx.lineTo(mx - 6, y - 14);
   ctx.lineTo(mx + 6, y - 14);
   ctx.fill();
+  if (named !== false && state.callId === 'come') paintSweepCarry(ctx, state, x, y, w, h, mx);
   button(state.ui && state.ui.buttons, 'meter', x, y - 16, w, h + 20);
+}
+
+/** Gold carry from the guard-weight marker into the draw zone. Words come from the traces. */
+function paintSweepCarry(ctx, state, x, y, w, h, mx) {
+  const bounds = weightZoneBounds();
+  const paths = shotPaths(state);
+  const dry = `DRY: ${stopWord(paths.dry)}`;
+  const wet = `SWEPT: ${stopWord(paths.wet)}`;
+  let head = x + ((bounds.draw + bounds.take) / 2) * w;
+  const drawEnd = x + (bounds.take - 0.012) * w;
+  if (head < mx + 34) head = mx + 34;
+  if (head > drawEnd) head = drawEnd;
+  const base = y + h + 8;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(mx, base);
+  ctx.lineTo(head - 9, base);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(head, base);
+  ctx.lineTo(head - 10, base - 5);
+  ctx.lineTo(head - 10, base + 5);
+  ctx.fill();
+  ctx.fillRect(mx - 1, y + h, 2, 6);
+  ctx.fillRect(head - 1, y + h, 2, 6);
+  ctx.font = `700 14px ${SANS}`;
+  const dryW = ctx.measureText(dry).width;
+  const wetW = ctx.measureText(wet).width;
+  const dryX = Math.max(x, mx - 8 - dryW);
+  let wetX = head + 6;
+  if (wetX + wetW > x + w) wetX = x + w - wetW;
+  if (wetX < dryX + dryW + 8) wetX = dryX + dryW + 8;
+  text(ctx, dry, dryX, base - 7, 14, PALETTE.ink, 'left');
+  text(ctx, wet, wetX, base - 7, 14, PALETTE.ink, 'left');
+}
+
+function stopWord(points) {
+  const end = points && points.length ? points[points.length - 1] : null;
+  if (!end) return '—';
+  const dist = Math.hypot(end.x - SHEET.teeX, end.y);
+  if (dist <= SHEET.ring4) return 'BUTTON';
+  if (dist <= SHEET.houseR) return 'HOUSE';
+  const front = SHEET.teeX - SHEET.houseR;
+  if (end.x >= SHEET.hogX - 0.05 && end.x <= front + 0.25) return 'FGZ';
+  return 'OUT';
 }
 
 function paintDial(ctx, state, x, y) {

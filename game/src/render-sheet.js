@@ -19,19 +19,23 @@ export function houseCamera(rect, focusX, drop) {
   return cam;
 }
 
+/** Hack through the back line, isotropic. The sheet is shorter than the aim band. */
 export function fullCamera(rect) {
-  const board = 6;
-  const ppm = (rect.h - board * 2) / (SHEET.halfWidth * 2);
+  const inset = 6;
+  const xStart = SHEET.hackX - 0.35;
   const xEnd = SHEET.backX + 0.15;
-  const xStart = xEnd - rect.w / ppm;
-  const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
-  cam.fillIce = true;
+  const ppm = (rect.w - inset * 2) / (xEnd - xStart);
+  const cam = makeCam(ppm, rect.x + inset, rect.y + rect.h / 2, xStart, xEnd, rect);
+  cam.fillIce = false;
   return cam;
 }
 
+/** Largest isotropic scale that keeps the whole house inside the replay band. */
 export function replayCamera(rect) {
-  const ppm = 88;
-  const xEnd = SHEET.backX + 0.4;
+  const margin = 8;
+  const ppm = (rect.h - margin * 2) / (SHEET.houseR * 2);
+  const xPad = 18;
+  const xEnd = SHEET.backX + xPad / ppm;
   const xStart = xEnd - rect.w / ppm;
   const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
   cam.fillIce = true;

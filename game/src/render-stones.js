@@ -82,14 +82,6 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
   ctx.strokeStyle = PALETTE.goldBright;
   ctx.lineWidth = 4;
   ctx.stroke();
-  trace(ctx, cam, dry, null);
-  ctx.setLineDash([10, 8]);
-  ctx.strokeStyle = 'rgba(43, 27, 18, 0.8)';
-  ctx.lineWidth = 8;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-  ctx.lineWidth = 4;
-  ctx.stroke();
   ctx.restore();
   const end = wet[wet.length - 1];
   if (end) {
@@ -107,6 +99,27 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
     drawStone(ctx, sx, sy, r, state.thrower || 'hong', 0.4, 0.45);
     if (boxes) boxes.push({ l: sx - r, t: sy - r, r: sx + r, b: sy + r });
   }
+}
+
+/** Dashed unswept line, drawn after the sweepers so it stays readable. */
+export function paintDryDash(ctx, cam, state, paths) {
+  const guard = findGuard(state);
+  const stone = state.delivery;
+  const dry = fromHere(paths.dry, stone, guard);
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  if (stone && stone.alive) {
+    const [sx, sy] = cam.toScreen(stone.x, stone.y);
+    const r = stone.r * cam.ppm + 2;
+    ctx.beginPath();
+    ctx.rect(0, 0, 1280, 800);
+    ctx.arc(sx, sy, r, 0, Math.PI * 2, true);
+    ctx.clip('evenodd');
+  }
+  strokeWorld(ctx, cam, dry, 'rgba(43, 27, 18, 0.9)', 5, [10, 8], guard);
+  strokeWorld(ctx, cam, dry, 'rgba(255,255,255,0.9)', 3, [10, 8], guard);
+  ctx.restore();
 }
 
 export function paintPathTags(ctx, cam, state, paths, boxes) {
@@ -171,7 +184,11 @@ export function paintReadout(ctx, cam, state, readout, boxes) {
   const w = ctx.measureText(label).width + 16;
   const h = 28;
   const bounds = iceBounds(cam.rect);
-  const [x, y] = avoidRect(sx - w / 2, sy - stone.r * cam.ppm - 40, w, h, boxes, bounds);
+  const r = stone.r * cam.ppm;
+  let x = sx - w / 2;
+  let y = sy - r - 8 - h;
+  x = Math.max(bounds.x, Math.min(x, bounds.x + bounds.w - w));
+  y = Math.max(bounds.y, Math.min(y, sy - r - 4 - h));
   roundBox(ctx, x, y, w, h);
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
