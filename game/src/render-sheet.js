@@ -7,7 +7,7 @@ const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
 export function renderSheet(ctx, state, view) {
   const { sheet, cam } = view;
-  ctx.fillStyle = '#140a08';
+  ctx.fillStyle = '#8a4a28';
   ctx.fillRect(sheet.x, sheet.y, sheet.w, sheet.h);
   const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
   const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
@@ -48,7 +48,7 @@ function drawLines(ctx, cam) {
   ctx.fillStyle = PALETTE.vermilion;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('HOG', hog[0] + 8, hog[1] - 4);
+  if (labelFits(ctx, cam, 'HOG', hog[0] + 8, hog[1] - 4, 'left')) ctx.fillText('HOG', hog[0] + 8, hog[1] - 4);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 }
@@ -155,10 +155,20 @@ function drawFgzBand(ctx, state, cam) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = active ? PALETTE.goldBright : 'rgba(244, 212, 130, 0.72)';
-  ctx.fillText('FREE GUARD ZONE', mid[0], mid[1]);
+  if (labelFits(ctx, cam, 'FREE GUARD ZONE', mid[0], mid[1], 'center')) ctx.fillText('FREE GUARD ZONE', mid[0], mid[1]);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.restore();
+}
+
+function labelFits(ctx, cam, text, x, y, align) {
+  const w = ctx.measureText(text).width;
+  const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  const iceL = Math.min(cam.toScreen(cam.xStart, 0)[0], cam.toScreen(cam.xEnd, 0)[0]) + 6;
+  const iceR = Math.max(cam.toScreen(cam.xStart, 0)[0], cam.toScreen(cam.xEnd, 0)[0]) - 6;
+  const iceT = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]) + 2;
+  const iceB = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]) - 2;
+  return left >= iceL && left + w <= iceR && y - 16 >= iceT && y <= iceB;
 }
 
 function strokeWorld(ctx, cam, x1, y1, x2, y2) {

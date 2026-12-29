@@ -12,18 +12,19 @@ export function renderHouseCallout(ctx, state, view) {
   const sheet = view.sheet;
   const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
   const gap = iceTop - sheet.y;
-  if (gap < 150) return;
-  const size = Math.min(214, gap - 12);
-  const x = sheet.x + sheet.w - size - 14;
-  const y = sheet.y + 8;
-  roundPath(ctx, x, y, size, size, 10);
+  if (gap < 160) return;
+  const y = sheet.y + 42;
+  const h = Math.max(168, iceTop - y - 8);
+  const w = Math.min(sheet.w - 36, Math.round(h * 1.28));
+  const x = sheet.x + (sheet.w - w) / 2;
+  roundPath(ctx, x, y, w, h, 12);
   ctx.save();
   ctx.clip();
   ctx.fillStyle = '#d5e4ee';
-  ctx.fillRect(x, y, size, size);
-  const ppm = (size - 44) / (SHEET.houseR * 2.5);
-  const cx = x + size / 2;
-  const cy = y + size / 2 + 10;
+  ctx.fillRect(x, y, w, h);
+  const ppm = Math.min((w - 36) / (SHEET.houseR * 2.15), (h - 28) / (SHEET.houseR * 2.15));
+  const cx = x + w * 0.56;
+  const cy = y + h * 0.52;
   const rings = [
     [SHEET.houseR, '#1d5fa7'],
     [SHEET.ring8, '#f4f8fc'],
@@ -35,8 +36,8 @@ export function renderHouseCallout(ctx, state, view) {
     ctx.arc(cx, cy, rings[i][0] * ppm, 0, Math.PI * 2);
     ctx.fillStyle = rings[i][1];
     ctx.fill();
-    ctx.strokeStyle = 'rgba(20, 16, 12, 0.75)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(20, 16, 12, 0.9)';
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(255,255,255,0.75)';
@@ -54,13 +55,17 @@ export function renderHouseCallout(ctx, state, view) {
     if (Math.hypot(stone.x - SHEET.teeX, stone.y) > SHEET.houseR * 1.4) continue;
     const sx = cx + (stone.x - SHEET.teeX) * ppm;
     const sy = cy - stone.y * ppm;
+    const rr = Math.max(9, stone.r * ppm * SHEET.stoneScale);
     ctx.beginPath();
-    ctx.arc(sx, sy, Math.max(5, stone.r * ppm * SHEET.stoneScale), 0, Math.PI * 2);
+    ctx.arc(sx, sy, rr, 0, Math.PI * 2);
     ctx.fillStyle = '#121416';
     ctx.fill();
+    ctx.lineWidth = Math.max(3, rr * 0.16);
+    ctx.strokeStyle = '#07080a';
+    ctx.stroke();
     ctx.beginPath();
-    ctx.arc(sx, sy, Math.max(3.5, stone.r * ppm * SHEET.stoneScale * 0.72), 0, Math.PI * 2);
-    ctx.fillStyle = stone.team === 'bach' ? '#2ad4c0' : '#e23a22';
+    ctx.arc(sx, sy, rr * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = stone.team === 'bach' ? '#14e0c8' : '#ff3b22';
     ctx.fill();
   }
   if (state.phase === 'aim' || state.shotName === 'aim') {
@@ -73,19 +78,39 @@ export function renderHouseCallout(ctx, state, view) {
       sweep: 0,
       lanes: state.lanes,
     });
+    ctx.beginPath();
+    let moved = false;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i].x < SHEET.teeX - SHEET.houseR * 1.45) continue;
+      const sx = cx + (pts[i].x - SHEET.teeX) * ppm;
+      const sy = cy - pts[i].y * ppm;
+      if (!moved) {
+        ctx.moveTo(sx, sy);
+        moved = true;
+      } else ctx.lineTo(sx, sy);
+    }
+    if (moved) {
+      ctx.strokeStyle = 'rgba(255, 196, 64, 0.95)';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = '#fff6d0';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
     const last = pts[pts.length - 1];
     if (last) {
       const sx = cx + (last.x - SHEET.teeX) * ppm;
       const sy = cy - last.y * ppm;
       ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(6, SHEET.stoneR * ppm * SHEET.stoneScale) + 3, 0, Math.PI * 2);
+      ctx.arc(sx, sy, Math.max(10, SHEET.stoneR * ppm * SHEET.stoneScale) + 4, 0, Math.PI * 2);
       ctx.strokeStyle = PALETTE.goldBright;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 3.2;
       ctx.stroke();
     }
   }
   ctx.restore();
-  roundPath(ctx, x, y, size, size, 10);
+  roundPath(ctx, x, y, w, h, 12);
   ctx.strokeStyle = PALETTE.goldBright;
   ctx.lineWidth = 2.4;
   ctx.stroke();

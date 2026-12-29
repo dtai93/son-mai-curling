@@ -213,70 +213,86 @@ export function drawRinkBoards(ctx, sheet, cam) {
 
 function paintStand(ctx, sheet, y0, y1, top) {
   const gap = y1 - y0;
-  if (gap < 16) return;
+  if (gap < 18) return;
   const x = sheet.x;
   const w = sheet.w;
+  const y = Math.min(y0, y1);
+  const h = Math.abs(gap);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x, Math.min(y0, y1), w, Math.abs(gap));
+  ctx.rect(x, y, w, h);
   ctx.clip();
-  const g = ctx.createLinearGradient(x, y0, x, y1);
-  g.addColorStop(0, top ? '#3a1612' : '#1a0b09');
-  g.addColorStop(0.5, '#120706');
-  g.addColorStop(1, top ? '#1a0b09' : '#3a1612');
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#c98448');
+  g.addColorStop(0.42, '#e0a15a');
+  g.addColorStop(1, '#a85a30');
   ctx.fillStyle = g;
-  ctx.fillRect(x, Math.min(y0, y1), w, Math.abs(gap));
-  paintLanterns(ctx, x, y0, w, gap, top ? 2 : 5);
-  paintCrowd(ctx, x, y0, w, gap, top);
-  paintLotus(ctx, x + 36, y0 + gap * 0.5, Math.min(16, gap * 0.28));
-  paintCrane(ctx, x + w - 48, y0 + gap * 0.55, Math.min(18, gap * 0.32), !top);
-  const font = gap >= 52 ? 24 : gap >= 36 ? 18 : 14;
-  ctx.font = `700 ${font}px ${BOARD_SANS}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const reserve = top && gap > 140 ? 240 : 0;
-  const cx = x + (w - reserve) / 2;
-  const bannerY = top ? y0 + Math.min(gap * 0.28, font * 0.7) : y1 - Math.min(gap * 0.28, font * 0.7);
-  ctx.fillText('CỬU LONG ICE HALL · LACQUER CUP', cx, bannerY);
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(255, 228, 160, 0.55)';
+  ctx.lineWidth = 2;
+  const rails = Math.max(2, Math.min(6, Math.floor(h / 36)));
+  for (let i = 0; i < rails; i++) {
+    const ry = y + 10 + ((i + 0.5) * (h - 16)) / rails;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, ry);
+    ctx.lineTo(x + w - 8, ry);
+    ctx.stroke();
+  }
+  paintLanterns(ctx, x, y, w, h, top ? 2 : 5);
+  paintCrowd(ctx, x, y, w, h, top);
+  paintLotus(ctx, x + 54, y + h * 0.62, Math.min(54, h * 0.42));
+  paintCrane(ctx, x + w - 70, y + h * 0.58, Math.min(62, h * 0.46), !top);
+  if (h >= 32) {
+    const font = h >= 78 ? 22 : 16;
+    ctx.font = `700 ${font}px ${BOARD_SANS}`;
+    ctx.fillStyle = '#fff6d4';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const bannerY = top ? y + Math.min(20, h * 0.16) : y + h - Math.min(18, h * 0.24);
+    ctx.fillText('CỬU LONG ICE HALL · LACQUER CUP', x + w / 2, bannerY);
+  }
   ctx.restore();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 }
 
 function paintLanterns(ctx, x, y, w, h, salt) {
-  const n = Math.max(4, Math.floor(w / 120));
+  const n = Math.max(7, Math.floor(w / 78));
+  const reach = Math.max(28, Math.min(92, Math.abs(h) * 0.46));
   for (let i = 0; i < n; i++) {
     const px = x + ((i + 0.5) * w) / n;
-    const py = y + Math.min(Math.abs(h) * 0.42, 22);
-    const glow = ctx.createRadialGradient(px, py, 1, px, py, 22);
-    glow.addColorStop(0, 'rgba(255, 210, 120, 0.55)');
-    glow.addColorStop(1, 'rgba(255, 150, 50, 0)');
+    const py = y + Math.min(Math.abs(h) * 0.48, Math.max(18, reach * 0.45));
+    const glow = ctx.createRadialGradient(px, py, 2, px, py, reach);
+    glow.addColorStop(0, 'rgba(255, 236, 170, 0.95)');
+    glow.addColorStop(0.4, 'rgba(255, 176, 64, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 140, 40, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(px, py, 22, 0, Math.PI * 2);
+    ctx.arc(px, py, reach, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = (i + salt) % 2 ? '#f2c56a' : '#e7a04a';
-    ctx.fillRect(px - 3, py - 5, 6, 9);
+    ctx.fillStyle = (i + salt) % 2 ? '#ffe7a4' : '#ffc15a';
+    ctx.fillRect(px - 6, py - 10, 12, 18);
+    ctx.fillStyle = '#fff8dc';
+    ctx.fillRect(px - 2, py - 5, 4, 8);
   }
 }
 
 function paintCrowd(ctx, x, y0, w, h, top) {
-  const n = Math.max(10, Math.floor(w / 22));
-  const edge = top ? y0 + h - 4 : y0 + 4;
-  for (let i = 0; i < n; i++) {
-    const px = x + ((i + 0.5) * w) / n;
-    const lift = (i * 5 + (top ? 1 : 4)) % 6;
-    const head = 3.2 + (i % 3);
-    const cy = top ? edge - 8 - lift : edge + 8 + lift;
-    ctx.fillStyle = i % 4 === 0 ? '#4a2018' : '#1a0c0a';
-    ctx.beginPath();
-    ctx.arc(px, cy, head, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(px - head, top ? cy : cy - 2, head * 2, top ? 8 : 8);
-    if (i % 5 === 0) {
-      ctx.fillStyle = 'rgba(255, 196, 96, 0.8)';
-      ctx.fillRect(px - 1, cy - head - 2, 2, 2);
+  const rows = Math.max(1, Math.min(4, Math.floor(Math.abs(h) / 26)));
+  const n = Math.max(14, Math.floor(w / 16));
+  const inks = ['#ffe7b0', '#ff4a32', '#fff6ea', '#2ee0c8', '#f4d482', '#ffd0a8'];
+  for (let row = 0; row < rows; row++) {
+    for (let i = 0; i < n; i++) {
+      const px = x + ((i + 0.35) * w) / n + (row % 2) * 7;
+      const head = 4.4 + (i + row) % 3;
+      const band = 8 + row * Math.min(22, Math.abs(h) * 0.2);
+      const cy = top ? y0 + Math.abs(h) - band : y0 + band;
+      ctx.fillStyle = inks[(i + row * 2) % inks.length];
+      ctx.beginPath();
+      ctx.arc(px, cy, head, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = inks[(i + row + 3) % inks.length];
+      ctx.fillRect(px - head, cy + 1, head * 2, head * 1.5);
     }
   }
 }
@@ -285,8 +301,8 @@ function paintLotus(ctx, x, y, s) {
   if (s < 6) return;
   ctx.save();
   ctx.translate(x, y);
-  ctx.strokeStyle = 'rgba(244, 212, 130, 0.9)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#ffe7a8';
+  ctx.lineWidth = 2.4;
   for (let i = 0; i < 6; i++) {
     ctx.rotate(Math.PI / 3);
     ctx.beginPath();
@@ -304,8 +320,8 @@ function paintCrane(ctx, x, y, s, flip) {
   ctx.save();
   ctx.translate(x, y);
   if (flip) ctx.scale(-1, 1);
-  ctx.strokeStyle = 'rgba(244, 212, 130, 0.9)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#ffe7a8';
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.moveTo(-s, s * 0.15);
   ctx.quadraticCurveTo(-s * 0.2, -s * 0.05, s * 0.1, -s * 0.5);

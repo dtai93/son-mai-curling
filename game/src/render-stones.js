@@ -7,6 +7,7 @@ export function renderBrushTrails(ctx, state, cam) {
   for (let t = 0; t < trails.length; t++) {
     const trail = trails[t];
     if (!trail.points || trail.points.length < 2) continue;
+    if (state.shotName === 'sweep' && trail === state.activeTrail) continue;
     const alpha = trail.fresh === false ? 0.8 : 1;
     const attached = trail === state.activeTrail && !!(state.delivery && state.delivery.alive);
     paintFrostRibbon(ctx, trailScreenPoints(trail, state, cam), alpha, attached);
@@ -20,7 +21,8 @@ export function renderStones(ctx, state, cam) {
   for (let i = 0; i < list.length; i++) {
     const stone = list[i];
     const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    drawStone(ctx, sx, sy, stone.r * cam.ppm * SHEET.stoneScale, stone, 1);
+    const boost = cam.mode === 'full' ? 2.25 : 1;
+    drawStone(ctx, sx, sy, stone.r * cam.ppm * SHEET.stoneScale * boost, stone, 1);
   }
 }
 
@@ -34,8 +36,8 @@ export function renderBrooms(ctx, state, cam) {
   const px = -fy;
   const py = fx;
   const sway = Math.sin(phase) * 0.05;
-  const upper = cam.toScreen(stone.x + fx * 0.18 + px * (1.2 + sway), stone.y + fy * 0.18 + py * (1.2 + sway));
-  const lower = cam.toScreen(stone.x + fx * 0.16 - px * (1.2 - sway), stone.y + fy * 0.16 - py * (1.2 - sway));
+  const upper = cam.toScreen(stone.x + fx * 0.08 + px * (1.38 + sway), stone.y + fy * 0.08 + py * (1.38 + sway));
+  const lower = cam.toScreen(stone.x + fx * 0.06 - px * (1.38 - sway), stone.y + fy * 0.06 - py * (1.38 - sway));
   drawSweeper(ctx, upper[0], upper[1], 0.72, phase);
   drawSweeper(ctx, lower[0], lower[1], -0.72, phase + 1.7);
 }
@@ -44,7 +46,7 @@ function drawSweeper(ctx, x, y, lean, phase) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(lean);
-  ctx.scale(1.6, 1.6);
+  ctx.scale(2.2, 2.2);
   const reach = Math.sin(phase) * 5;
   ctx.fillStyle = 'rgba(18, 12, 10, 0.32)';
   ctx.beginPath();
@@ -209,7 +211,7 @@ export function drawStone(ctx, sx, sy, r, stone, alpha) {
   ctx.fillStyle = body;
   ctx.fill();
   ctx.strokeStyle = '#07080a';
-  ctx.lineWidth = Math.max(3.2, r * 0.14);
+  ctx.lineWidth = Math.max(4, r * 0.22);
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(sx, sy, r * 0.9, 0, Math.PI * 2);
@@ -477,18 +479,19 @@ function fillTaperedRibbon(ctx, pts, width, color, shift, attached) {
   ctx.fill();
 }
 
-function paintFrostRibbon(ctx, raw, alpha, attached) {
+export function paintFrostRibbon(ctx, raw, alpha, attached, scale) {
   const pts = decimateScreen(raw, 3.4);
   if (pts.length < 2) return;
+  const k = scale || 1;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const outer = attached ? 62 : 46;
-  fillTaperedRibbon(ctx, pts, outer, attached ? 'rgba(70, 190, 210, 0.66)' : 'rgba(112, 176, 196, 0.42)', 3, attached);
-  fillTaperedRibbon(ctx, pts, attached ? 36 : 28, 'rgba(186, 236, 244, 0.72)', 0, attached);
-  fillTaperedRibbon(ctx, pts, attached ? 16 : 14, 'rgba(236, 248, 252, 0.86)', 0, attached);
-  fillTaperedRibbon(ctx, pts, attached ? 7 : 5.5, 'rgba(255, 255, 255, 0.94)', 0, attached);
+  const outer = (attached ? 62 : 46) * k;
+  fillTaperedRibbon(ctx, pts, outer, attached ? 'rgba(70, 190, 210, 0.66)' : 'rgba(70, 200, 220, 0.62)', 3, attached);
+  fillTaperedRibbon(ctx, pts, (attached ? 36 : 28) * k, 'rgba(186, 236, 244, 0.78)', 0, attached);
+  fillTaperedRibbon(ctx, pts, (attached ? 16 : 14) * k, 'rgba(236, 248, 252, 0.9)', 0, attached);
+  fillTaperedRibbon(ctx, pts, (attached ? 7 : 5.5) * k, 'rgba(255, 255, 255, 0.96)', 0, attached);
   const n = pts.length;
   const lastStroke = attached ? n - 1 : n - 2;
   for (let i = 2; i < lastStroke; i += 2) {

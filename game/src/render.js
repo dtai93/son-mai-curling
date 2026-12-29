@@ -7,7 +7,7 @@ import { renderControlPanel, renderEndSummary, renderForecastPanel, renderMatchF
 import { renderScoreboard } from './scoreboard.js';
 import { renderLacquerLanes, renderSheet } from './render-sheet.js';
 import { renderHouseCallout, renderShotRing } from './render-house.js';
-import { drawStone, renderBrooms, renderBrushTrails, renderImpactEffects, renderStones, renderVelocityStreaks, smoothAimArc, traceScreen } from './render-stones.js';
+import { drawStone, paintFrostRibbon, renderBrooms, renderBrushTrails, renderImpactEffects, renderStones, renderVelocityStreaks, smoothAimArc, traceScreen } from './render-stones.js';
 
 const SERIF = '"Palatino Linotype", Palatino, "Times New Roman", serif';
 const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
@@ -67,7 +67,12 @@ function sheetCamera(sheet, mode) {
   const ppm = Math.min((sheet.w - 16) / span, (sheet.h - 16) / (SHEET.halfWidth * 2));
   const used = span * ppm;
   const x0 = sheet.x + (sheet.w - used) / 2;
-  const midY = sheet.y + sheet.h * 0.5;
+  const iceH = SHEET.halfWidth * 2 * ppm;
+  let midY = sheet.y + sheet.h * 0.5;
+  if (mode === 'full') {
+    const topGap = Math.min(376, sheet.h - iceH - 68);
+    midY = sheet.y + topGap + iceH * 0.5;
+  }
   return {
     ppm,
     mode,
@@ -179,10 +184,17 @@ function renderSplitPaths(ctx, state, cam) {
     dry = predictShotTrajectory({ ...moving, sweep: 0 });
     wet = predictShotTrajectory({ ...moving, sweep: Math.max(sweep, 0.2) });
   }
-  strokeWorldPath(ctx, cam, dry, 'rgba(92, 70, 42, 0.9)', 3.2, [8, 7]);
-  strokeWorldPath(ctx, cam, wet, 'rgba(170, 224, 240, 0.4)', 12, []);
-  strokeWorldPath(ctx, cam, wet, 'rgba(103, 214, 232, 0.95)', 4, []);
-  strokeWorldPath(ctx, cam, wet, 'rgba(255, 232, 160, 0.95)', 1.5, []);
+  strokeWorldPath(ctx, cam, dry, '#e6c27a', 4, [10, 8]);
+  if (state.shotName === 'sweep') {
+    const arc = sweepRibbonPoints(wet, stone);
+    const screen = [];
+    for (let i = 0; i < arc.length; i++) screen.push(cam.toScreen(arc[i].x, arc[i].y));
+    paintFrostRibbon(ctx, screen, 1, false, 0.78);
+    strokeWorldPath(ctx, cam, arc, 'rgba(236, 252, 255, 0.98)', 4.2, []);
+  } else {
+    strokeWorldPath(ctx, cam, wet, 'rgba(103, 214, 232, 0.95)', 4.5, []);
+    strokeWorldPath(ctx, cam, wet, 'rgba(255, 232, 160, 0.95)', 1.6, []);
+  }
   const end = wet[wet.length - 1];
   if (end) drawBroomReticle(ctx, cam, end.x, end.y);
   drawPathLegend(ctx, viewSafe(cam));
@@ -190,6 +202,21 @@ function renderSplitPaths(ctx, state, cam) {
 
 function viewSafe(cam) {
   return cam;
+}
+
+function sweepRibbonPoints(wet, stone) {
+  const from = stone && stone.x ? stone.x - 0.5 : 0;
+  const arc = [];
+  for (let i = 0; i < wet.length; i++) if (wet[i].x >= from) arc.push(wet[i]);
+  const src = arc.length > 4 ? arc : wet.slice(-16);
+  const n = src.length;
+  const bow = 0.52;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const u = n <= 1 ? 0 : i / (n - 1);
+    out.push({ x: src[i].x, y: src[i].y + Math.sin(Math.PI * u) * bow });
+  }
+  return out;
 }
 
 function strokeWorldPath(ctx, cam, points, color, width, dash) {
@@ -334,13 +361,14 @@ export function renderAimTrajectory(ctx, state, cam) {
   });
   if (points.length < 2) return;
   const arc = smoothAimArc(points, cam);
+  const full = cam.mode === 'full';
   traceScreen(ctx, arc);
-  ctx.strokeStyle = 'rgba(216, 168, 78, 0.55)';
-  ctx.lineWidth = 22;
+  ctx.strokeStyle = full ? 'rgba(255, 206, 80, 0.8)' : 'rgba(216, 168, 78, 0.55)';
+  ctx.lineWidth = full ? 34 : 22;
   ctx.stroke();
   traceScreen(ctx, arc);
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = full ? '#fff3c4' : PALETTE.goldBright;
+  ctx.lineWidth = full ? 11 : 6;
   ctx.stroke();
   traceScreen(ctx, arc);
   ctx.setLineDash([2, 12]);
@@ -350,7 +378,7 @@ export function renderAimTrajectory(ctx, state, cam) {
   ctx.setLineDash([]);
   const last = points[points.length - 1];
   const [gx, gy] = cam.toScreen(last.x, last.y);
-  const ghostR = SHEET.stoneR * cam.ppm * SHEET.stoneScale;
+  const ghostR = SHEET.stoneR * cam.ppm * SHEET.stoneScale * (cam.mode === 'full' ? 2.25 : 1);
   ctx.beginPath();
   ctx.arc(gx, gy, ghostR + 5, 0, Math.PI * 2);
   ctx.strokeStyle = PALETTE.goldBright;
@@ -416,8 +444,12 @@ function drawCurlArrow(ctx, x, y, r, spin) {
 function drawCallPlaque(ctx, state, view) {
   if (state.banner || state.lastStone || state.matchFinal || state.shotName === 'summary' || state.shotName === 'takeout') return;
   const sheet = view.sheet;
-  const x = sheet.x + 12;
-  const y = sheet.y + 12;
+  const cam = view.cam;
+  const iceTop = Math.min(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  const iceBot = Math.max(cam.toScreen(SHEET.teeX, SHEET.sideLine)[1], cam.toScreen(SHEET.teeX, -SHEET.sideLine)[1]);
+  const x = sheet.x + 14;
+  let y = sheet.y + 48;
+  if (iceTop - sheet.y < 130) y = Math.min(iceBot + 8, sheet.y + sheet.h - 58);
   roundPath(ctx, x, y, 196, 52, 8);
   ctx.fillStyle = 'rgba(13, 7, 6, 0.82)';
   ctx.fill();
