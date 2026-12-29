@@ -41,13 +41,33 @@ export function buildPebbledIceCanvas(width, height, seed) {
     const y = rng() * h;
     const r = 0.45 + rng() * 1.15;
     const light = rng();
-    const alpha = 0.035 + rng() * 0.07;
-    if (light > 0.55) ctx.fillStyle = `rgba(255,255,255,${alpha + 0.03})`;
-    else if (light > 0.2) ctx.fillStyle = `rgba(150,176,186,${alpha})`;
-    else ctx.fillStyle = `rgba(90,120,132,${alpha * 0.8})`;
+    const alpha = 0.04 + rng() * 0.08;
+    if (light > 0.62) ctx.fillStyle = `rgba(255,255,255,${alpha + 0.04})`;
+    else if (light > 0.28) ctx.fillStyle = `rgba(150,176,186,${alpha})`;
+    else ctx.fillStyle = `rgba(78,108,122,${alpha * 0.9})`;
     ctx.beginPath();
-    ctx.ellipse(x, y, r, r * (0.65 + rng() * 0.4), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r, r * (0.62 + rng() * 0.45), rng() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
+  }
+  const grains = Math.round((w * h) / 900);
+  for (let i = 0; i < grains; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
+    const r = 2.2 + rng() * 4.8;
+    ctx.fillStyle = `rgba(${rng() > 0.5 ? '236,244,248' : '150,176,188'},${0.035 + rng() * 0.05})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.45 + rng() * 0.4), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const frostBlooms = 7;
+  for (let i = 0; i < frostBlooms; i++) {
+    const x = w * (0.18 + rng() * 0.7);
+    const y = h * (0.2 + rng() * 0.6);
+    const bloom = ctx.createRadialGradient(x, y, 4, x, y, 40 + rng() * 70);
+    bloom.addColorStop(0, 'rgba(214, 230, 236, 0.16)');
+    bloom.addColorStop(1, 'rgba(214, 230, 236, 0)');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(x - 120, y - 80, 240, 160);
   }
   ctx.restore();
 
@@ -165,6 +185,46 @@ export function drawLacquerFrame(ctx, view) {
     ctx.fillRect(-5, -5, 10, 10);
     ctx.restore();
   }
+}
+
+const BOARD_SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
+
+export function drawRinkBoards(ctx, sheet, cam) {
+  const topIce = cam.toScreen(SHEET.hogX, SHEET.sideLine)[1];
+  const botIce = cam.toScreen(SHEET.hogX, -SHEET.sideLine)[1];
+  const boardH = 26;
+  const topY = sheet.y + 7;
+  const botY = sheet.y + sheet.h - 7 - boardH;
+  if (topY + boardH < topIce - 6) paintBoard(ctx, sheet.x + 10, topY, sheet.w - 20, boardH, 'CỬU LONG ICE HALL');
+  if (botY > botIce + 6) paintBoard(ctx, sheet.x + 10, botY, sheet.w - 20, boardH, 'LACQUER CUP');
+}
+
+function paintBoard(ctx, x, y, w, h, label) {
+  roundPath(ctx, x, y, w, h, 6);
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#4a221c');
+  g.addColorStop(0.45, '#1a0b09');
+  g.addColorStop(1, '#3a1612');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(244, 212, 130, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 14, y + 4);
+  ctx.lineTo(x + w - 14, y + 4);
+  ctx.moveTo(x + 14, y + h - 4);
+  ctx.lineTo(x + w - 14, y + h - 4);
+  ctx.stroke();
+  ctx.font = `700 13px ${BOARD_SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function strokeGold(ctx, x, y, w, h, r) {

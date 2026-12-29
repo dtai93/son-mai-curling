@@ -127,6 +127,69 @@ function retire(stone, reason) {
   stone.out = reason;
 }
 
+function simulateRelease(weight, aimY, spin, sweep) {
+  const stone = {
+    x: SHEET.hackX,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    spin,
+    handle: 0,
+    moving: true,
+    r: SHEET.stoneR,
+  };
+  const vel = releaseVelocity(stone.x, stone.y, aimY, weight, spin);
+  stone.vx = vel.vx;
+  stone.vy = vel.vy;
+  const dt = 1 / 120;
+  let t = 0;
+  let tNear = null;
+  let tHog = null;
+  let yAtTee = null;
+  for (let i = 0; i < 9000; i++) {
+    stepStoneMotion(stone, dt, sweep);
+    t += dt;
+    if (tNear == null && stone.x >= SHEET.nearHogX) tNear = t;
+    if (tHog == null && stone.x >= SHEET.hogX) tHog = t;
+    if (yAtTee == null && stone.x >= SHEET.teeX) yAtTee = stone.y;
+    if (!stone.moving || stone.x > SHEET.backBoard + 0.5) break;
+    if (Math.abs(stone.y) > SHEET.halfWidth + 0.6) break;
+  }
+  return {
+    x: stone.x,
+    y: stone.y,
+    hog: tNear != null && tHog != null ? tHog - tNear : t,
+    yAtTee,
+  };
+}
+
+const telemetryCache = new Map();
+
+/** Hog-to-hog time and curl, from the same integrator the stones use. */
+export function measureIceTelemetry(weight, aimY, spin, sweep) {
+  const w = Math.round(Math.max(0, Math.min(1, weight ?? 0.39)) * 200) / 200;
+  const a = Math.round((aimY || 0) * 200) / 200;
+  const turn = spin >= 0 ? 1 : -1;
+  const sw = Math.round(Math.max(0, Math.min(1, sweep || 0)) * 20) / 20;
+  const key = `${w}|${a}|${turn}|${sw}`;
+  const cachedRead = telemetryCache.get(key);
+  if (cachedRead) return cachedRead;
+  const centre = simulateRelease(w, 0, turn, 0);
+  const dry = simulateRelease(w, a, turn, 0);
+  const wet = simulateRelease(w, a, turn, sw);
+  const curlMeters = Math.abs(centre.yAtTee != null ? centre.yAtTee : centre.y);
+  const dryCurl = Math.max(0.02, Math.abs(dry.yAtTee != null ? dry.yAtTee : dry.y));
+  const wetCurl = Math.abs(wet.yAtTee != null ? wet.yAtTee : wet.y);
+  const read = {
+    hogSeconds: centre.hog,
+    curlMeters,
+    curlCut: 1 - wetCurl / dryCurl,
+    carryMeters: wet.x - dry.x,
+  };
+  telemetryCache.set(key, read);
+  return read;
+}
+
 function ageEffects(state, dt) {
   const next = [];
   for (let i = 0; i < state.particles.length; i++) {

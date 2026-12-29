@@ -36,7 +36,7 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 
 ## Shot frames
 
+- `?shot=sweep&seed=1` — the cover: two lacquer sweepers, a curling frost trail, the skip's call.
 - `?shot=aim&seed=1` — the called draw, end 4, hammer with Bạch Ngọc.
-- `?shot=sweep&seed=1` — both brooms on a stone past the hog, inside the five-rock zone.
 - `?shot=takeout&seed=1` — cinnabar into jade inside the four-foot.
 - `?shot=summary&seed=1` — the button count, the next hammer, and the Cup.

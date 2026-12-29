@@ -114,22 +114,59 @@ function buildAim(state) {
 function buildSweep(state) {
   state.phase = 'slide';
   state.stonesThrown = 4;
-  state.weight = 0.34;
-  state.aimY = -0.5;
+  state.weight = 0.39;
+  state.aimY = 0;
   state.spin = 1;
   const resting = [
-    rest(1, 'bach', 31.35, -1.2, 0.5),
-    rest(2, 'hong', 32.15, 1.4, -0.4),
-    rest(3, 'bach', 36.25, -0.5, 0.7),
-    rest(4, 'hong', 35.55, 0.95, 1.3),
-    rest(5, 'bach', 36.75, 0.4, -0.6),
-    rest(6, 'hong', 35.3, -0.9, 0.2),
+    rest(1, 'bach', 31.05, 1.38, 0.4),
+    rest(2, 'hong', 30.55, -1.22, -0.5),
+    rest(3, 'bach', 36.22, -0.48, 0.55),
+    rest(4, 'hong', 35.62, 0.9, 1.05),
+    rest(5, 'bach', 36.7, 0.36, -0.45),
+    rest(6, 'hong', 35.28, -0.86, 0.25),
   ];
-  const sim = simulateDelivery(resting, -0.5, 0.34, 1, SHEET.hogX, (delivery) => delivery.x >= 32.75);
+  const sim = simulateDelivery(resting, 0, 0.39, 1, SHEET.hogX, (delivery) => delivery.x >= 33.15);
   adopt(state, sim);
   state.sweeping = true;
+  state.sweepHeat = 0.8;
   state.broomPhase = 1.15;
-  state.message = 'Sweep. Carry it into the house.';
+  state.weight = 0.39;
+  state.aimY = 0;
+  state.spin = 1;
+  const stone = state.delivery;
+  if (stone) {
+    for (let i = 0; i < 18; i++) {
+      const side = ((i * 5) % 9) - 4;
+      state.particles.push({
+        x: stone.x - 0.16 - (i % 6) * 0.055,
+        y: stone.y + side * 0.038,
+        vx: -0.25,
+        vy: side * 0.03,
+        life: 1.4,
+        age: 0.04 + (i % 5) * 0.03,
+        r: 0.018 + (i % 3) * 0.01,
+        kind: 'frost',
+      });
+    }
+  }
+  const approach = predictShotTrajectory({
+    x: SHEET.hackX,
+    y: 0,
+    aimY: 0,
+    weight: 0.39,
+    spin: 1,
+    sweep: 0,
+  });
+  if (state.activeTrail) {
+    const before = [];
+    for (let i = 0; i < approach.length; i++) {
+      const point = approach[i];
+      if (point.x < 22 || point.x >= SHEET.hogX - 0.05) continue;
+      before.push({ x: point.x, y: point.y });
+    }
+    if (before.length) state.activeTrail.points = before.concat(state.activeTrail.points);
+  }
+  state.message = 'Sweep. Curl it past the guard.';
   state.nextId = 100;
 }
 

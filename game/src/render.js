@@ -1,9 +1,10 @@
 /** Sheet, stones, broom frost, the called line, and impact rings. */
 
 import { PALETTE, SHEET, TEAMS, weightLabel } from './config.js';
-import { buildPebbledIceCanvas, drawHouseRings, drawLacquerFrame } from './ice-texture.js';
+import { buildPebbledIceCanvas, drawHouseRings, drawLacquerFrame, drawRinkBoards } from './ice-texture.js';
 import { predictShotTrajectory } from './physics.js';
-import { renderControlPanel, renderEndSummary, renderMeasureOverlay, renderScoreboard } from './hud.js';
+import { shotRock } from './rules.js';
+import { renderControlPanel, renderEndSummary, renderMeasureOverlay, renderScoreboard, renderSkipPanel } from './hud.js';
 
 const SERIF = '"Palatino Linotype", Palatino, "Times New Roman", serif';
 const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
@@ -14,17 +15,25 @@ export function layoutGame(state) {
   const summary = state.phase === 'summary' || state.phase === 'over' || state.shotName === 'summary';
   const top = 112;
   const bot = 90;
-  const panel = summary ? 332 : 0;
+  const panel = 332;
   const sheet = {
     x: 14,
     y: top + 6,
     w: W - 28 - panel,
     h: H - top - bot - 12,
   };
-  const summaryRect = summary
-    ? { x: sheet.x + sheet.w + 12, y: sheet.y, w: panel - 18, h: sheet.h }
-    : null;
-  return { W, H, top, bot, sheet, summaryRect, summary, cam: sheetCamera(sheet) };
+  const sideRect = { x: sheet.x + sheet.w + 12, y: sheet.y, w: panel - 18, h: sheet.h };
+  return {
+    W,
+    H,
+    top,
+    bot,
+    sheet,
+    sideRect,
+    summaryRect: summary ? sideRect : null,
+    summary,
+    cam: sheetCamera(sheet),
+  };
 }
 
 function sheetCamera(sheet) {
@@ -74,6 +83,7 @@ export function renderFrame(ctx, state) {
   renderBrushTrails(ctx, state, view.cam);
   if (state.phase === 'aim' || state.shotName === 'aim') renderAimTrajectory(ctx, state, view.cam);
   renderStones(ctx, state, view.cam);
+  renderShotRing(ctx, state, view);
   renderMeasureOverlay(ctx, state, view);
   renderImpactEffects(ctx, state, view.cam);
   renderBrooms(ctx, state, view.cam);
@@ -82,7 +92,8 @@ export function renderFrame(ctx, state) {
   ctx.restore();
   renderScoreboard(ctx, state, view);
   renderControlPanel(ctx, state, view);
-  if (view.summaryRect) renderEndSummary(ctx, state, view);
+  if (view.summary) renderEndSummary(ctx, state, view);
+  else renderSkipPanel(ctx, state, view);
 }
 
 function clipSheet(ctx, sheet) {
@@ -96,14 +107,13 @@ export function renderSheet(ctx, state, view) {
   const ice = buildPebbledIceCanvas(Math.round(sheet.w), Math.round(sheet.h), state.seed || 1);
   ctx.drawImage(ice, sheet.x, sheet.y, sheet.w, sheet.h);
   drawLampSheen(ctx, sheet);
-  if (state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over') {
-    ctx.fillStyle = 'rgba(216, 168, 78, 0.09)';
-    fillWorldRect(ctx, cam, SHEET.hogX, SHEET.teeX - SHEET.houseR, -SHEET.sideLine, SHEET.sideLine);
-  }
+  drawHistoricWear(ctx, cam);
+  drawFgzBand(ctx, state, cam);
   drawLines(ctx, cam);
   drawHouseRings(ctx, cam);
   drawHacks(ctx, cam);
   drawBumper(ctx, cam);
+  drawRinkBoards(ctx, sheet, cam);
 }
 
 function drawLines(ctx, cam) {
@@ -161,9 +171,8 @@ export function renderBrushTrails(ctx, state, cam) {
     const trail = trails[t];
     if (!trail.points || trail.points.length < 2) continue;
     const alpha = trail.fresh === false ? 0.8 : 1;
-    const screen = [];
-    for (let i = 0; i < trail.points.length; i++) screen.push(cam.toScreen(trail.points[i].x, trail.points[i].y));
-    paintFrostRibbon(ctx, screen, alpha);
+    const attached = trail === state.activeTrail && !!(state.delivery && state.delivery.alive);
+    paintFrostRibbon(ctx, trailScreenPoints(trail, state, cam), alpha, attached);
   }
 }
 
@@ -232,11 +241,196 @@ export function renderBrooms(ctx, state, cam) {
   const stone = state.delivery;
   if (!state.sweeping || !stone || !stone.alive) return;
   const phase = state.broomPhase || 0;
-  const ahead = 0.62;
-  const [ax, ay] = cam.toScreen(stone.x + ahead, stone.y);
-  const wobble = Math.sin(phase) * 14;
-  drawBroom(ctx, ax - 8 + wobble, ay - 26, -0.55 + Math.sin(phase) * 0.55);
-  drawBroom(ctx, ax + 6 - wobble, ay + 24, 0.45 + Math.cos(phase) * 0.5);
+  const speed = Math.hypot(stone.vx, stone.vy) || 1;
+  const fx = stone.vx / speed;
+  const fy = stone.vy / speed;
+  const px = -fy;
+  const py = fx;
+  const sway = Math.sin(phase) * 0.05;
+  const upper = cam.toScreen(stone.x + fx * 0.28 + px * (0.64 + sway), stone.y + fy * 0.28 + py * (0.64 + sway));
+  const lower = cam.toScreen(stone.x + fx * 0.22 - px * (0.64 - sway), stone.y + fy * 0.22 - py * (0.64 - sway));
+  drawSweeper(ctx, upper[0], upper[1], 0.72, phase);
+  drawSweeper(ctx, lower[0], lower[1], -0.72, phase + 1.7);
+}
+
+function drawSweeper(ctx, x, y, lean, phase) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(lean);
+  const reach = Math.sin(phase) * 5;
+  ctx.fillStyle = 'rgba(18, 12, 10, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(8, 10, 20, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#2a0c09';
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2, 4);
+  ctx.lineTo(-18, 9);
+  ctx.moveTo(-1, -3);
+  ctx.lineTo(-16, -8);
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.cinnabar;
+  ctx.beginPath();
+  ctx.ellipse(2, 0, 13, 8.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-7, 3);
+  ctx.lineTo(9, -2);
+  ctx.stroke();
+  ctx.fillStyle = '#f4d2b0';
+  ctx.beginPath();
+  ctx.arc(13, -1, 5.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a100c';
+  ctx.beginPath();
+  ctx.arc(13.4, -2.6, 4.4, Math.PI * 1.02, Math.PI * 1.95);
+  ctx.fill();
+  ctx.strokeStyle = '#f4d2b0';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(6, -5);
+  ctx.lineTo(22 + reach, -12);
+  ctx.moveTo(6, 5);
+  ctx.lineTo(22 + reach, 7);
+  ctx.stroke();
+  ctx.strokeStyle = '#5c341c';
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(18 + reach, -2);
+  ctx.lineTo(38 + reach, -1);
+  ctx.stroke();
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(247, 251, 255, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(44 + reach, -1, 11, 6, -0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f7fbff';
+  ctx.lineWidth = 1.35;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(36 + reach, -8 + i * 2.6);
+    ctx.lineTo(48 + reach, -9 + i * 2.8);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function trailScreenPoints(trail, state, cam) {
+  const stone = state.delivery;
+  const attach = trail === state.activeTrail && stone && stone.alive;
+  const world = [];
+  for (let i = 0; i < trail.points.length; i++) {
+    const point = trail.points[i];
+    if (attach) {
+      const dx = point.x - stone.x;
+      const dy = point.y - stone.y;
+      if (dx * dx + dy * dy < stone.r * stone.r * 0.85) continue;
+    }
+    world.push(point);
+  }
+  if (attach) {
+    const speed = Math.hypot(stone.vx, stone.vy) || 1;
+    world.push({
+      x: stone.x - (stone.vx / speed) * stone.r * 0.36,
+      y: stone.y - (stone.vy / speed) * stone.r * 0.36,
+    });
+  }
+  if (world.length < 2) return [];
+  return smoothAimArc(world, cam);
+}
+
+function renderShotRing(ctx, state, view) {
+  const rock = shotRock(state.stones);
+  if (!rock) return;
+  const [sx, sy] = view.cam.toScreen(rock.x, rock.y);
+  const r = SHEET.stoneR * view.cam.ppm;
+  const pulse = state.frozen ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin((state.clock || 0) * 5));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(sx, sy, r + 8 + pulse * 3, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(244, 212, 130, ${0.35 + 0.4 * pulse})`;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
+  ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  const label = 'SHOT';
+  ctx.font = `700 13px ${SANS}`;
+  const tw = ctx.measureText(label).width + 14;
+  let px = sx + r + 12;
+  let py = sy - r * 0.15;
+  if (px + tw > view.sheet.x + view.sheet.w - 6) px = sx - r - 12 - tw;
+  roundPath(ctx, px, py - 11, tw, 20, 8);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fill();
+  ctx.fillStyle = '#2a160c';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, px + 7, py);
+  ctx.restore();
+}
+
+function drawHistoricWear(ctx, cam) {
+  const scars = [
+    [29.75, 0.22, 33.4, 0.72, 35.1, 0.35],
+    [29.9, -0.18, 32.6, -0.62, 34.6, -0.28],
+    [30.4, 0.55, 33.1, 0.15, 35.4, 0.48],
+  ];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(86, 116, 128, 0.22)';
+  ctx.lineWidth = 2.4;
+  for (let s = 0; s < scars.length; s++) {
+    const scar = scars[s];
+    ctx.beginPath();
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const u = 1 - t;
+      const x = u * u * scar[0] + 2 * u * t * scar[2] + t * t * scar[4];
+      const y = u * u * scar[1] + 2 * u * t * scar[3] + t * t * scar[5];
+      const p = cam.toScreen(x, y);
+      if (i === 0) ctx.moveTo(p[0], p[1]);
+      else ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFgzBand(ctx, state, cam) {
+  const front = SHEET.teeX - SHEET.houseR;
+  const active = state.stonesThrown < SHEET.fgzRocks && state.phase !== 'summary' && state.phase !== 'over';
+  if (active) {
+    ctx.fillStyle = 'rgba(216, 168, 78, 0.07)';
+    fillWorldRect(ctx, cam, SHEET.hogX, front, -SHEET.sideLine, SHEET.sideLine);
+  }
+  ctx.save();
+  ctx.strokeStyle = active ? 'rgba(216, 168, 78, 0.85)' : 'rgba(216, 168, 78, 0.4)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([7, 6]);
+  strokeWorld(ctx, cam, SHEET.hogX, SHEET.sideLine - 0.08, front, SHEET.sideLine - 0.08);
+  strokeWorld(ctx, cam, SHEET.hogX, -SHEET.sideLine + 0.08, front, -SHEET.sideLine + 0.08);
+  ctx.setLineDash([]);
+  const mid = cam.toScreen((SHEET.hogX + front) * 0.5, SHEET.sideLine - 0.28);
+  ctx.font = `700 12px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = active ? PALETTE.goldBright : 'rgba(244, 212, 130, 0.72)';
+  ctx.fillText('FREE GUARD ZONE', mid[0], mid[1]);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
 }
 
 function drawBroom(ctx, x, y, angle) {
@@ -652,15 +846,22 @@ function screenFrame(pts, i) {
   return [dx, dy, -dy, dx];
 }
 
-function fillTaperedRibbon(ctx, pts, width, color, shift) {
+function ribbonProfile(i, n, attached) {
+  const u = n <= 1 ? 1 : i / (n - 1);
+  if (!attached) return Math.sin(Math.PI * u);
+  if (u >= 0.76) return 1;
+  return Math.pow(u / 0.76, 0.62);
+}
+
+function fillTaperedRibbon(ctx, pts, width, color, shift, attached) {
   const n = pts.length;
   if (n < 2) return;
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
     const frame = screenFrame(pts, i);
-    const pinch = Math.sin(Math.PI * (i / (n - 1)));
-    const half = width * 0.5 * (0.3 + 0.7 * pinch);
-    const slide = (shift || 0) * pinch;
+    const pinch = ribbonProfile(i, n, attached);
+    const half = width * 0.5 * (attached ? 0.16 + 0.84 * pinch : 0.3 + 0.7 * pinch);
+    const slide = (shift || 0) * (attached ? Math.min(pinch, 0.85) : pinch);
     const x = pts[i][0] + frame[2] * (slide + half);
     const y = pts[i][1] + frame[3] * (slide + half);
     if (i === 0) ctx.moveTo(x, y);
@@ -668,9 +869,9 @@ function fillTaperedRibbon(ctx, pts, width, color, shift) {
   }
   for (let i = n - 1; i >= 0; i--) {
     const frame = screenFrame(pts, i);
-    const pinch = Math.sin(Math.PI * (i / (n - 1)));
-    const half = width * 0.5 * (0.3 + 0.7 * pinch);
-    const slide = (shift || 0) * pinch;
+    const pinch = ribbonProfile(i, n, attached);
+    const half = width * 0.5 * (attached ? 0.16 + 0.84 * pinch : 0.3 + 0.7 * pinch);
+    const slide = (shift || 0) * (attached ? Math.min(pinch, 0.85) : pinch);
     ctx.lineTo(pts[i][0] + frame[2] * (slide - half), pts[i][1] + frame[3] * (slide - half));
   }
   ctx.closePath();
@@ -678,54 +879,56 @@ function fillTaperedRibbon(ctx, pts, width, color, shift) {
   ctx.fill();
 }
 
-function paintFrostRibbon(ctx, raw, alpha) {
+function paintFrostRibbon(ctx, raw, alpha, attached) {
   const pts = decimateScreen(raw, 3.4);
   if (pts.length < 2) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  fillTaperedRibbon(ctx, pts, 40, 'rgba(112, 156, 172, 0.40)', 3);
-  fillTaperedRibbon(ctx, pts, 26, 'rgba(186, 220, 232, 0.55)', 0);
-  fillTaperedRibbon(ctx, pts, 14, 'rgba(232, 246, 252, 0.78)', 0);
-  fillTaperedRibbon(ctx, pts, 5.5, 'rgba(255, 255, 255, 0.92)', 0);
+  const outer = attached ? 48 : 40;
+  fillTaperedRibbon(ctx, pts, outer, attached ? 'rgba(86, 142, 162, 0.5)' : 'rgba(112, 156, 172, 0.40)', 3, attached);
+  fillTaperedRibbon(ctx, pts, attached ? 30 : 26, 'rgba(186, 220, 232, 0.62)', 0, attached);
+  fillTaperedRibbon(ctx, pts, attached ? 16 : 14, 'rgba(236, 248, 252, 0.86)', 0, attached);
+  fillTaperedRibbon(ctx, pts, attached ? 7 : 5.5, 'rgba(255, 255, 255, 0.94)', 0, attached);
   const n = pts.length;
-  for (let i = 2; i < n - 2; i += 2) {
+  const lastStroke = attached ? n - 1 : n - 2;
+  for (let i = 2; i < lastStroke; i += 2) {
     const frame = screenFrame(pts, i);
-    const pinch = Math.sin(Math.PI * (i / (n - 1)));
-    if (pinch < 0.2) continue;
-    const tilt = 0.58 + ((i * 3) % 4) * 0.05;
+    const pinch = ribbonProfile(i, n, attached);
+    if (pinch < 0.18) continue;
+    const tilt = 0.62 + ((i * 3) % 4) * 0.06;
     const c = Math.cos(tilt);
     const s = Math.sin(tilt);
     const dx = frame[0] * c - frame[1] * s;
     const dy = frame[0] * s + frame[1] * c;
-    const side = (((i * 13) % 11) - 5) * 1.05;
+    const side = (((i * 13) % 11) - 5) * (attached ? 1.35 : 1.05);
     const ox = pts[i][0] + frame[2] * side;
     const oy = pts[i][1] + frame[3] * side;
-    const len = 9 + (i % 4) * 1.6;
+    const len = (attached ? 13 : 9) + (i % 4) * 1.8;
     ctx.beginPath();
     ctx.moveTo(ox - dx * len * 0.72, oy - dy * len * 0.72);
-    ctx.lineTo(ox + dx * len * 0.28, oy + dy * len * 0.28);
-    ctx.strokeStyle = `rgba(62, 102, 118, ${(0.34 * pinch).toFixed(3)})`;
-    ctx.lineWidth = 1.15;
+    ctx.lineTo(ox + dx * len * 0.32, oy + dy * len * 0.32);
+    ctx.strokeStyle = `rgba(36, 72, 88, ${(0.5 * pinch).toFixed(3)})`;
+    ctx.lineWidth = attached ? 1.7 : 1.15;
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(ox - dx * len * 0.45 + frame[2], oy - dy * len * 0.45 + frame[3]);
-    ctx.lineTo(ox + dx * len * 0.2 + frame[2], oy + dy * len * 0.2 + frame[3]);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 * pinch).toFixed(3)})`;
-    ctx.lineWidth = 1.05;
+    ctx.moveTo(ox - dx * len * 0.42 + frame[2], oy - dy * len * 0.42 + frame[3]);
+    ctx.lineTo(ox + dx * len * 0.22 + frame[2], oy + dy * len * 0.22 + frame[3]);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.72 * pinch).toFixed(3)})`;
+    ctx.lineWidth = attached ? 1.25 : 1.05;
     ctx.stroke();
   }
-  for (let i = 3; i < n - 3; i += 4) {
+  for (let i = 3; i < n - 1; i += attached ? 3 : 4) {
     const frame = screenFrame(pts, i);
-    const pinch = Math.sin(Math.PI * (i / (n - 1)));
+    const pinch = ribbonProfile(i, n, attached);
     const along = ((i * 5) % 7) - 3;
     const across = ((i * 13) % 15) - 7;
-    const x = pts[i][0] + frame[0] * along + frame[2] * across;
-    const y = pts[i][1] + frame[1] * along + frame[3] * across;
+    const x = pts[i][0] + frame[0] * along * 0.8 + frame[2] * across * (attached ? 1.15 : 1);
+    const y = pts[i][1] + frame[1] * along * 0.8 + frame[3] * across * (attached ? 1.15 : 1);
     ctx.beginPath();
-    ctx.arc(x, y, 0.55 + (i % 3) * 0.28, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + 0.4 * pinch).toFixed(3)})`;
+    ctx.arc(x, y, attached ? 1.15 + (i % 3) * 0.55 : 0.55 + (i % 3) * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 + 0.45 * pinch).toFixed(3)})`;
     ctx.fill();
   }
   ctx.restore();

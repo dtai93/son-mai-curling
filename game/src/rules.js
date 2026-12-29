@@ -2,6 +2,12 @@
 
 import { SHEET, otherTeam } from './config.js';
 
+export function shotRock(stones) {
+  const measured = measureButtonDistances(stones);
+  for (let i = 0; i < measured.length; i++) if (measured[i].inHouse) return measured[i];
+  return null;
+}
+
 export function measureButtonDistances(stones) {
   const out = [];
   for (let i = 0; i < stones.length; i++) {
