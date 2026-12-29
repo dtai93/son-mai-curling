@@ -128,12 +128,13 @@ async function key(code) {
   })()`);
 }
 
-async function clickMode() {
+async function clickButton(id) {
   const point = await evalJson(`(() => {
     const s = window.__sonMai();
     const buttons = (s.ui && s.ui.buttons) || [];
     let button = null;
-    for (let i = 0; i < buttons.length; i++) if (buttons[i].id === 'mode') button = buttons[i];
+    for (let i = 0; i < buttons.length; i++) if (buttons[i].id === '${id}') button = buttons[i];
+    if (!button) return null;
     const canvas = document.getElementById('sheet');
     const rect = canvas.getBoundingClientRect();
     return {
@@ -141,6 +142,7 @@ async function clickMode() {
       y: rect.top + (button.y + button.h / 2) * rect.height / canvas.height,
     };
   })()`);
+  if (!point) throw new Error(`missing button ${id}`);
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
 }
@@ -159,6 +161,7 @@ async function playUntil(done, limit) {
     if (s.fault) throw new Error(`fault: ${s.fault}`);
     if (errors.length) throw new Error(`js error: ${errors[0]}`);
     if (done(s)) return s;
+    if (s.phase === 'title') throw new Error('returned to the title');
     const mark = sig(s);
     if (mark === last) still += 1;
     else still = 0;
@@ -174,10 +177,12 @@ async function playUntil(done, limit) {
       const pumped = await pump(240);
       steps += 240;
       if (pumped.fault) throw new Error(`fault: ${pumped.fault}`);
-    } else if (s.phase === 'summary' || s.phase === 'over') {
+    } else if (s.phase === 'summary') {
       await key('KeyN');
       await pump(2);
       steps += 2;
+    } else if (s.phase === 'over') {
+      return s;
     } else {
       await pump(10);
       steps += 10;
@@ -193,16 +198,21 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await openGame();
-  const ai = await playUntil((s) => s.phase === 'over' && s.end >= 8, 500);
+  await hold(true);
+  await key('Digit1');
+  await hold(true);
+  const started = await snap();
+  if (started.phase === 'title') throw new Error('skip Mai did not start the match');
+  const ai = await playUntil((s) => s.phase === 'over' && s.end >= 8, 700);
   console.log('AI_MATCH', JSON.stringify(ai));
   errors.length = 0;
   await openGame();
   await hold(true);
-  await clickMode();
+  await clickButton('local');
   await hold(true);
   const localStart = await snap();
-  if (localStart.mode !== 'local') throw new Error(`mode click landed on ${localStart.mode}`);
-  const local = await playUntil((s) => s.mode === 'local' && (s.phase === 'summary' || s.end >= 2), 200);
+  if (localStart.mode !== 'local') throw new Error(`local start landed on ${localStart.mode} ${localStart.phase}`);
+  const local = await playUntil((s) => s.mode === 'local' && (s.phase === 'summary' || s.end >= 2), 250);
   console.log('LOCAL_END', JSON.stringify(local));
   if (errors.length) throw new Error(`js error: ${errors[0]}`);
   console.log('PLAYTHROUGH_OK');

@@ -1,553 +1,371 @@
-/** Weight bar, eight-call forecast, shot log, and the match card. */
+/** Top bar, call panel, bottom meters, replay bar, and the caption. */
 
-import { PALETTE, SHEET, SKIPS, TEAMS, weightLabel } from './config.js';
-import { boardRows, drawHammerIcon, shownHammer } from './scoreboard.js';
-import { activeCall, ownSkipLine, rivalSkipLine, topCalls, visibleShotLog } from './forecast.js';
-import { measureIceTelemetry } from './physics.js';
-import { measureButtonDistances, shotRock } from './rules.js';
+import { PALETTE, SHEET, SKIPS, TEAMS, weightZone } from './config.js';
+import { CALLS, activeCall, callById, callOdds, rivalIntent } from './forecast.js';
+import { pathBend, shotPaths, winSeries, formatClock, commentaryLine } from './commentary.js';
+import { paintLineScore, remainingRocks } from './scoreboard.js';
+import { SANS, button, panel, roundRect, text } from './theme.js';
 
-const SERIF = '"Palatino Linotype", Palatino, "Times New Roman", serif';
-const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
+const CAPTION = 'Real curl & sweep physics · 8 shot calls · Skip AI forecast · Lacquer memory lanes · Hammer & last-stone tactics';
 
-export function renderControlPanel(ctx, state, view) {
-  const { W, H, bot } = view;
-  const y = H - bot;
-  const h = bot - 6;
-  roundPath(ctx, 8, y, W - 16, h, 10);
-  ctx.fillStyle = 'rgba(13, 7, 6, 0.94)';
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  const done = state.phase === 'summary' || state.phase === 'over' || state.shotName === 'summary';
-  const call = activeCall(state);
-  const spinIn = (state.spin || 1) > 0;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.font = `700 20px ${SERIF}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  const shotName = done ? 'FINAL' : call.name.toUpperCase();
-  fitText(ctx, shotName, 18, y + h * 0.42, 200);
-
-  hitButton(ctx, state, 230, y + 10, 108, h - 20, 'IN-TURN', spinIn, 'spin:1', 16);
-  hitButton(ctx, state, 344, y + 10, 118, h - 20, 'OUT-TURN', !spinIn, 'spin:-1', 16);
-
-  ctx.font = `700 14px ${SANS}`;
+export function paintTop(ctx, state) {
+  ctx.fillStyle = PALETTE.deep;
+  ctx.fillRect(0, 0, 1280, 56);
   ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('WEIGHT', 478, y + 14);
-  drawZoneMeter(ctx, 478, y + 26, 250, state.weight);
-
-  ctx.font = `700 13px ${SANS}`;
-  ctx.fillStyle = state.sweeping ? '#d7f6ff' : PALETTE.gold;
-  ctx.fillText(state.sweeping ? 'SWEEPING' : 'SWEEP', 746, y + 14);
-  drawSweepMeter(ctx, 746, y + 26, 150, state.sweepHeat || 0, !!state.sweeping);
-
-  const ice = measureIceTelemetry(state.weight, state.aimY || 0, state.spin || 1, state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0);
-  ctx.font = `700 16px ${SANS}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(`HOG ${ice.splitSeconds.toFixed(1)}s`, 910, y + 18);
-
-  const modeLabel = state.mode === 'local' ? '2P' : state.mode === 'cup' ? 'CUP' : 'AI';
-  const skip = skipById(state.personality);
-  const primary = primaryAction(state);
-  hitButton(ctx, state, 1024, y + 8, 100, 26, primary.label, true, primary.id, 14);
-  hitButton(ctx, state, 1130, y + 8, 46, 26, modeLabel, false, 'mode', 14);
-  hitButton(ctx, state, 1182, y + 8, 80, 26, skip.short, false, 'skip', 14);
-  ctx.font = `700 14px ${SANS}`;
-  ctx.fillStyle = 'rgba(244, 236, 210, 0.92)';
-  ctx.textAlign = 'left';
-  fitText(ctx, 'SPACE THROW · DRAG AIM · 1–8 CALLS · Q TURN · N NEXT', 478, y + h - 8, 520);
-  ctx.textBaseline = 'alphabetic';
+  ctx.fillRect(0, 54, 1280, 2);
+  ctx.font = `700 30px ${SANS}`;
+  ctx.letterSpacing = '1.5px';
+  text(ctx, 'SƠN MÀI CURLING', 16, 4, 30, PALETTE.goldBright, 'left');
+  ctx.letterSpacing = '0px';
+  text(ctx, 'Gold lanes remember every sweep', 16, 36, 14, PALETTE.ivory, 'left', '600');
+  paintLineScore(ctx, state, 400, 6, 480, 44, 18);
+  const hong = state.totals ? state.totals.hong : 0;
+  const bach = state.totals ? state.totals.bach : 0;
+  const tied = hong === bach;
+  const headline = tied ? `END ${state.end} · TIED ${hong}–${bach}` : `END ${state.end} · ${hong}–${bach}`;
+  text(ctx, headline, 940, 8, 24, '#FFFFFF', 'left');
+  text(ctx, `SHOT CLOCK ${formatClock(state.shotClock == null ? 90 : state.shotClock)}`, 940, 34, 16, PALETTE.goldBright, 'left');
 }
 
-export function renderForecastPanel(ctx, state, view) {
-  const panel = view.sideRect;
-  if (!panel) return;
-  roundPath(ctx, panel.x, panel.y, panel.w, panel.h, 12);
-  ctx.fillStyle = 'rgba(16, 7, 6, 0.94)';
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
+export function paintCaption(ctx) {
+  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fillRect(0, 744, 1280, 56);
+  ctx.font = `700 22px ${SANS}`;
+  let size = 22;
+  let width = ctx.measureText(CAPTION).width;
+  if (width > 1240) {
+    size = 20;
+    ctx.font = `700 ${size}px ${SANS}`;
+  }
+  text(ctx, CAPTION, 640, 744 + (56 - size) / 2, size, PALETTE.ivory, 'center');
+}
 
-  const x = panel.x + 10;
-  const width = panel.w - 20;
-  let y = panel.y + 28;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 20px ${SANS}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText('CALLS', x, y);
-  ctx.font = `700 13px ${SANS}`;
-  ctx.fillStyle = 'rgba(244, 212, 130, 0.8)';
-  ctx.fillText('KEYS 1–8', x, y + 18);
-  y += 36;
-  const rows = topCalls(state, 3);
-  const current = activeCall(state);
-  const room = panel.y + panel.h - 168 - y;
-  const cardH = Math.max(78, Math.min(128, Math.floor(room / Math.max(1, rows.length)) - 8));
-  for (let i = 0; i < rows.length; i++) {
-    const call = rows[i].call;
-    const odds = rows[i].odds;
-    const on = call.id === current.id;
-    roundPath(ctx, x, y, width, cardH, 10);
-    ctx.fillStyle = on ? PALETTE.gold : 'rgba(255,255,255,0.04)';
+export function paintCommentary(ctx, state, rect) {
+  const line = commentaryLine(state);
+  if (!line) return;
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
+  ctx.fillStyle = PALETTE.panel;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.stroke();
+  roundRect(ctx, rect.x + 8, rect.y + 8, 58, 26, 6);
+  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fill();
+  text(ctx, 'LIVE', rect.x + 16, rect.y + 12, 16, '#FFFFFF', 'left');
+  text(ctx, line, rect.x + 76, rect.y + 11, 17, PALETTE.ink, 'left');
+}
+
+export function paintCallPanel(ctx, state, rect) {
+  panel(ctx, rect.x, rect.y, rect.w, rect.h);
+  const team = TEAMS[state.thrower] || TEAMS.hong;
+  text(ctx, `SKIP CALL — ${team.name}`, rect.x + 16, rect.y + 12, 20, PALETTE.ink, 'left');
+  const active = activeCall(state);
+  const ids = [active.id];
+  const extras = ['come', 'freeze', 'draw'];
+  for (let i = 0; i < extras.length && ids.length < 3; i++) if (ids.indexOf(extras[i]) < 0) ids.push(extras[i]);
+  let y = rect.y + 44;
+  for (let i = 0; i < ids.length; i++) {
+    const call = callById(ids[i]);
+    const odds = callOdds(state, call);
+    const on = call.id === active.id;
+    const x = rect.x + 11;
+    roundRect(ctx, x, y, 360, 70, 10);
+    ctx.fillStyle = on ? PALETTE.goldBright : PALETTE.panel;
     ctx.fill();
-    if (!on) {
-      ctx.strokeStyle = 'rgba(216, 168, 78, 0.45)';
-      ctx.lineWidth = 1.4;
+    ctx.lineWidth = on ? 3 : 1;
+    ctx.strokeStyle = on ? PALETTE.lacquer : PALETTE.gold;
+    ctx.stroke();
+    const title = call.id === 'draw' ? 'DRAW TO BUTTON' : call.name.toUpperCase();
+    text(ctx, title, x + 14, y + 8, on ? 26 : 24, PALETTE.ink, 'left');
+    text(ctx, `RISK ${odds.risk}% · WIN ${odds.win}%`, x + 14, y + 40, on ? 18 : 16, PALETTE.ink, 'left');
+    if (on) {
+      ctx.strokeStyle = PALETTE.lacquer;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + 324, y + 28);
+      ctx.lineTo(x + 332, y + 38);
+      ctx.lineTo(x + 346, y + 20);
       ctx.stroke();
     }
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = `700 18px ${SANS}`;
-    ctx.fillStyle = on ? '#2a160c' : PALETTE.ivory;
-    fitText(ctx, call.name.toUpperCase(), x + 10, y + cardH * 0.34, width - 20);
-    ctx.font = `700 20px ${SANS}`;
-    ctx.fillStyle = on ? '#3a220c' : PALETTE.goldBright;
-    ctx.fillText(`RISK ${odds.risk}%`, x + 10, y + cardH * 0.72);
-    ctx.textAlign = 'right';
-    ctx.fillText(`${odds.win}%`, x + width - 10, y + cardH * 0.72);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    if (state.ui) state.ui.buttons.push({ x, y, w: width, h: cardH, id: `call:${call.id}` });
-    y += cardH + 8;
+    y += 78;
   }
+  const rival = rivalIntent(state);
+  roundRect(ctx, rect.x + 11, y, 360, 64, 10);
+  ctx.fillStyle = '#E7F6F1';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#1FA88B';
+  ctx.stroke();
+  ctx.fillStyle = '#1FA88B';
+  ctx.beginPath();
+  ctx.arc(rect.x + 36, y + 32, 16, 0, Math.PI * 2);
+  ctx.fill();
+  text(ctx, 'K', rect.x + 30, y + 22, 18, '#FFFFFF', 'left');
+  text(ctx, `${rival.name} · ${rival.team}`, rect.x + 60, y + 8, 18, PALETTE.ink, 'left');
+  text(ctx, `plans: ${rival.plan}`, rect.x + 60, y + 34, 16, PALETTE.ink, 'left');
+  y += 72;
+  paintSpark(ctx, state, rect.x + 11, y, 360, 70);
+}
 
-  y += 6;
-  ctx.font = `700 13px ${SANS}`;
+function paintSpark(ctx, state, x, y, w, h) {
+  const series = winSeries(state);
+  text(ctx, 'WIN % BY END', x, y, 14, PALETTE.ink, 'left');
+  text(ctx, `${series.now}%`, x + w - 8, y, 22, PALETTE.lacquer, 'right');
+  const line = series.hong;
+  if (line.length < 2) return;
+  ctx.beginPath();
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < line.length; i++) {
+    const px = x + (w * i) / Math.max(1, line.length - 1);
+    const py = y + h - 8 - ((line[i] - 10) / 80) * (h - 28);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+export function paintHud(ctx, state) {
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillRect(0, 616, 1280, 128);
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 617.5, 1277, 121);
+  const call = activeCall(state);
+  const zone = weightZone(state.weight || 0);
+  const pct = Math.round((state.weight || 0) * 100);
+  text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, PALETTE.ink, 'left');
+  paintWeightBar(ctx, state, 20, 658, 420, 22);
+  paintDial(ctx, state, 460, 624);
+  const paths = shotPaths(state);
+  const bend = pathBend(paths.wet, paths.dry);
+  const sweep = Math.round((state.sweepHeat || 0) * 100);
+  text(ctx, `SWEEP ${sweep}% · line bends +${bend.toFixed(1)} m`, 610, 624, 18, PALETTE.ink, 'left');
+  roundRect(ctx, 610, 658, 300, 22, 8);
+  ctx.fillStyle = '#E7D7C4';
+  ctx.fill();
+  roundRect(ctx, 610, 658, 300 * Math.max(0, Math.min(1, state.sweepHeat || 0)), 22, 8);
   ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('SKIP', x, y);
-  y += 8;
-  ctx.font = `700 15px ${SANS}`;
-  const ownLines = wrapLines(ctx, ownSkipLine(state), width);
-  ctx.fillStyle = PALETTE.goldBright;
-  for (let i = 0; i < ownLines.length && i < 2; i++) {
-    y += 18;
-    ctx.fillText(ownLines[i], x, y);
+  ctx.fill();
+  text(ctx, 'STONES LEFT', 930, 624, 14, PALETTE.ink, 'left');
+  paintRocks(ctx, state, 930, 648);
+  text(ctx, 'MOUSE aim · HOLD/RELEASE throw · A/D curl · SPACE sweep · R replay · P pause', 20, 712, 15, PALETTE.ink, 'left', '600');
+}
+
+function paintWeightBar(ctx, state, x, y, w, h, named) {
+  const cuts = [0, 0.34, 0.54, 1];
+  const names = ['GUARD', 'DRAW', 'TAKEOUT'];
+  const colors = ['#F3D2C9', '#F2D16B', '#E7D7C4'];
+  for (let i = 0; i < 3; i++) {
+    const a = x + cuts[i] * w;
+    const b = x + cuts[i + 1] * w;
+    ctx.fillStyle = colors[i];
+    ctx.fillRect(a, y, b - a, h);
+    if (named !== false && b - a > 70) text(ctx, names[i], a + 6, y + 2, 16, PALETTE.ink, 'left');
   }
-  const rivalLines = wrapLines(ctx, rivalSkipLine(state), width);
-  ctx.font = `700 15px ${SANS}`;
-  ctx.fillStyle = '#d8fff4';
-  for (let i = 0; i < rivalLines.length && i < 3; i++) {
-    y += 18;
-    if (y > panel.y + panel.h - 52) break;
-    ctx.fillText(rivalLines[i], x, y);
-  }
-  if (panel.y + panel.h - y > 40) {
-    const logs = visibleShotLog(state).slice(-2);
-    ctx.font = `700 13px ${SANS}`;
-    ctx.fillStyle = PALETTE.ivory;
-    for (let i = 0; i < logs.length; i++) {
-      y += 16;
-      if (y > panel.y + panel.h - 8) break;
-      const entry = logs[i];
-      fitText(ctx, `${entry.tag}: ${entry.call}`, x, y, width);
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, h);
+  const mx = x + (state.weight || 0) * w;
+  ctx.fillStyle = PALETTE.lacquer;
+  ctx.beginPath();
+  ctx.moveTo(mx, y - 4);
+  ctx.lineTo(mx - 6, y - 14);
+  ctx.lineTo(mx + 6, y - 14);
+  ctx.fill();
+  button(state.ui && state.ui.buttons, 'meter', x, y - 16, w, h + 20);
+}
+
+function paintDial(ctx, state, x, y) {
+  const out = (state.spin || 1) < 0;
+  ctx.beginPath();
+  ctx.arc(x + 36, y + 28, 24, Math.PI / 2, -Math.PI / 2);
+  ctx.fillStyle = out ? '#E7D7C4' : PALETTE.goldBright;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + 36, y + 28, 24, -Math.PI / 2, Math.PI / 2);
+  ctx.fillStyle = out ? PALETTE.goldBright : '#E7D7C4';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x + 36, y + 28, 24, 0, Math.PI * 2);
+  ctx.stroke();
+  text(ctx, 'IN', x + 8, y + 18, 14, PALETTE.ink, 'left');
+  text(ctx, 'OUT', x + 40, y + 18, 14, PALETTE.ink, 'left');
+  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', x + 4, y + 56, 16, PALETTE.ink, 'left');
+  button(state.ui && state.ui.buttons, 'spin:1', x, y + 4, 36, 48);
+  button(state.ui && state.ui.buttons, 'spin:-1', x + 36, y + 4, 36, 48);
+}
+
+function paintRocks(ctx, state, x, y) {
+  const teams = [['hong', 'HỒNG'], ['bach', 'BẠCH']];
+  for (let t = 0; t < 2; t++) {
+    const left = remainingRocks(state, teams[t][0]);
+    text(ctx, teams[t][1], x + t * 160, y, 16, PALETTE.ink, 'left');
+    for (let i = 0; i < SHEET.rocksPerTeam; i++) {
+      const cx = x + t * 160 + 8 + (i % 4) * 22;
+      const cy = y + 24 + Math.floor(i / 4) * 20;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      if (i < left) {
+        ctx.fillStyle = teams[t][0] === 'hong' ? '#D7263D' : '#1FA88B';
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = '#B7A89A';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
   }
 }
 
-export function renderMatchFinal(ctx, state, view) {
-  const panel = view.summaryRect || view.sideRect;
-  if (!panel) return;
-  roundPath(ctx, panel.x, panel.y, panel.w, panel.h, 12);
-  ctx.fillStyle = 'rgba(16, 7, 6, 0.96)';
+export function paintReplayBar(ctx, state) {
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillRect(0, 616, 1280, 128);
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 617.5, 1277, 121);
+  const bar = state.replayBar || { head: 0.5, ticks: [0.4, 0.6], speed: 0.25 };
+  const rawTicks = (bar.ticks || []).slice(0, 2);
+  let shown = rawTicks.slice();
+  let head = bar.head == null ? 0.5 : bar.head;
+  if (shown.length === 2 && Math.abs(shown[1] - shown[0]) < 0.15) {
+    shown = [0.3, 0.62];
+    head = 0.78;
+  }
+  roundRect(ctx, 24, 648, 36, 36, 8);
+  ctx.fillStyle = PALETTE.lacquer;
   ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(34, 658, 6, 16);
+  ctx.fillRect(44, 658, 6, 16);
+  const x = 80;
+  const w = 1100;
+  ctx.fillStyle = '#E7D7C4';
+  ctx.fillRect(x, 662, w, 8);
+  for (let i = 0; i < shown.length; i++) {
+    const tx = x + shown[i] * w;
+    ctx.fillStyle = PALETTE.lacquer;
+    ctx.fillRect(tx - 2, 652, 4, 28);
+  }
+  const hx = x + head * w;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.beginPath();
+  ctx.arc(hx, 666, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 2;
   ctx.stroke();
-  const x = panel.x + 16;
-  const w = panel.w - 32;
-  let y = panel.y + 18;
-  drawTrophy(ctx, x + 36, y + 34, 28);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.font = `700 16px ${SANS}`;
-  ctx.fillStyle = PALETTE.gold;
-  fitText(ctx, 'LACQUER CUP', x + 72, y + 10, w - 76);
-  ctx.font = `700 28px ${SERIF}`;
+  text(ctx, 'IMPACT 1 · IMPACT 2', x, 692, 16, PALETTE.ink, 'left');
+  roundRect(ctx, 80 + w - 90, 628, 90, 28, 8);
   ctx.fillStyle = PALETTE.goldBright;
-  fitText(ctx, 'HỒNG HẠC', x + 72, y + 38, w - 76);
-  ctx.font = `700 26px ${SANS}`;
-  ctx.fillStyle = '#ffb4a8';
-  fitText(ctx, 'WINS 6–5', x + 72, y + 66, w - 76);
-  ctx.textBaseline = 'alphabetic';
-  y += 96;
-  ctx.font = `700 16px ${SANS}`;
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('EIGHT ENDS', x, y);
-  y += 10;
-  paintFinalEnds(ctx, state, x, y, w);
-  y += 70;
-  const stats = state.matchStats || {};
-  const lines = [
-    ['DRAW ACCURACY', stats.drawAccuracy || '78%'],
-    ['TAKEOUTS', String(stats.takeouts != null ? stats.takeouts : 4)],
-    ['LACQUER LANES', String(stats.lanes != null ? stats.lanes : (state.lanes ? state.lanes.length : 0))],
-    ['WINNING SHOT', winningMetres(state, stats)],
-  ];
-  for (let i = 0; i < lines.length; i++) {
-    ctx.font = `700 15px ${SANS}`;
-    ctx.fillStyle = PALETTE.gold;
-    ctx.textAlign = 'left';
-    ctx.fillText(lines[i][0], x, y);
-    ctx.font = `700 20px ${SERIF}`;
-    ctx.fillStyle = PALETTE.ivory;
-    ctx.textAlign = 'right';
-    ctx.fillText(lines[i][1], x + w, y);
-    y += 32;
-  }
-  hitButton(ctx, state, x, panel.y + panel.h - 48, w, 34, 'NEXT', true, 'next');
+  ctx.fill();
+  text(ctx, `${(bar.speed || 0.25).toFixed(2)}×`, 80 + w - 78, 632, 16, PALETTE.ink, 'left');
 }
 
-function paintFinalEnds(ctx, state, x, y, w) {
-  const rows = boardRows(state);
-  const cols = SHEET.ends;
-  const gap = 4;
-  const boxW = (w - gap * (cols - 1)) / cols;
-  for (let i = 0; i < cols; i++) {
-    const bx = x + i * (boxW + gap);
-    const row = rows[i];
-    const current = i + 1 === state.end;
-    ctx.fillStyle = current ? 'rgba(244, 212, 130, 0.95)' : 'rgba(255,255,255,0.05)';
-    ctx.fillRect(bx, y, boxW, 40);
-    ctx.strokeStyle = current ? '#fff1c2' : 'rgba(216, 168, 78, 0.55)';
-    ctx.lineWidth = current ? 2 : 1;
-    ctx.strokeRect(bx, y, boxW, 40);
-    ctx.textAlign = 'center';
-    ctx.font = `700 12px ${SANS}`;
-    ctx.fillStyle = current ? '#2a160c' : PALETTE.gold;
-    ctx.fillText(String(i + 1), bx + boxW / 2, y + 14);
-    ctx.font = `700 16px ${SANS}`;
-    let mark = '';
-    if (row && !row.blank && row.hong) {
-      ctx.fillStyle = PALETTE.cinnabar;
-      mark = String(row.hong);
-    } else if (row && !row.blank && row.bach) {
-      ctx.fillStyle = PALETTE.jadeBright;
-      mark = String(row.bach);
-    } else if (row) {
-      ctx.fillStyle = PALETTE.ivory;
-      mark = '0';
+export function paintAimCards(ctx, state) {
+  const cards = [16, 440, 864];
+  for (let i = 0; i < 3; i++) panel(ctx, cards[i], 498, 400, 110);
+  text(ctx, '1 · CHOOSE SHOT', 28, 506, 18, PALETTE.ink, 'left');
+  let x = 28;
+  let y = 528;
+  const active = activeCall(state);
+  for (let i = 0; i < CALLS.length; i++) {
+    const call = CALLS[i];
+    ctx.font = '700 16px ' + SANS;
+    const w = ctx.measureText(call.name.toUpperCase()).width + 14;
+    if (x + w > 404) {
+      x = 28;
+      y += 24;
     }
-    if (mark) ctx.fillText(mark, bx + boxW / 2, y + 34);
-    if (row && row.hammer) {
-      ctx.fillStyle = current ? '#2a160c' : PALETTE.goldBright;
-      ctx.fillRect(bx + 3, y + 3, 8, 4);
-    }
-  }
-}
-
-function wrapLines(ctx, text, max) {
-  const words = String(text).split(' ');
-  const lines = [];
-  let line = '';
-  for (let i = 0; i < words.length; i++) {
-    const next = line ? `${line} ${words[i]}` : words[i];
-    if (line && ctx.measureText(next).width > max) {
-      lines.push(line);
-      line = words[i];
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function winningMetres(state, stats) {
-  const rock = shotRock(state.stones);
-  if (rock) return `${rock.meters.toFixed(2)} m`;
-  return stats.winningShot || '0.14 m';
-}
-
-function drawTrophy(ctx, cx, cy, s) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.fillStyle = '#5c1010';
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.7, -s * 0.15);
-  ctx.quadraticCurveTo(-s * 0.2, s * 0.55, 0, s * 0.15);
-  ctx.quadraticCurveTo(s * 0.2, s * 0.55, s * 0.7, -s * 0.15);
-  ctx.quadraticCurveTo(0, -s * 0.85, -s * 0.7, -s * 0.15);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(-s * 0.78, -s * 0.05, s * 0.28, Math.PI * 0.3, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(s * 0.78, -s * 0.05, s * 0.28, Math.PI * 1.5, Math.PI * 0.7);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillRect(-s * 0.12, s * 0.12, s * 0.24, s * 0.42);
-  ctx.fillRect(-s * 0.42, s * 0.5, s * 0.84, s * 0.14);
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillRect(-s * 0.08, s * 0.16, s * 0.06, s * 0.32);
-  ctx.restore();
-}
-
-export function renderEndSummary(ctx, state, view) {
-  const panel = view.summaryRect;
-  if (!panel) return;
-  roundPath(ctx, panel.x, panel.y, panel.w, panel.h, 12);
-  ctx.fillStyle = 'rgba(18, 8, 7, 0.94)';
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  const result = state.summary;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 14px ${SANS}`;
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillText(state.phase === 'over' ? 'MATCH' : `END ${state.end}`, panel.x + 18, panel.y + 28);
-
-  const blank = !result || result.blank || !result.team;
-  const headline = blank ? 'BLANK' : `+${result.points}`;
-  const who = blank ? 'NO SCORE' : TEAMS[result.team].name;
-  ctx.font = `700 68px ${SERIF}`;
-  ctx.fillStyle = '#3a2410';
-  ctx.fillText(headline, panel.x + 19, panel.y + 104);
-  ctx.fillStyle = blank ? PALETTE.ivory : TEAMS[result.team].lacquer;
-  ctx.fillText(headline, panel.x + 16, panel.y + 100);
-  ctx.font = `700 26px ${SERIF}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(who, panel.x + 18, panel.y + 136);
-
-  const hammer = shownHammer(state);
-  drawHammerIcon(ctx, panel.x + 28, panel.y + 168, 18);
-  ctx.font = `700 14px ${SANS}`;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillText(`NEXT HAMMER  ${TEAMS[hammer].name}`, panel.x + 46, panel.y + 174);
-
-  ctx.font = `700 13px ${SANS}`;
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillText('DISTANCE TO THE BUTTON', panel.x + 18, panel.y + 204);
-  const measured = (result && result.measured) || measureButtonDistances(state.stones);
-  let rowY = panel.y + 226;
-  const shown = measured.slice(0, 5);
-  for (let i = 0; i < shown.length; i++) {
-    const item = shown[i];
-    ctx.fillStyle = TEAMS[item.team].lacquer;
-    ctx.beginPath();
-    ctx.arc(panel.x + 28, rowY - 4, 6, 0, Math.PI * 2);
+    const on = call.id === active.id;
+    roundRect(ctx, x, y, w, 22, 8);
+    ctx.fillStyle = on ? PALETTE.goldBright : '#FFFFFF';
     ctx.fill();
-    ctx.font = `600 15px ${SANS}`;
-    ctx.fillStyle = PALETTE.ivory;
-    ctx.fillText(TEAMS[item.team].short, panel.x + 42, rowY);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = item.inHouse ? PALETTE.goldBright : 'rgba(244,236,224,0.55)';
-    ctx.fillText(`${item.meters.toFixed(2)} m`, panel.x + panel.w - 18, rowY);
-    ctx.textAlign = 'left';
-    rowY += 24;
-  }
-
-  drawCupProgress(ctx, state, panel.x + 18, panel.y + panel.h - 118, panel.w - 36);
-  hitButton(ctx, state, panel.x + 18, panel.y + panel.h - 58, (panel.w - 48) / 2, 36, 'REPLAY', false, 'replay');
-  hitButton(
-    ctx,
-    state,
-    panel.x + 30 + (panel.w - 48) / 2,
-    panel.y + panel.h - 58,
-    (panel.w - 48) / 2,
-    36,
-    state.phase === 'over' ? 'NEXT' : 'NEXT END',
-    true,
-    'next',
-  );
-}
-
-export function renderMeasureOverlay(ctx, state, view) {
-  if (!state.measure) return;
-  const cam = view.cam;
-  const measured = measureButtonDistances(state.stones).filter((item) => item.inHouse);
-  const [bx, by] = cam.toScreen(SHEET.teeX, 0);
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < measured.length; i++) {
-    const item = measured[i];
-    const [sx, sy] = cam.toScreen(item.x, item.y);
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(sx, sy);
+    ctx.lineWidth = on ? 3 : 1;
+    ctx.strokeStyle = on ? PALETTE.lacquer : PALETTE.gold;
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(sx, sy, 5, 0, Math.PI * 2);
-    ctx.fill();
-    const label = item.meters.toFixed(2);
-    ctx.font = `700 13px ${SANS}`;
-    const tw = ctx.measureText(label).width + 8;
-    const lx = sx + 10;
-    const ly = sy - 16;
-    ctx.fillStyle = 'rgba(13, 7, 6, 0.82)';
-    ctx.fillRect(lx, ly - 11, tw, 16);
-    ctx.fillStyle = TEAMS[item.team].lacquer;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(label, lx + 4, ly);
+    text(ctx, call.name.toUpperCase(), x + 7, y + 2, 16, PALETTE.ink, 'left');
+    button(state.ui && state.ui.buttons, `call:${call.id}`, x, y, w, 22);
+    x += w + 6;
   }
+  text(ctx, '2 · SET WEIGHT & TURN', 452, 506, 18, PALETTE.ink, 'left');
+  paintWeightBar(ctx, state, 452, 548, 250, 18, false);
+  const out = (state.spin || 1) < 0;
+  chip(ctx, state, 'IN', 716, 540, 48, 28, !out, 'spin:1');
+  chip(ctx, state, 'OUT', 770, 540, 56, 28, out, 'spin:-1');
+  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', 716, 574, 16, PALETTE.ink, 'left');
+  text(ctx, '3 · DIFFICULTY', 876, 506, 18, PALETTE.ink, 'left');
+  const modes = [['EASY', 'easy'], ['CLUB', 'club'], ['MASTER', 'master']];
+  for (let i = 0; i < modes.length; i++) {
+    const on = (state.difficulty || 'club') === modes[i][1];
+    chip(ctx, state, modes[i][0], 876 + i * 120, 540, 110, 28, on, `diff:${modes[i][1]}`);
+  }
+  text(ctx, 'In-turn curls up — aim below', 876, 578, 16, PALETTE.ink, 'left');
 }
 
-function drawCupProgress(ctx, state, x, y, w) {
-  ctx.font = `700 13px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.gold;
-  if (!state.cup) {
-    const skip = skipById(state.personality);
-    const line = state.mode === 'local' ? 'LOCAL RINK  ·  TWO PLAYERS' : `VERSUS  ${skip.name.toUpperCase()}`;
-    ctx.fillText(line, x, y + 18);
-    ctx.font = `600 13px ${SANS}`;
-    ctx.fillStyle = PALETTE.ivory;
-    ctx.fillText(state.mode === 'local' ? 'Hot seat on one sheet' : skip.title, x, y + 38);
-    return;
-  }
-  const cup = state.cup;
-  const index = Math.max(0, Math.min(2, cup.match));
-  ctx.fillText(`LACQUER CUP  ·  MATCH ${Math.min(3, index + 1)} / 3`, x, y + 16);
-  const names = cup.roundNames || ['Opening', 'Semi-Final', 'Final'];
-  const gap = 8;
-  const bw = (w - gap * 2) / 3;
-  for (let i = 0; i < 3; i++) {
-    const bx = x + i * (bw + gap);
-    const done = i < cup.results.length;
-    const now = i === index && state.phase !== 'over';
-    roundPath(ctx, bx, y + 26, bw, 22, 6);
-    ctx.fillStyle = done ? 'rgba(216, 168, 78, 0.85)' : now ? 'rgba(216, 168, 78, 0.22)' : 'rgba(255,255,255,0.04)';
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.stroke();
-    ctx.font = `700 11px ${SANS}`;
-    ctx.fillStyle = done ? '#2a160c' : PALETTE.goldBright;
-    ctx.textAlign = 'center';
-    ctx.fillText(names[i].toUpperCase(), bx + bw / 2, y + 41);
-  }
-  ctx.textAlign = 'left';
-}
-
-function drawGauge(ctx, x, y, w, t) {
-  roundPath(ctx, x, y, w, 10, 5);
-  ctx.fillStyle = '#1a100c';
+function chip(ctx, state, label, x, y, w, h, on, id) {
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fillStyle = on ? PALETTE.goldBright : '#FFFFFF';
   ctx.fill();
-  const fill = Math.max(0.04, Math.min(1, t)) * (w - 4);
-  roundPath(ctx, x + 2, y + 2, fill, 6, 3);
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fill();
-  const marks = [0.26, 0.39, 0.66, 0.9];
-  for (let i = 0; i < marks.length; i++) {
-    const mx = x + marks[i] * w;
-    ctx.fillStyle = PALETTE.ivory;
-    ctx.fillRect(mx, y - 2, 1.5, 14);
-  }
-}
-
-function drawSweepMeter(ctx, x, y, w, heat, on) {
-  roundPath(ctx, x, y, w, 12, 6);
-  ctx.fillStyle = '#1a100c';
-  ctx.fill();
-  const t = Math.max(0, Math.min(1, heat));
-  if (t > 0.02) {
-    const grad = ctx.createLinearGradient(x, y, x + w, y);
-    grad.addColorStop(0, PALETTE.gold);
-    grad.addColorStop(1, '#f7fbff');
-    roundPath(ctx, x + 2, y + 2, Math.max(6, (w - 4) * t), 8, 4);
-    ctx.fillStyle = grad;
-    ctx.fill();
-  }
-  ctx.strokeStyle = on ? PALETTE.goldBright : PALETTE.goldDeep;
-  ctx.lineWidth = 1.2;
-  roundPath(ctx, x, y, w, 12, 6);
+  ctx.lineWidth = on ? 3 : 1;
+  ctx.strokeStyle = on ? PALETTE.lacquer : PALETTE.gold;
   ctx.stroke();
+  text(ctx, label, x + 8, y + 5, 16, PALETTE.ink, 'left');
+  button(state.ui && state.ui.buttons, id, x, y, w, h);
 }
 
-function drawZoneMeter(ctx, x, y, w, t) {
-  const zones = [
-    [0, 0.34, 'GUARD'],
-    [0.34, 0.54, 'DRAW'],
-    [0.54, 0.78, 'HACK'],
-    [0.78, 1, 'PEEL'],
-  ];
-  const h = 14;
-  for (let i = 0; i < zones.length; i++) {
-    const x0 = x + zones[i][0] * w;
-    const x1 = x + zones[i][1] * w;
-    roundPath(ctx, x0 + 1, y, Math.max(4, x1 - x0 - 2), h, 4);
-    ctx.fillStyle = i % 2 ? '#3a2414' : '#24160f';
-    ctx.fill();
-    ctx.font = `700 11px ${SANS}`;
-    ctx.fillStyle = 'rgba(255, 236, 196, 0.8)';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(zones[i][2], (x0 + x1) / 2, y + h / 2 + 0.5);
-  }
-  const mx = x + Math.max(0.02, Math.min(0.98, t)) * w;
-  ctx.fillStyle = '#fff6d4';
-  ctx.fillRect(mx - 2, y - 3, 4, h + 6);
-  ctx.textAlign = 'left';
-}
-
-function fitText(ctx, text, x, y, max) {
-  const full = ctx.measureText(text).width;
-  ctx.save();
-  if (full > max) {
-    ctx.translate(x, y);
-    ctx.scale(max / full, 1);
-    ctx.fillText(text, 0, 0);
-  } else ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-function hitButton(ctx, state, x, y, w, h, label, active, id, fontPx) {
-  roundPath(ctx, x, y, w, h, 7);
-  ctx.fillStyle = active ? PALETTE.gold : '#2a1410';
-  ctx.fill();
-  ctx.strokeStyle = active ? PALETTE.goldBright : PALETTE.gold;
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.font = `700 ${fontPx || 13}px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = active ? '#2a160c' : PALETTE.goldBright;
-  fitText(ctx, label, x + w / 2, y + h / 2 + 1, w - 10);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  if (state.ui) state.ui.buttons.push({ x, y, w, h, id });
-}
-
-function primaryAction(state) {
-  if (state.phase === 'over') return { label: 'NEXT', id: 'next' };
-  if (state.phase === 'summary') return { label: 'NEXT END', id: 'next' };
-  if (state.phase === 'slide') return { label: state.sweeping ? 'SWEEPING' : 'SLIDING', id: 'noop' };
-  if (state.phase === 'replay') return { label: 'REPLAY', id: 'noop' };
-  return { label: 'DELIVER', id: 'deliver' };
-}
-
-function skipById(id) {
+export function paintTitle(ctx, state) {
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillRect(0, 0, 1280, 800);
+  ctx.fillStyle = PALETTE.deep;
+  ctx.fillRect(0, 0, 1280, 56);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillRect(0, 54, 1280, 2);
+  text(ctx, 'SƠN MÀI CURLING', 16, 8, 30, PALETTE.goldBright, 'left');
+  text(ctx, 'CỬU LONG ICE HALL', 640, 90, 36, PALETTE.lacquer, 'center');
+  text(ctx, 'Choose a skip, or play both stones', 640, 140, 22, PALETTE.ink, 'center');
   for (let i = 0; i < SKIPS.length; i++) {
-    if (SKIPS[i].id === id) {
-      return {
-        id: SKIPS[i].id,
-        name: SKIPS[i].name,
-        title: SKIPS[i].title,
-        epithet: SKIPS[i].epithet || 'SKIP',
-        short: SKIPS[i].name.replace('Skip ', '').toUpperCase(),
-      };
-    }
+    const skip = SKIPS[i];
+    const x = 80 + i * 300;
+    panel(ctx, x, 200, 270, 220);
+    ctx.fillStyle = i === 1 ? '#1FA88B' : PALETTE.lacquer;
+    ctx.beginPath();
+    ctx.arc(x + 135, 270, 36, 0, Math.PI * 2);
+    ctx.fill();
+    text(ctx, skip.name.replace('Skip ', '').toUpperCase(), x + 24, 320, 28, PALETTE.ink, 'left');
+    text(ctx, roleOf(skip), x + 24, 360, 18, PALETTE.ink, 'left');
+    button(state.ui && state.ui.buttons, `skip:${skip.id}`, x, 200, 270, 220);
   }
-  return { id: 'vang', name: 'Skip Vàng', title: 'The Hammer', epithet: 'HAMMER', short: 'VÀNG' };
+  panel(ctx, 980, 200, 240, 220);
+  text(ctx, '2 PLAYERS', 1000, 270, 28, PALETTE.lacquer, 'left');
+  text(ctx, 'Share one sheet', 1000, 314, 18, PALETTE.ink, 'left');
+  button(state.ui && state.ui.buttons, 'local', 980, 200, 240, 220);
+  text(ctx, '1 MAI   2 KHÓI   3 VÀNG   4 TWO PLAYERS', 640, 460, 18, PALETTE.ink, 'center');
+  const modes = [['EASY', 'easy'], ['CLUB', 'club'], ['MASTER', 'master']];
+  for (let i = 0; i < modes.length; i++) {
+    const on = (state.difficulty || 'club') === modes[i][1];
+    chip(ctx, state, modes[i][0], 430 + i * 150, 520, 130, 40, on, `diff:${modes[i][1]}`);
+  }
+  paintCaption(ctx);
 }
 
-function roundPath(ctx, x, y, w, h, r) {
-  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
+function roleOf(skip) {
+  if (skip.style === 'draw') return 'drawer';
+  if (skip.style === 'peel') return 'hitter';
+  return 'hammer';
 }
+
+export function paintNextCard(ctx, state) {
+  panel(ctx, 340, 300, 600, 160);
+  text(ctx, state.message || 'End complete', 360, 330, 28, PALETTE.ink, 'left');
+  roundRect(ctx, 520, 390, 240, 44, 10);
+  ctx.fillStyle = PALETTE.lacquer;
+  ctx.fill();
+  text(ctx, 'NEXT END', 562, 400, 22, '#FFFFFF', 'left');
+  button(state.ui && state.ui.buttons, 'next', 520, 390, 240, 44);
+}
+
+

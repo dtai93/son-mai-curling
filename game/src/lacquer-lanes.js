@@ -34,6 +34,7 @@ export function polishFromStone(state, stone, swept) {
       heat: swept ? 0.85 : 0.55,
     };
     state.lanes.push(lane);
+    state.lanesUsed = (state.lanesUsed || 0) + 1;
   }
   const last = lane.points[lane.points.length - 1];
   if (!last || Math.hypot(stone.x - last.x, stone.y - last.y) > 0.42) {

@@ -212,6 +212,18 @@ export function recordStoppedShot(state) {
     curl,
     where: restingPlace(stone),
   });
+  if (!state.tally) state.tally = { draws: 0, drawGood: 0, takeouts: 0, bestMeters: null, bestCall: '' };
+  if (call.id === 'takeout' || call.id === 'double' || call.id === 'hitroll') {
+    state.tally.takeouts += state.shotHits || 0;
+  } else {
+    state.tally.draws += 1;
+    const meters = stone.alive ? Math.hypot(stone.x - SHEET.teeX, stone.y) : 99;
+    if (meters <= SHEET.houseR) state.tally.drawGood += 1;
+    if (state.tally.bestMeters == null || meters < state.tally.bestMeters) {
+      state.tally.bestMeters = meters;
+      state.tally.bestCall = call.name;
+    }
+  }
   if (state.shotLog.length > 6) state.shotLog.splice(0, state.shotLog.length - 6);
 }
 

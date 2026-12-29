@@ -1,8 +1,8 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: #0d0706;
-  color: #f4d482;
+  background: #F4E9D8;
+  color: #2B1B12;
   font-family: "Segoe UI", Candara, "Trebuchet MS", sans-serif;
   overflow: hidden;
 }
@@ -23,7 +23,7 @@ h1 {
   width: min(100vw, calc(100vh * 16 / 10));
   height: min(100vh, calc(100vw * 10 / 16));
   margin: 0 auto;
-  background: #0d0706;
+  background: #F4E9D8;
   touch-action: none;
   user-select: none;
   cursor: crosshair;

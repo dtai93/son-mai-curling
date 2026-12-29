@@ -16,7 +16,7 @@ export function createMatch(seed, mode) {
     mode: mode || 'ai',
     personality: 'mai',
     cup: null,
-    phase: 'aim',
+    phase: 'title',
     end: 1,
     endScores: [],
     totals: { hong: 0, bach: 0 },
@@ -58,6 +58,17 @@ export function createMatch(seed, mode) {
     shotLog: [],
     sweepClock: 0,
     yHog: null,
+    difficulty: 'club',
+    shotClock: 90,
+    paused: false,
+    armThrow: false,
+    tally: { draws: 0, drawGood: 0, takeouts: 0, bestMeters: null, bestCall: '' },
+    lanesUsed: 0,
+    shotHits: 0,
+    marks: [],
+    replayBar: null,
+    hitSpeed: 0,
+    winningCall: '',
     ui: null,
     cupPending: false,
     cupRecorded: false,
@@ -70,13 +81,13 @@ export function createMatch(seed, mode) {
 }
 
 export function buildShotScene(name, seed) {
-  const scene = name === 'sweep' || name === 'takeout' || name === 'summary' ? name : 'aim';
+  const map = { sweep: 'cover', cover: 'cover', takeout: 'replay', replay: 'replay', summary: 'cup', cup: 'cup', aim: 'aim' };
+  const scene = map[name] || 'aim';
   const state = createMatch(seed || 1, 'ai');
-  state.shotName = scene;
   state.frozen = true;
   if (scene === 'aim') buildAim(state);
-  else if (scene === 'sweep') buildSweep(state);
-  else if (scene === 'takeout') buildTakeout(state);
+  else if (scene === 'cover') buildSweep(state);
+  else if (scene === 'replay') buildTakeout(state);
   else buildSummary(state);
   state.frozen = true;
   state.shotName = scene;
@@ -85,32 +96,26 @@ export function buildShotScene(name, seed) {
 
 function buildAim(state) {
   state.phase = 'aim';
-  state.end = 3;
+  state.end = 6;
   state.endScores = [
     { hong: 1, bach: 0, blank: false, hammer: 'bach' },
     { hong: 0, bach: 2, blank: false, hammer: 'hong' },
+    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 1, blank: false, hammer: 'bach' },
   ];
-  state.totals = { hong: 1, bach: 2 };
-  state.hammer = 'bach';
-  state.thrower = 'hong';
-  state.stonesThrown = 4;
+  state.totals = { hong: 4, bach: 3 };
+  state.hammer = 'hong';
+  state.thrower = 'bach';
+  state.stonesThrown = 0;
   state.nextId = 8;
   state.callId = 'draw';
   state.aimY = -0.18;
   state.weight = 0.39;
   state.spin = 1;
-  state.stones = [
-    rest(1, 'bach', 36.25, 0.28, 0.4),
-    rest(2, 'hong', 35.55, -0.72, -0.6),
-    rest(3, 'bach', 35.95, 1.02, 0.8),
-    rest(4, 'hong', 31.55, 0.15, 0.2),
-  ];
-  state.lanes = [seedLane(21, 'hong', bend(30.2, 0.05, 35.2, 0.55, 0.28))];
-  state.shotLog = [
-    shotLogFromRest('E3-3', state.stones[2], 'draw', 0),
-    shotLogFromRest('E3-4', state.stones[3], 'guard', 0),
-  ];
-  state.message = 'Call the draw from the hack.';
+  state.difficulty = 'club';
+  state.stones = [];
+  state.message = 'Bạch Ngọc to throw. Set the draw.';
   state.broomPhase = 0.4;
 }
 
@@ -136,17 +141,19 @@ function buildSweep(state) {
   state.aimY = 1.1;
   state.spin = -1;
   state.personality = 'mai';
+  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
+  const dryEnd = previewDry[previewDry.length - 1] || { x: 31.66, y: -0.47 };
   const resting = [
-    rest(1, 'bach', 36.42, -0.34, -0.4),
-    rest(2, 'hong', 35.62, 0.55, 0.8),
-    rest(3, 'bach', 36.18, 0.72, 0.3),
-    rest(4, 'hong', 35.3, -0.88, 1.1),
-    rest(5, 'bach', 36.88, 1.18, -0.5),
-    rest(6, 'hong', 36.95, -0.82, 0.6),
-    rest(7, 'bach', 31.66, -0.47, 0.2),
-    rest(8, 'hong', 30.4, 1.22, -0.3),
+    rest(1, 'bach', 36.05, -0.66, -0.2),
+    rest(2, 'bach', 36.9, 0.2, 0.4),
+    rest(3, 'bach', 35.4, 0.72, 0.8),
+    rest(4, 'hong', 36.7, 1.05, 0.6),
+    rest(5, 'hong', 34.9, -1.2, -0.7),
+    rest(6, 'bach', dryEnd.x, dryEnd.y, 0.2),
+    rest(7, 'hong', 29.85, 0.55, -0.4),
+    rest(8, 'hong', 37.62, -0.9, 0.5),
   ];
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, 33.35);
+  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x + 0.5);
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -170,13 +177,16 @@ function buildSweep(state) {
     spin: -1,
     sweep: 0.48,
   });
-  const lanePts = [];
-  for (let i = 0; i < preview.length; i += 4) {
-    const point = preview[i];
-    if (point.x < 20 || point.x > 34.1) continue;
-    lanePts.push({ x: point.x, y: point.y + 0.42 });
-  }
-  state.lanes = [seedLane(31, 'hong', lanePts.length > 3 ? lanePts : bend(24, 0.85, 33.5, 0.55, 0.08))];
+  state.lanes = [0.9, -1.15, 1.25].map((offset, index) => {
+    const points = [];
+    for (let i = 0; i < preview.length; i += 4) {
+      const point = preview[i];
+      if (point.x < 29 || point.x > 35.2) continue;
+      points.push({ x: point.x, y: point.y + offset });
+    }
+    return seedLane(31 + index, index === 1 ? 'bach' : 'hong', points.length > 3 ? points : bend(29, offset, 35, offset, 0.05));
+  });
+  state.lanesUsed = state.lanes.length;
   const stone = state.delivery;
   if (stone) {
     for (let i = 0; i < 16; i++) {
@@ -199,15 +209,16 @@ function buildSweep(state) {
 
 function buildTakeout(state) {
   state.phase = 'slide';
-  state.end = 6;
+  state.end = 7;
   state.endScores = [
     { hong: 1, bach: 0, blank: false, hammer: 'bach' },
     { hong: 0, bach: 2, blank: false, hammer: 'hong' },
     { hong: 2, bach: 0, blank: false, hammer: 'bach' },
     { hong: 0, bach: 1, blank: false, hammer: 'hong' },
     { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
   ];
-  state.totals = { hong: 4, bach: 3 };
+  state.totals = { hong: 4, bach: 5 };
   state.hammer = 'bach';
   state.thrower = 'hong';
   state.stonesThrown = 10;
@@ -240,8 +251,13 @@ function buildTakeout(state) {
   state.callId = 'double';
   state.weight = 0.98;
   state.aimY = -0.4;
-  const hitSpeed = sim.hitSpeed || 0;
-  state.banner = `DOUBLE TAKEOUT!  ·  ${hitSpeed.toFixed(2)} m/s`;
+  state.hitSpeed = sim.hitSpeed || 0;
+  state.marks = (sim.marks || []).slice(0, 2);
+  const total = Math.max(1, sim.totalSteps || 1);
+  const ticks = state.marks.map((mark) => mark.step / total);
+  const head = Math.min(0.98, ((sim.stopStep == null ? total : sim.stopStep) + 1) / total);
+  state.replayBar = { head, ticks: ticks.length ? ticks : [0.42, 0.58], speed: 0.25 };
+  state.banner = `DOUBLE TAKEOUT!  ·  ${state.hitSpeed.toFixed(2)} m/s`;
   state.shotLog = [
     shotLogFromRest('E6-8', state.stones[3], 'draw', 0),
     shotLogFromRest('E6-9', state.stones[4], 'draw', 0),
@@ -270,7 +286,7 @@ function buildSummary(state) {
     hong: 6,
     bach: 5,
   });
-  state.personality = 'mai';
+  state.personality = 'vang';
   state.phase = 'over';
   state.matchFinal = true;
   state.end = 8;
@@ -303,12 +319,8 @@ function buildSummary(state) {
     seedLane(42, 'bach', bend(31.4, -0.7, 35.2, -0.4, 0.2)),
     seedLane(43, 'hong', bend(32.0, 1.1, 35.8, 0.7, -0.15)),
   ];
-  state.matchStats = {
-    drawAccuracy: '78%',
-    takeouts: 4,
-    lanes: 3,
-    winningShot: '0.14 m',
-  };
+  state.lanesUsed = state.lanes.length;
+  state.winningCall = 'come-around';
   state.message = 'Hồng Hạc wins the Lacquer Cup.';
   state.broomPhase = 0.4;
 }
@@ -427,7 +439,11 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
   let secondAt = -1;
   sim.hitCount = 0;
   sim.hitSpeed = 0;
+  sim.marks = [];
+  sim.totalSteps = 0;
+  sim.stopStep = 0;
   for (let i = 0; i < 2400; i++) {
+    sim.totalSteps = i + 1;
     sim.sweeping = sweepFrom != null && delivery.alive && delivery.moving && delivery.x >= sweepFrom;
     const approach = Math.hypot(delivery.vx, delivery.vy);
     const before = sim.impacts.length;
@@ -435,13 +451,18 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
     const added = sim.impacts.length - before;
     if (added > 0) {
       sim.hitCount += added;
+      const fresh = sim.impacts.slice(before);
+      for (let k = 0; k < fresh.length; k++) sim.marks.push({ x: fresh[k].x, y: fresh[k].y, step: i });
       if (hitAt < 0) {
         hitAt = i;
         sim.hitSpeed = approach;
       }
       if (secondAt < 0 && sim.hitCount >= 2) secondAt = i;
     }
-    if (until(delivery, sim, i, hitAt, secondAt)) break;
+    if (until(delivery, sim, i, hitAt, secondAt)) {
+      sim.stopStep = i;
+      break;
+    }
     if (!delivery.alive || (!delivery.moving && hitAt < 0 && delivery.x > SHEET.backBoard)) break;
   }
   return sim;

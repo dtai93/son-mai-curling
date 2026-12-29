@@ -63,6 +63,9 @@ export function bootSonMai(canvas) {
     next: () => {
       state = requestNext(state);
     },
+    start: (mode, personality) => {
+      state = startMatch(state, mode, personality);
+    },
   });
   window.__sonMai = () => state;
   window.__sonMaiHold = (on) => {
@@ -104,9 +107,11 @@ export function bootSonMai(canvas) {
 }
 
 export function stepMatch(state, dt) {
-  if (!state || state.frozen) return;
+  if (!state || state.frozen || state.paused) return;
   const step = Math.max(0, Math.min(0.05, dt || 0));
   state.clock += step;
+  if (state.phase === 'title') return;
+  if (state.phase === 'aim') state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
   if (state.phase === 'replay') {
     stepShotReplay(state, step);
     return;
@@ -127,7 +132,10 @@ export function stepMatch(state, dt) {
     }
     const before = state.impacts.length;
     stepWorld(state, step);
-    if (state.impacts.length > before) playSafe(() => playGraniteClack(state.impacts[state.impacts.length - 1].power));
+    if (state.impacts.length > before) {
+      state.shotHits = (state.shotHits || 0) + (state.impacts.length - before);
+      playSafe(() => playGraniteClack(state.impacts[state.impacts.length - 1].power));
+    }
     const speed = state.delivery && state.delivery.moving ? Math.hypot(state.delivery.vx, state.delivery.vy) : 0;
     playSafe(() => {
       playStoneSlide(speed);
@@ -219,6 +227,7 @@ export function finishDelivery(state) {
     state.message = `${selectAiPersonality(state.personality).name} is reading the ice.`;
   } else {
     state.aiTimer = 0;
+    state.shotClock = 90;
     state.message = `${TEAMS[state.thrower].name} to throw.`;
   }
 }
@@ -257,6 +266,7 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.sweepHeat = 0;
   state.sweepClock = 0;
   state.yHog = null;
+  state.shotHits = 0;
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;
     state.sweepHeat = 0.35;
@@ -283,6 +293,7 @@ function closeEnd(state) {
   const mustEnd = (played >= SHEET.ends && !tied) || played >= 11;
   if (!mustEnd) {
     advanceEndAndHammer(state, result);
+    state.shotClock = 90;
     if (!humanTurn(state)) {
       state.aiTimer = 0.35;
       state.message = `${selectAiPersonality(state.personality).name} is reading the ice.`;
@@ -323,6 +334,18 @@ function beginCupMatch(state) {
   next.cupRecorded = false;
   const skip = selectAiPersonality(next.personality);
   next.message = `${cup.roundNames[Math.min(2, cup.match)]} · ${skip.name}`;
+  return next;
+}
+
+function startMatch(prev, mode, personality) {
+  const next = createMatch(prev.seed, mode);
+  next.hold = !!prev.hold;
+  next.phase = 'aim';
+  next.difficulty = prev.difficulty || 'club';
+  next.personality = personality || prev.personality || 'mai';
+  next.shotClock = 90;
+  if (mode === 'local') next.message = 'Two players. Hồng Hạc throws first.';
+  else next.message = `${selectAiPersonality(next.personality).name} takes the glass.`;
   return next;
 }
 

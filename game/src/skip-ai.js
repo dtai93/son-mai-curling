@@ -191,9 +191,10 @@ export function chooseAiShot(state, rng) {
   if (!pick) {
     pick = { aimY: 0, weight: 0.4, spin: 1, kind: 'draw', sweepFrom: null, score: 0 };
   }
+  const diff = state && state.difficulty === 'easy' ? 1.7 : state && state.difficulty === 'master' ? 0.45 : 1;
   return {
-    aimY: Math.max(-1.4, Math.min(1.4, pick.aimY + (rng() - 0.5) * personality.noise * 2.2)),
-    weight: Math.max(0.08, Math.min(0.97, pick.weight + (rng() - 0.5) * personality.noise * 0.45)),
+    aimY: Math.max(-1.4, Math.min(1.4, pick.aimY + (rng() - 0.5) * personality.noise * 2.2 * diff)),
+    weight: Math.max(0.08, Math.min(0.97, pick.weight + (rng() - 0.5) * personality.noise * 0.45 * diff)),
     spin: pick.spin,
     kind: pick.kind,
     sweepFrom: pick.sweepFrom,

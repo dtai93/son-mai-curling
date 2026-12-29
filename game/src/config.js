@@ -6,29 +6,35 @@ export const HALL = {
 };
 
 export const PALETTE = {
-  lacquer: '#0d0706',
-  lacquerDeep: '#1f0d0b',
-  lacquerLift: '#3a1814',
-  gold: '#d8a84e',
-  goldBright: '#f4d482',
-  goldDeep: '#8a6424',
-  iceHi: '#f5f9fd',
-  iceLo: '#e8f1f8',
+  ivory: '#F4E9D8',
+  panel: '#FFF8EC',
+  lacquer: '#B3261E',
+  deep: '#7A1712',
+  gold: '#C9A227',
+  goldBright: '#F2D16B',
+  ink: '#2B1B12',
+  white: '#FFFFFF',
+  ice: '#F3F8FC',
+  stone: '#8A8F96',
+  cinnabar: '#D7263D',
+  jade: '#1FA88B',
+  jadeBright: '#1FA88B',
+  houseBlue: '#1F5FBF',
+  houseWhite: '#FFFFFF',
+  houseRed: '#D62828',
+  houseLine: '#0F2F66',
+  lacquerDeep: '#7A1712',
+  lacquerLift: '#B3261E',
+  goldDeep: '#C9A227',
+  iceHi: '#F3F8FC',
+  iceLo: '#F3F8FC',
   iceShadow: '#d5e3ee',
-  vermilion: '#b93125',
-  cinnabar: '#d43628',
-  ivory: '#f4f8fc',
-  jade: '#0f766e',
-  jadeBright: '#10b981',
-  jadeIvory: '#f8f3d4',
-  houseBlue: '#1d5fa7',
-  houseBlueBright: '#2563eb',
-  houseWhite: '#f4f8fc',
-  houseRed: '#c82828',
-  houseRedBright: '#dc2626',
-  ink: '#1c1917',
-  frost: '#f7fcff',
-  line: '#1c3a44',
+  vermilion: '#B3261E',
+  jadeIvory: '#FFF8EC',
+  houseBlueBright: '#1F5FBF',
+  houseRedBright: '#D62828',
+  frost: '#FFFFFF',
+  line: '#0F2F66',
 };
 
 /** Metres. The playing end is the far house; x grows from the hack toward that button. */
@@ -131,6 +137,13 @@ export function weightLabel(t) {
   if (t < 0.54) return 'Draw';
   if (t < 0.78) return 'Hack';
   return 'Peel';
+}
+
+/** Three zones on the weight bar. Boundaries match weightLabel. */
+export function weightZone(t) {
+  if (t < 0.34) return 'GUARD';
+  if (t < 0.54) return 'DRAW';
+  return 'TAKEOUT';
 }
 
 export function otherTeam(team) {

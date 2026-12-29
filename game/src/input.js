@@ -1,6 +1,5 @@
 /** Keyboard and mouse: line, weight, curl, the hack, and the broom. */
 
-import { SHEET } from './config.js';
 import { CALLS, adoptNearestCall, applyForecastCall } from './forecast.js';
 
 export function bindKeyboardAndMouse(canvas, api) {
@@ -24,6 +23,11 @@ export function bindKeyboardAndMouse(canvas, api) {
     canvas.focus();
     const [x, y] = point(event);
     const button = hitButton(state(), x, y);
+    if (button && button.id === 'meter') {
+      const t = (x - button.x) / Math.max(1, button.w);
+      api.setWeight(Math.max(0.06, Math.min(0.98, t)));
+      return;
+    }
     if (button) {
       pressButton(api, state(), button.id);
       return;
@@ -31,13 +35,10 @@ export function bindKeyboardAndMouse(canvas, api) {
     const live = state();
     if (!live.ui || !live.ui.cam) return;
     const world = live.ui.cam.toWorld(x, y);
-    if (live.phase === 'aim' && inSheet(live, x, y) && nearHack(x, y, live)) {
-      api.deliver();
-      return;
-    }
     if (live.phase === 'aim' && inSheet(live, x, y)) {
       drag.on = true;
       drag.aim = true;
+      live.armThrow = true;
       handleAimDrag(live, world[1]);
       canvas.setPointerCapture(event.pointerId);
       return;
@@ -61,12 +62,17 @@ export function bindKeyboardAndMouse(canvas, api) {
 
   function endPointer() {
     const live = state();
+    const armed = !!live.armThrow;
     drag.on = false;
     drag.aim = false;
     if (drag.sweep) {
       drag.sweep = false;
       live.sweepPointer = false;
       handleSweepInput(live, false);
+    }
+    if (armed && live.phase === 'aim' && !live.frozen) {
+      live.armThrow = false;
+      api.deliver();
     }
   }
 
@@ -84,16 +90,32 @@ export function bindKeyboardAndMouse(canvas, api) {
     if (live.frozen) return;
     api.unlock();
     const key = event.code;
+    if (live.phase === 'title') {
+      if (key === 'Digit1') api.start('ai', 'mai');
+      else if (key === 'Digit2') api.start('ai', 'khoi');
+      else if (key === 'Digit3') api.start('ai', 'vang');
+      else if (key === 'Digit4' || key === 'KeyL') api.start('local');
+      return;
+    }
     if (key === 'Space') {
       event.preventDefault();
-      if (event.repeat) {
-        live.sweepKey = true;
-        syncHumanSweep(live);
+      if (live.phase === 'aim') {
+        if (!event.repeat) live.armThrow = true;
         return;
       }
       live.sweepKey = true;
-      if (live.phase === 'aim') api.deliver();
-      else syncHumanSweep(live);
+      syncHumanSweep(live);
+      return;
+    }
+    if (key === 'KeyP') {
+      live.paused = !live.paused;
+      return;
+    }
+    if ((key === 'KeyA' || key === 'KeyD') && live.phase === 'aim') {
+      if (live.mode === 'local' || live.thrower === live.human) {
+        live.spin = key === 'KeyA' ? 1 : -1;
+        adoptNearestCall(live);
+      }
       return;
     }
     if (key === 'Enter') {
@@ -138,6 +160,10 @@ export function bindKeyboardAndMouse(canvas, api) {
     if (event.code !== 'Space') return;
     const live = state();
     live.sweepKey = false;
+    if (live.armThrow && live.phase === 'aim' && !live.frozen) {
+      live.armThrow = false;
+      api.deliver();
+    }
     if (!live.frozen) syncHumanSweep(live);
   });
 }
@@ -146,6 +172,7 @@ export function handleAimDrag(state, worldY) {
   if (!state || state.phase !== 'aim') return;
   const y = Math.max(-1.55, Math.min(1.55, worldY || 0));
   state.aimY = y;
+  adoptNearestCall(state);
 }
 
 export function handleSweepInput(state, down) {
@@ -181,6 +208,9 @@ function pressButton(api, live, id) {
   else if (id === 'measure') api.measure();
   else if (id === 'next') api.next();
   else if (id.indexOf('weight:') === 0) api.setWeight(Number(id.slice(7)));
+  else if (id === 'local') api.start('local');
+  else if (id.indexOf('skip:') === 0 && live.phase === 'title') api.start('ai', id.slice(5));
+  else if (id.indexOf('diff:') === 0) live.difficulty = id.slice(5);
   else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
   else if (id === 'spin:1' || id === 'spin:-1') {
     if (live.phase === 'aim') {
@@ -215,9 +245,4 @@ function inSheet(state, x, y) {
   return x >= sheet.x && x <= sheet.x + sheet.w && y >= sheet.y && y <= sheet.y + sheet.h;
 }
 
-function nearHack(x, y, state) {
-  const cam = state.ui.cam;
-  const hack = cam.toScreen(SHEET.hackX, 0);
-  const r = SHEET.stoneR * cam.ppm + 12;
-  return Math.hypot(x - hack[0], y - hack[1]) <= r;
-}
+
