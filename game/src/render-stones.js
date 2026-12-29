@@ -68,16 +68,26 @@ export function paintStones(ctx, cam, state) {
 
 export function paintPaths(ctx, cam, state, paths, boxes) {
   const guard = findGuard(state);
-  strokeWorld(ctx, cam, paths.dry, 'rgba(255,255,255,0.8)', 2, [10, 8], guard);
-  const wet = paths.wet;
+  const stone = state.delivery;
+  const wet = fromHere(paths.wet, stone, null);
+  const dry = fromHere(paths.dry, stone, guard);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   trace(ctx, cam, wet, null);
+  ctx.setLineDash([]);
   ctx.strokeStyle = 'rgba(242, 209, 107, 0.4)';
   ctx.lineWidth = 14;
   ctx.stroke();
   ctx.strokeStyle = PALETTE.goldBright;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  trace(ctx, cam, dry, null);
+  ctx.setLineDash([10, 8]);
+  ctx.strokeStyle = 'rgba(43, 27, 18, 0.8)';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.restore();
@@ -95,22 +105,32 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
     ctx.stroke();
     ctx.restore();
     drawStone(ctx, sx, sy, r, state.thrower || 'hong', 0.4, 0.45);
+    if (boxes) boxes.push({ l: sx - r, t: sy - r, r: sx + r, b: sy + r });
+  }
+}
+
+export function paintPathTags(ctx, cam, state, paths, boxes) {
+  const guard = findGuard(state);
+  const wet = fromHere(paths.wet, state.delivery, null);
+  const end = wet[wet.length - 1];
+  if (end) {
+    const [sx, sy] = cam.toScreen(end.x, end.y);
+    const r = SHEET.stoneR * cam.ppm;
     const dist = Math.hypot(end.x - SHEET.teeX, end.y);
     const where = dist <= SHEET.ring4 ? 'STOPS: BUTTON' : dist <= SHEET.houseR ? 'STOPS: HOUSE' : 'STOPS SHORT';
-    if (boxes) boxes.push({ l: sx - r, t: sy - r, r: sx + r, b: sy + r });
     placeTag(ctx, where, [
       [sx - 78, sy - r - 34],
       [sx + r + 8, sy - 18],
       [sx - 170, sy - 8],
-      [cam.rect.x + 180, cam.rect.y + 64],
     ], 16, boxes, cam.rect);
   }
   if (guard) {
     const [gx, gy] = cam.toScreen(guard.x, guard.y);
     placeTag(ctx, 'UNSWEPT → hits guard', [
-      [gx - 210, gy - 18],
-      [cam.rect.x + 8, gy - 18],
-      [cam.rect.x + 8, cam.rect.y + 150],
+      [gx + 14, gy - 58],
+      [gx - 210, gy - 52],
+      [gx + 14, gy + 22],
+      [gx - 210, gy + 18],
     ], 15, boxes, cam.rect);
   }
 }
@@ -125,18 +145,19 @@ export function paintMotion(ctx, cam, state) {
   if (!stone || !stone.alive || !stone.moving) return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const dir = stone.spin >= 0 ? 1 : -1;
+  const rad = stone.r * cam.ppm + 16;
   ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(sx, sy, stone.r * cam.ppm + 10, -0.4, dir * 2.2);
+  ctx.arc(sx, sy, rad, dir > 0 ? -0.2 : -2.4, dir > 0 ? 2.4 : 0.2);
   ctx.stroke();
-  const ang = dir > 0 ? 2.2 : -0.4;
-  const ax = sx + Math.cos(ang) * (stone.r * cam.ppm + 10);
-  const ay = sy + Math.sin(ang) * (stone.r * cam.ppm + 10);
+  const ang = dir > 0 ? 2.4 : -2.4;
+  const ax = sx + Math.cos(ang) * rad;
+  const ay = sy + Math.sin(ang) * rad;
   ctx.beginPath();
   ctx.moveTo(ax, ay);
-  ctx.lineTo(ax - 8, ay - 4 * dir);
-  ctx.lineTo(ax + 4, ay - 8 * dir);
+  ctx.lineTo(ax - 11 * dir, ay - 6);
+  ctx.lineTo(ax + 2, ay - 12 * dir);
   ctx.fillStyle = PALETTE.gold;
   ctx.fill();
 }
@@ -178,19 +199,19 @@ export function paintStarbursts(ctx, cam, marks, state) {
         ny = (sy - py) / dist;
       }
     }
-    if (nearest < 40) {
-      sx += nx * 24;
-      sy += ny * 24;
+    if (nearest < 34) {
+      sx += nx * 36;
+      sy += ny * 36;
     }
     ctx.save();
     ctx.translate(sx, sy);
     ctx.fillStyle = '#F2D16B';
     ctx.strokeStyle = '#B3261E';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    for (let k = 0; k < 10; k++) {
-      const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
-      const rad = k % 2 === 0 ? 16 : 7;
+    for (let k = 0; k < 12; k++) {
+      const ang = (k / 12) * Math.PI * 2 - Math.PI / 2;
+      const rad = k % 2 === 0 ? 28 : 12;
       const px = Math.cos(ang) * rad;
       const py = Math.sin(ang) * rad;
       if (k === 0) ctx.moveTo(px, py);
@@ -200,7 +221,7 @@ export function paintStarbursts(ctx, cam, marks, state) {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = PALETTE.ink;
-    ctx.font = `700 16px ${SANS}`;
+    ctx.font = `700 22px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), 0, 1);
@@ -210,23 +231,53 @@ export function paintStarbursts(ctx, cam, marks, state) {
 
 function streak(ctx, cam, stone) {
   const speed = Math.hypot(stone.vx, stone.vy);
-  if (speed < 0.05) return;
+  if (speed < 0.04) return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const ux = stone.vx / speed;
   const uy = -stone.vy / speed;
+  const start = stone.r * cam.ppm + 2;
+  const end = start + 60;
   ctx.save();
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineCap = 'round';
   for (let i = 0; i < 3; i++) {
-    const off = (i - 1) * 5;
-    ctx.lineWidth = 3 - i * 0.6;
-    ctx.globalAlpha = 0.85 - i * 0.15;
-    ctx.beginPath();
-    ctx.moveTo(sx - ux * 16 + uy * off, sy - uy * 16 - ux * off);
-    ctx.lineTo(sx - ux * 76 + uy * off, sy - uy * 76 - ux * off);
-    ctx.stroke();
+    const off = (i - 1) * 8;
+    const x0 = sx - ux * start + uy * off;
+    const y0 = sy - uy * start - ux * off;
+    const x1 = sx - ux * end + uy * off;
+    const y1 = sy - uy * end - ux * off;
+    tapered(ctx, x0 + 1, y0 + 1, x1 + 1, y1 + 1, 5.5 - i, 0.6, 'rgba(43, 27, 18, 0.55)');
+    tapered(ctx, x0, y0, x1, y1, 4.2 - i * 0.7, 0.4, 'rgba(255,255,255,0.95)');
   }
   ctx.restore();
+}
+
+function tapered(ctx, x0, y0, x1, y1, w0, w1, color) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const px = -dy / len;
+  const py = dx / len;
+  ctx.beginPath();
+  ctx.moveTo(x0 + px * w0, y0 + py * w0);
+  ctx.lineTo(x1 + px * w1, y1 + py * w1);
+  ctx.lineTo(x1 - px * w1, y1 - py * w1);
+  ctx.lineTo(x0 - px * w0, y0 - py * w0);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function fromHere(points, stone, guard) {
+  const out = [];
+  if (stone && stone.alive) out.push({ x: stone.x, y: stone.y });
+  const limit = guard ? guard.x + 0.02 : Infinity;
+  for (let i = 0; i < (points || []).length; i++) {
+    const point = points[i];
+    if (stone && stone.alive && point.x < stone.x - 0.02) continue;
+    if (point.x > limit) break;
+    out.push(point);
+  }
+  if (guard) out.push({ x: guard.x, y: guard.y });
+  return out;
 }
 
 function findGuard(state) {

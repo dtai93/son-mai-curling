@@ -197,6 +197,63 @@ export function measureIceTelemetry(weight, aimY, spin, sweep) {
   return read;
 }
 
+/** No-sweep, centre-line stop. Spin 0 still carries the locked curl; zones use x only. */
+function releaseStop(weight) {
+  const stone = {
+    x: SHEET.hackX,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    spin: 0,
+    handle: 0,
+    moving: true,
+    r: SHEET.stoneR,
+  };
+  const vel = releaseVelocity(stone.x, stone.y, 0, weight, 0);
+  stone.vx = vel.vx;
+  stone.vy = vel.vy;
+  const dt = 1 / 120;
+  let passed = false;
+  for (let i = 0; i < 12000; i++) {
+    stepStoneMotion(stone, dt, 0);
+    if (stone.x >= SHEET.backX) passed = true;
+    if (!stone.moving || stone.x > SHEET.backBoard + 0.5) break;
+    if (Math.abs(stone.y) > SHEET.halfWidth + 0.6) break;
+  }
+  return { x: stone.x, passed };
+}
+
+function searchWeight(pred) {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    if (pred(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+let zoneCache = null;
+
+/** GUARD ends at the 12-ft front. TAKEOUT begins once the stone passes the back line. */
+export function weightZoneBounds() {
+  if (zoneCache) return zoneCache;
+  const front = SHEET.teeX - SHEET.houseR;
+  zoneCache = {
+    draw: searchWeight((t) => releaseStop(t).x >= front),
+    take: searchWeight((t) => releaseStop(t).passed),
+  };
+  return zoneCache;
+}
+
+export function weightZone(t) {
+  const bounds = weightZoneBounds();
+  if (t < bounds.draw) return 'GUARD';
+  if (t < bounds.take) return 'DRAW';
+  return 'TAKEOUT';
+}
+
 function ageEffects(state, dt) {
   const next = [];
   for (let i = 0; i < state.particles.length; i++) {

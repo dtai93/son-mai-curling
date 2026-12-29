@@ -29,8 +29,16 @@ export function drawHammerIcon(ctx, x, y, s) {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = PALETTE.goldBright;
-  ctx.fillRect(-s * 0.5, -s * 0.12, s, s * 0.28);
-  ctx.fillRect(-s * 0.08, 0, s * 0.16, s * 0.62);
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = Math.max(1, s * 0.1);
+  ctx.beginPath();
+  ctx.rect(-s * 0.55, -s * 0.42, s * 1.15, s * 0.36);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.rect(-s * 0.1, -s * 0.08, s * 0.2, s * 0.72);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 

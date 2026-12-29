@@ -45,12 +45,17 @@ export function paintIceLabels(ctx, cam, boxes) {
     ['HOG LINE', SHEET.hogX, -8],
     ['FREE GUARD ZONE', (SHEET.hogX + SHEET.teeX) * 0.5, -70],
     ['TEE LINE', SHEET.teeX, -36],
-    ['BACK LINE', SHEET.backX, -96],
   ];
   for (let i = 0; i < marks.length; i++) {
     const [sx] = cam.toScreen(marks[i][1], 0);
     putPill(ctx, marks[i][0], sx + marks[i][2], bounds.y, 15, boxes, bounds);
   }
+  ctx.font = `700 15px ${SANS}`;
+  const backW = ctx.measureText('BACK LINE').width + 14;
+  const [backSx] = cam.toScreen(SHEET.backX, 0);
+  const backX = Math.max(bounds.x, Math.min(backSx - backW + 8, bounds.x + bounds.w - backW));
+  pill(ctx, 'BACK LINE', backX, bounds.y, 15, PALETTE.ink);
+  if (boxes) boxes.push({ l: backX, t: bounds.y, r: backX + backW, b: bounds.y + 23 });
   const [bx, by] = cam.toScreen(SHEET.teeX, 0);
   putPillSlots(ctx, 'BUTTON', [
     [bx + 34, by - 86],
@@ -73,7 +78,7 @@ export function paintFullLabels(ctx, cam, boxes) {
   const placed = marks.map((mark) => {
     const [sx] = cam.toScreen(mark[1], 0);
     return { label: mark[0], sx };
-  }).sort((a, b) => b.sx - a.sx);
+  }).filter((mark) => mark.sx >= cam.rect.x - 8 && mark.sx <= cam.rect.x + cam.rect.w + 8).sort((a, b) => b.sx - a.sx);
   for (let i = 0; i < placed.length; i++) {
     ctx.font = `700 16px ${SANS}`;
     const label = placed[i].label;

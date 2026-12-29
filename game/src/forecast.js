@@ -85,12 +85,21 @@ export function skipShout(state) {
   return `${skip.short}: ${call.skip}${sweep}`;
 }
 
+export function rivalCallPhrase(kind) {
+  if (kind === 'peel') return 'peel';
+  if (kind === 'hack') return 'takeout';
+  if (kind === 'freeze') return 'freeze to button';
+  if (kind === 'draw') return 'draw to button';
+  return kind || 'draw';
+}
+
 export function rivalIntent(state) {
   const guards = countGuards(state);
   const name = rivalName(state);
-  let plan = 'Open house · Take the button';
-  if (guards >= 2) plan = 'Guarded center · Force 1';
-  else if (guards === 1) plan = 'One guard · Steal if short';
+  let plan = 'open house';
+  if (state && state.rivalCall) plan = state.rivalCall;
+  else if (guards >= 2) plan = 'guarded center';
+  else if (guards === 1) plan = 'play the guard';
   return { name, plan, guards, team: TEAMS.bach.name };
 }
 

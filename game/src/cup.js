@@ -75,29 +75,40 @@ export function paintCup(ctx, state) {
 
 function paintBigScore(ctx, state, x, y, w, h) {
   const rows = boardRows(state);
-  const colW = (w - 150) / 9;
+  const colW = (w - 160) / 9;
   const teams = [['hong', 'HỒNG HẠC', '#D7263D'], ['bach', 'BẠCH NGỌC', '#1FA88B']];
+  ctx.font = `700 16px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = PALETTE.ink;
+  for (let c = 0; c < 8; c++) {
+    const cx = x + 168 + colW * c + colW / 2;
+    ctx.fillText(String(c + 1), cx, y + 4);
+  }
+  ctx.fillText('TOTAL', x + 168 + colW * 8 + colW / 2, y + 4);
   for (let r = 0; r < 2; r++) {
-    const cy = y + 70 + r * 80;
+    const cy = y + 78 + r * 70;
     ctx.fillStyle = teams[r][2];
     ctx.beginPath();
     ctx.arc(x + 10, cy, 8, 0, Math.PI * 2);
     ctx.fill();
-    text(ctx, teams[r][1], x + 24, cy - 14, 18, PALETTE.ink, 'left');
+    text(ctx, teams[r][1], x + 24, cy - 12, 18, PALETTE.ink, 'left');
     ctx.font = `700 30px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let c = 0; c < 8; c++) {
       const row = rows[c];
-      const cx = x + 160 + colW * c + colW / 2;
+      const cx = x + 168 + colW * c + colW / 2;
       const value = row ? (teams[r][0] === 'hong' ? row.hong : row.bach) : '';
       ctx.fillStyle = PALETTE.ink;
       ctx.fillText(value == null || value === '' ? '·' : String(value), cx, cy);
-      if (row && row.hammer === teams[r][0]) drawHammerIcon(ctx, cx, cy - 28, 14);
+      if (row && row.hammer === teams[r][0]) drawHammerIcon(ctx, cx, cy - 24, 16);
     }
     const total = teams[r][0] === 'hong' ? state.totals.hong : state.totals.bach;
     ctx.fillStyle = PALETTE.lacquer;
-    ctx.fillText(String(total), x + 160 + colW * 8 + colW / 2, cy);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(total), x + 168 + colW * 8 + colW / 2, cy);
   }
 }
 
@@ -128,44 +139,67 @@ function strokeSeries(ctx, line, x, y, w, h, color) {
 }
 
 function paintBracket(ctx, state, x, y) {
-  const roles = { draw: 'drawer', peel: 'hitter', hammer: 'hammer' };
+  const roles = { mai: 'drawer', khoi: 'hitter', vang: 'gambler' };
   const results = (state.cup && state.cup.results) || [];
-  for (let i = 0; i < SKIPS.length; i++) {
-    const skip = SKIPS[i];
-    const cx = x + 20 + i * 180;
+  const nodes = [
+    { skip: SKIPS[0], cx: x + 36, cy: y + 36 },
+    { skip: SKIPS[1], cx: x + 230, cy: y + 96 },
+    { skip: SKIPS[2], cx: x + 420, cy: y + 36 },
+  ];
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(nodes[0].cx + 32, nodes[0].cy);
+  ctx.lineTo(x + 150, nodes[0].cy);
+  ctx.lineTo(x + 150, nodes[1].cy);
+  ctx.lineTo(nodes[1].cx - 32, nodes[1].cy);
+  ctx.moveTo(nodes[1].cx + 32, nodes[1].cy);
+  ctx.lineTo(x + 340, nodes[1].cy);
+  ctx.lineTo(x + 340, nodes[2].cy);
+  ctx.lineTo(nodes[2].cx + 78, nodes[2].cy);
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.beginPath();
+  ctx.arc(nodes[2].cx + 78, nodes[2].cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const rounds = ['R1', 'R2', 'R3'];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const skip = node.skip;
     const won = results.some((row) => row.skip === skip.id && row.winner === 'hong') || (state.personality === skip.id && state.totals && state.totals.hong > state.totals.bach);
+    text(ctx, rounds[i], node.cx - 32, node.cy - 52, 14, PALETTE.ink, 'left');
     ctx.beginPath();
-    ctx.arc(cx + 32, y + 32, 32, 0, Math.PI * 2);
+    ctx.arc(node.cx, node.cy, 32, 0, Math.PI * 2);
     ctx.fillStyle = won ? PALETTE.goldBright : '#FFFFFF';
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = won ? PALETTE.gold : PALETTE.lacquer;
     ctx.stroke();
+    const jersey = skip.id === 'khoi' ? '#1FA88B' : PALETTE.lacquer;
     ctx.fillStyle = '#F4D2B0';
     ctx.beginPath();
-    ctx.arc(cx + 32, y + 26, 12, 0, Math.PI * 2);
+    ctx.arc(node.cx, node.cy - 8, 11, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = PALETTE.ink;
     ctx.beginPath();
-    ctx.arc(cx + 27, y + 24, 2, 0, Math.PI * 2);
-    ctx.arc(cx + 37, y + 24, 2, 0, Math.PI * 2);
+    ctx.arc(node.cx - 4, node.cy - 10, 1.6, 0, Math.PI * 2);
+    ctx.arc(node.cx + 4, node.cy - 10, 1.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(cx + 32, y + 29, 4, 0.15, Math.PI - 0.15);
+    ctx.arc(node.cx, node.cy - 4, 4, 0.2, Math.PI - 0.2);
     ctx.stroke();
-    ctx.fillStyle = PALETTE.lacquer;
-    ctx.fillRect(cx + 22, y + 40, 20, 16);
+    ctx.fillStyle = jersey;
+    ctx.fillRect(node.cx - 10, node.cy + 4, 20, 14);
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.strokeRect(node.cx - 10, node.cy + 4, 20, 14);
     const name = skip.name.replace('Skip ', '').toUpperCase();
-    text(ctx, `${name} · ${roles[skip.style] || skip.style}`, cx - 10, y + 78, 16, PALETTE.ink, 'left');
-    if (i < 2 && won) {
-      ctx.strokeStyle = PALETTE.gold;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(cx + 66, y + 32);
-      ctx.lineTo(cx + 150, y + 32);
-      ctx.stroke();
-    }
+    text(ctx, `${name} · ${roles[skip.id] || skip.style}`, node.cx - 36, node.cy + 36, 16, PALETTE.ink, 'left');
   }
 }

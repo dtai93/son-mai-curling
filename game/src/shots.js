@@ -1,11 +1,12 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
 import { SHEET } from './config.js';
-import { shotLogFromRest } from './forecast.js';
+import { rivalCallPhrase, shotLogFromRest } from './forecast.js';
 import { seedLane } from './lacquer-lanes.js';
 import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
+import { chooseAiShot } from './skip-ai.js';
 import { createLacquerCup, cupSkipId } from './tournament.js';
 
 export function createMatch(seed, mode) {
@@ -144,16 +145,16 @@ function buildSweep(state) {
   const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
   const dryEnd = previewDry[previewDry.length - 1] || { x: 31.66, y: -0.47 };
   const resting = [
-    rest(1, 'bach', 36.05, -0.66, -0.2),
-    rest(2, 'bach', 36.9, 0.2, 0.4),
-    rest(3, 'bach', 35.4, 0.72, 0.8),
-    rest(4, 'hong', 36.7, 1.05, 0.6),
-    rest(5, 'hong', 34.9, -1.2, -0.7),
+    rest(1, 'bach', 35.42, 0, -0.2),
+    rest(2, 'bach', 36.55, 0.9, 0.4),
+    rest(3, 'bach', 35.5, -0.95, 0.8),
+    rest(4, 'hong', 37.05, 1.45, 0.6),
+    rest(5, 'hong', 34.7, -1.25, -0.7),
     rest(6, 'bach', dryEnd.x, dryEnd.y, 0.2),
-    rest(7, 'hong', 29.85, 0.55, -0.4),
-    rest(8, 'hong', 37.62, -0.9, 0.5),
+    rest(7, 'hong', 29.95, 0.7, -0.4),
+    rest(8, 'hong', 37.78, 0.55, 0.5),
   ];
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x + 0.5);
+  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x - 0.85);
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -187,6 +188,17 @@ function buildSweep(state) {
     return seedLane(31 + index, index === 1 ? 'bach' : 'hong', points.length > 3 ? points : bend(29, offset, 35, offset, 0.05));
   });
   state.lanesUsed = state.lanes.length;
+  state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
+  const rival = chooseAiShot({
+    thrower: 'bach',
+    personality: 'khoi',
+    stones: resting.map((stone) => ({ ...stone, vx: 0, vy: 0, moving: false })),
+    stonesThrown: 14,
+    delivery: null,
+    lanes: [],
+    difficulty: 'club',
+  }, mulberry32(state.seed));
+  state.rivalCall = rivalCallPhrase(rival.kind);
   const stone = state.delivery;
   if (stone) {
     for (let i = 0; i < 16; i++) {
@@ -240,7 +252,7 @@ function buildTakeout(state) {
     rest(2, 'bach', 36.33, py + 0.5, -0.4),
   ];
   const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
-    return secondAt >= 0 && steps >= secondAt + 20;
+    return secondAt >= 0 && steps >= secondAt + 6;
   });
   adopt(state, sim);
   state.stones.push(rest(3, 'hong', 34.72, 1.18, 0.4));
@@ -255,7 +267,7 @@ function buildTakeout(state) {
   state.marks = (sim.marks || []).slice(0, 2);
   const total = Math.max(1, sim.totalSteps || 1);
   const ticks = state.marks.map((mark) => mark.step / total);
-  const head = Math.min(0.98, ((sim.stopStep == null ? total : sim.stopStep) + 1) / total);
+  const head = ((sim.stopStep == null ? total : sim.stopStep) + 1) / total;
   state.replayBar = { head, ticks: ticks.length ? ticks : [0.42, 0.58], speed: 0.25 };
   state.banner = `DOUBLE TAKEOUT!  ·  ${state.hitSpeed.toFixed(2)} m/s`;
   state.shotLog = [
@@ -359,8 +371,10 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
   const dt = 1 / 40;
   let hogSweep = 0;
   let yHog = null;
+  let elapsed = 0;
   for (let i = 0; i < 2400 && delivery.moving && delivery.x < stopX; i++) {
     stepStoneMotion(delivery, dt, sweep, null);
+    elapsed += dt;
     if (delivery.x >= SHEET.hogX) {
       if (yHog == null) yHog = delivery.y;
       delivery.crossedHog = true;
@@ -372,7 +386,7 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
     }
   }
   delivery.handle = spin < 0 ? -1.35 : 1.15;
-  return { stones, delivery, trail, hogSweep, yHog };
+  return { stones, delivery, trail, hogSweep, yHog, elapsed };
 }
 
 function bend(x0, y0, x1, y1, bow) {

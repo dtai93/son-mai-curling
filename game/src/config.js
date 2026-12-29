@@ -117,9 +117,9 @@ export const SKIPS = [
   },
   {
     id: 'vang',
-    name: 'Skip Vàng',
-    title: 'The Hammer',
-    epithet: 'HAMMER',
+    name: 'Skip Lan',
+    title: 'The Gambler',
+    epithet: 'GAMBLER',
     style: 'hammer',
     noise: 0.045,
     take: 0.48,
@@ -137,13 +137,6 @@ export function weightLabel(t) {
   if (t < 0.54) return 'Draw';
   if (t < 0.78) return 'Hack';
   return 'Peel';
-}
-
-/** Three zones on the weight bar. Boundaries match weightLabel. */
-export function weightZone(t) {
-  if (t < 0.34) return 'GUARD';
-  if (t < 0.54) return 'DRAW';
-  return 'TAKEOUT';
 }
 
 export function otherTeam(team) {

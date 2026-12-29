@@ -1,6 +1,7 @@
 /** Top bar, call panel, bottom meters, replay bar, and the caption. */
 
-import { PALETTE, SHEET, SKIPS, TEAMS, weightZone } from './config.js';
+import { PALETTE, SHEET, SKIPS, TEAMS } from './config.js';
+import { weightZoneBounds } from './physics.js';
 import { CALLS, activeCall, callById, callOdds, rivalIntent } from './forecast.js';
 import { pathBend, shotPaths, winSeries, formatClock, commentaryLine } from './commentary.js';
 import { paintLineScore, remainingRocks } from './scoreboard.js';
@@ -133,7 +134,6 @@ export function paintHud(ctx, state) {
   ctx.lineWidth = 3;
   ctx.strokeRect(1.5, 617.5, 1277, 121);
   const call = activeCall(state);
-  const zone = weightZone(state.weight || 0);
   const pct = Math.round((state.weight || 0) * 100);
   text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 20, 624, 18, PALETTE.ink, 'left');
   paintWeightBar(ctx, state, 20, 658, 420, 22);
@@ -154,15 +154,19 @@ export function paintHud(ctx, state) {
 }
 
 function paintWeightBar(ctx, state, x, y, w, h, named) {
-  const cuts = [0, 0.34, 0.54, 1];
+  const bounds = weightZoneBounds();
+  const cuts = [0, bounds.draw, bounds.take, 1];
   const names = ['GUARD', 'DRAW', 'TAKEOUT'];
   const colors = ['#F3D2C9', '#F2D16B', '#E7D7C4'];
   for (let i = 0; i < 3; i++) {
     const a = x + cuts[i] * w;
     const b = x + cuts[i + 1] * w;
     ctx.fillStyle = colors[i];
-    ctx.fillRect(a, y, b - a, h);
-    if (named !== false && b - a > 70) text(ctx, names[i], a + 6, y + 2, 16, PALETTE.ink, 'left');
+    ctx.fillRect(a, y, Math.max(0, b - a), h);
+    if (named !== false && b - a > 36) {
+      const size = b - a < 88 ? 14 : 16;
+      text(ctx, names[i], (a + b) / 2, y + Math.max(0, (h - size) / 2 - 1), size, PALETTE.ink, 'center');
+    }
   }
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 2;
@@ -231,9 +235,20 @@ export function paintReplayBar(ctx, state) {
   const rawTicks = (bar.ticks || []).slice(0, 2);
   let shown = rawTicks.slice();
   let head = bar.head == null ? 0.5 : bar.head;
-  if (shown.length === 2 && Math.abs(shown[1] - shown[0]) < 0.15) {
-    shown = [0.3, 0.62];
-    head = 0.78;
+  if (shown.length === 2) {
+    const t0 = shown[0];
+    const t1 = shown[1];
+    const shown0 = 0.28;
+    const shown1 = 0.62;
+    if (head <= t1) {
+      const span = t1 - t0 || 1;
+      const u = Math.max(0, Math.min(1, (head - t0) / span));
+      head = shown0 + (shown1 - shown0) * u;
+    } else {
+      const after = (head - t1) / Math.max(0.004, 1 - t1);
+      head = Math.min(0.74, shown1 + 0.045 + Math.min(0.06, after * 0.05));
+    }
+    shown = [shown0, shown1];
   }
   roundRect(ctx, 24, 648, 36, 36, 8);
   ctx.fillStyle = PALETTE.lacquer;
@@ -343,7 +358,7 @@ export function paintTitle(ctx, state) {
   text(ctx, '2 PLAYERS', 1000, 270, 28, PALETTE.lacquer, 'left');
   text(ctx, 'Share one sheet', 1000, 314, 18, PALETTE.ink, 'left');
   button(state.ui && state.ui.buttons, 'local', 980, 200, 240, 220);
-  text(ctx, '1 MAI   2 KHÓI   3 VÀNG   4 TWO PLAYERS', 640, 460, 18, PALETTE.ink, 'center');
+  text(ctx, '1 MAI   2 KHÓI   3 LAN   4 TWO PLAYERS', 640, 460, 18, PALETTE.ink, 'center');
   const modes = [['EASY', 'easy'], ['CLUB', 'club'], ['MASTER', 'master']];
   for (let i = 0; i < modes.length; i++) {
     const on = (state.difficulty || 'club') === modes[i][1];
@@ -353,9 +368,10 @@ export function paintTitle(ctx, state) {
 }
 
 function roleOf(skip) {
+  if (skip.id === 'vang') return 'gambler';
   if (skip.style === 'draw') return 'drawer';
   if (skip.style === 'peel') return 'hitter';
-  return 'hammer';
+  return 'gambler';
 }
 
 export function paintNextCard(ctx, state) {

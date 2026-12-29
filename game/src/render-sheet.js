@@ -14,44 +14,57 @@ export function houseCamera(rect, focusX, drop) {
     ? rect.x + (rect.w - used) / 2
     : rect.x + rect.w / 2 - (anchor - xStart) * ppm;
   const midY = rect.y + rect.h / 2 + (drop || 0);
-  return makeCam(ppm, x0, midY, xStart, xEnd, rect);
+  const cam = makeCam(ppm, x0, midY, xStart, xEnd, rect);
+  cam.fillIce = true;
+  return cam;
 }
 
 export function fullCamera(rect) {
-  const xStart = SHEET.hackX - 0.55;
-  const xEnd = SHEET.backX + 0.25;
-  const span = xEnd - xStart;
-  const ppm = Math.min((rect.w - 28) / span, (rect.h - 28) / (SHEET.halfWidth * 2));
-  const used = span * ppm;
-  const x0 = rect.x + (rect.w - used) / 2;
-  const midY = rect.y + rect.h * 0.58;
-  return makeCam(ppm, x0, midY, xStart, xEnd, rect);
+  const board = 6;
+  const ppm = (rect.h - board * 2) / (SHEET.halfWidth * 2);
+  const xEnd = SHEET.backX + 0.15;
+  const xStart = xEnd - rect.w / ppm;
+  const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
+  cam.fillIce = true;
+  return cam;
+}
+
+export function replayCamera(rect) {
+  const ppm = 88;
+  const xEnd = SHEET.backX + 0.4;
+  const xStart = xEnd - rect.w / ppm;
+  const cam = makeCam(ppm, rect.x, rect.y + rect.h / 2, xStart, xEnd, rect);
+  cam.fillIce = true;
+  return cam;
 }
 
 export function stripCamera(rect) {
-  const xStart = 0.2;
-  const xEnd = SHEET.backBoard;
+  const xStart = SHEET.hackX - 0.35;
+  const xEnd = SHEET.backBoard + 0.15;
   const span = xEnd - xStart;
-  const ppm = Math.min((rect.w - 12) / span, (rect.h - 26) / (SHEET.halfWidth * 2));
-  const used = span * ppm;
-  const x0 = rect.x + (rect.w - used) / 2;
-  const midY = rect.y + rect.h * 0.62;
-  return makeCam(ppm, x0, midY, xStart, xEnd, rect);
+  const ppmX = (rect.w - 16) / span;
+  const ppmY = (rect.h - 28) / (SHEET.halfWidth * 2);
+  const cam = makeCam(ppmX, rect.x + 8, rect.y + 18 + (rect.h - 28) / 2, xStart, xEnd, rect, ppmY);
+  cam.strip = true;
+  return cam;
 }
 
-function makeCam(ppm, x0, midY, xStart, xEnd, rect) {
+function makeCam(ppmX, x0, midY, xStart, xEnd, rect, ppmY) {
+  const py = ppmY || ppmX;
   return {
-    ppm,
+    ppm: py,
+    ppmX,
+    ppmY: py,
     x0,
     midY,
     xStart,
     xEnd,
     rect,
     toScreen(x, y) {
-      return [x0 + (x - xStart) * ppm, midY - y * ppm];
+      return [x0 + (x - xStart) * ppmX, midY - y * py];
     },
     toWorld(sx, sy) {
-      return [xStart + (sx - x0) / ppm, (midY - sy) / ppm];
+      return [xStart + (sx - x0) / ppmX, (midY - sy) / py];
     },
   };
 }
@@ -66,20 +79,19 @@ export function paintStrip(ctx, state, rect) {
   const cam = stripCamera(rect);
   paintBed(ctx, cam, state, false);
   ctx.font = `700 14px ${SANS}`;
-  ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('FULL SHEET', rect.x + 10, rect.y + 6);
-  const tags = [
-    ['HACK', SHEET.hackX],
+  const topTags = [
     ['HOG', SHEET.nearHogX],
     ['HOG', SHEET.hogX],
     ['HOUSE', SHEET.teeX],
   ];
-  ctx.textAlign = 'center';
-  for (let i = 0; i < tags.length; i++) {
-    const [sx] = cam.toScreen(tags[i][1], 0);
-    ctx.fillText(tags[i][0], sx, rect.y + 6);
+  stripTag(ctx, 'FULL SHEET', rect.x + 8, rect.y + 4);
+  const hackX = cam.toScreen(SHEET.hackX, 0)[0] - 8;
+  stripTag(ctx, 'HACK', Math.max(rect.x + 8, hackX), rect.y + rect.h - 18);
+  for (let i = 0; i < topTags.length; i++) {
+    const sx = cam.toScreen(topTags[i][1], 0)[0] - 16;
+    stripTag(ctx, topTags[i][0], sx, rect.y + 4);
   }
   const trail = (state.activeTrail && state.activeTrail.points) || [];
   if (trail.length > 1) {
@@ -109,57 +121,96 @@ export function paintIceBed(ctx, cam, state, detailed) {
 }
 
 function paintBed(ctx, cam, state, detailed) {
-  const top = cam.toScreen(0, SHEET.halfWidth);
-  const bot = cam.toScreen(0, -SHEET.halfWidth);
-  const left = cam.toScreen(cam.xStart, 0)[0];
-  const right = cam.toScreen(cam.xEnd, 0)[0];
-  const y = top[1];
-  const h = bot[1] - top[1];
+  const rect = cam.rect;
+  let left;
+  let right;
+  let y;
+  let h;
+  if (cam.fillIce) {
+    left = rect.x;
+    right = rect.x + rect.w;
+    y = rect.y;
+    h = rect.h;
+  } else {
+    const top = cam.toScreen(0, SHEET.halfWidth);
+    const bot = cam.toScreen(0, -SHEET.halfWidth);
+    left = cam.toScreen(cam.xStart, 0)[0];
+    right = cam.toScreen(cam.xEnd, 0)[0];
+    y = top[1];
+    h = bot[1] - top[1];
+  }
   ctx.fillStyle = PALETTE.ice;
   ctx.fillRect(left, y, right - left, h);
   if (detailed) paintPebble(ctx, left, y, right - left, h, (state.seed || 1) + 3);
+  const board = 6;
   ctx.fillStyle = PALETTE.lacquer;
-  ctx.fillRect(left, y - 6, right - left, 6);
-  ctx.fillRect(left, y + h, right - left, 6);
+  ctx.fillRect(left, y, right - left, board);
+  ctx.fillRect(left, y + h - board, right - left, board);
   ctx.fillStyle = PALETTE.gold;
-  const dots = 14;
+  const dots = Math.max(10, Math.round((right - left) / 80));
   for (let i = 0; i < dots; i++) {
     const x = left + ((right - left) * (i + 0.5)) / dots;
     ctx.beginPath();
-    ctx.arc(x, y - 3, 1.4, 0, Math.PI * 2);
-    ctx.arc(x, y + h + 3, 1.4, 0, Math.PI * 2);
+    ctx.arc(x, y + board / 2, 1.5, 0, Math.PI * 2);
+    ctx.arc(x, y + h - board / 2, 1.5, 0, Math.PI * 2);
     ctx.fill();
   }
   if (detailed) {
     ctx.fillStyle = 'rgba(201, 162, 39, 0.16)';
     const a = cam.toScreen(SHEET.hogX, SHEET.sideLine);
     const b = cam.toScreen(SHEET.teeX, -SHEET.sideLine);
-    ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    const top = Math.max(y + board, Math.min(a[1], b[1]));
+    const bot = Math.min(y + h - board, Math.max(a[1], b[1]));
+    ctx.fillRect(a[0], top, b[0] - a[0], Math.max(0, bot - top));
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);
 }
 
+function stripTag(ctx, label, x, y) {
+  const tw = ctx.measureText(label).width + 6;
+  ctx.fillStyle = 'rgba(255,248,236,0.92)';
+  ctx.fillRect(x - 2, y, tw, 16);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.fillText(label, x, y + 1);
+}
+
 function paintRings(ctx, cam) {
-  const [cx, cy] = cam.toScreen(SHEET.teeX, 0);
+  paintHouse(ctx, cam, SHEET.teeX);
+  if (cam.strip) {
+    const mid = (SHEET.hackX + SHEET.backBoard) / 2;
+    paintHouse(ctx, cam, mid - (SHEET.teeX - mid));
+  }
+}
+
+function paintHouse(ctx, cam, teeX) {
+  const [cx, cy] = cam.toScreen(teeX, 0);
   const rings = [
     [SHEET.houseR, PALETTE.houseBlue],
     [SHEET.ring8, PALETTE.houseWhite],
     [SHEET.ring4, PALETTE.houseRed],
     [SHEET.buttonR, PALETTE.white],
   ];
+  const scale = cam.strip ? Math.min(cam.ppmX, cam.ppmY) : cam.ppm;
   for (let i = 0; i < rings.length; i++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, rings[i][0] * cam.ppm, 0, Math.PI * 2);
+    ctx.arc(cx, cy, rings[i][0] * scale, 0, Math.PI * 2);
     ctx.fillStyle = rings[i][1];
     ctx.fill();
-    ctx.lineWidth = Math.max(1, cam.ppm * 0.015);
+    ctx.lineWidth = Math.max(1, scale * 0.015);
     ctx.strokeStyle = PALETTE.houseLine;
     ctx.stroke();
   }
 }
 
 function paintRules(ctx, cam) {
+  ctx.strokeStyle = 'rgba(15, 47, 102, 0.45)';
+  ctx.lineWidth = Math.max(1.5, cam.ppm * 0.018);
+  const x0 = cam.xStart;
+  const x1 = Math.min(cam.xEnd, SHEET.backX);
+  along(ctx, cam, x0, x1, 0);
+  along(ctx, cam, x0, x1, SHEET.sideLine);
+  along(ctx, cam, x0, x1, -SHEET.sideLine);
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = Math.max(1.5, cam.ppm * 0.02);
   rule(ctx, cam, SHEET.nearHogX);
@@ -174,6 +225,15 @@ function paintRules(ctx, cam) {
   ctx.lineTo(bx + 8, by);
   ctx.moveTo(bx, by - 8);
   ctx.lineTo(bx, by + 8);
+  ctx.stroke();
+}
+
+function along(ctx, cam, x0, x1, y) {
+  const a = cam.toScreen(x0, y);
+  const b = cam.toScreen(x1, y);
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
   ctx.stroke();
 }
 

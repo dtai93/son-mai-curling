@@ -1,15 +1,15 @@
 /** Frame for the four scenes and the playable match. */
 
-import { PALETTE, SHEET } from './config.js';
+import { PALETTE } from './config.js';
 import { shotPaths, travelReadout } from './commentary.js';
 import { paintCup } from './cup.js';
 import { paintAimCards, paintCallPanel, paintCaption, paintCommentary, paintHud, paintNextCard, paintReplayBar, paintTitle, paintTop } from './hud.js';
 import { paintVignette } from './ice-texture.js';
 import { paintSpray } from './particles.js';
-import { paintAimLine, paintCrowd, paintSkip, paintSweepers } from './render-players.js';
+import { paintAimLine, paintCrowd, paintSkip, paintSweepers, reserveSweepers } from './render-players.js';
 import { paintFullLabels, paintIceLabels } from './render-house.js';
-import { fullCamera, houseCamera, paintIceBed, paintLanes, paintStrip } from './render-sheet.js';
-import { paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
+import { fullCamera, houseCamera, paintIceBed, paintLanes, paintStrip, replayCamera } from './render-sheet.js';
+import { paintMotion, paintPathTags, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, avoidRect, pill, ribbon } from './theme.js';
 
 const ICE = { x: 0, y: 190, w: 880, h: 420 };
@@ -39,7 +39,7 @@ export function renderFrame(ctx, state) {
   const aim = kind === 'aim';
   const replay = kind === 'replay';
   const iceRect = aim ? AIM_ICE : replay ? REPLAY_ICE : ICE;
-  const cam = aim ? fullCamera(iceRect) : houseCamera(iceRect, replay ? SHEET.teeX : null, replay ? 12 : 0);
+  const cam = aim ? fullCamera(iceRect) : replay ? replayCamera(REPLAY_ICE) : houseCamera(ICE, null, 16);
   const comment = replay ? { x: 10, y: 578, w: 860, h: 36 } : COMMENT;
   const headY = replay ? 192 : aim ? 196 : 198;
   state.ui = { buttons: [], view: { sheet: iceRect }, cam };
@@ -55,7 +55,7 @@ export function renderFrame(ctx, state) {
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillRect(0, 0, 1280, 800);
   paintTop(ctx, state);
-  if (!aim) paintStrip(ctx, state, STRIP);
+  paintStrip(ctx, state, STRIP);
   paintCrowd(ctx, CROWD);
   paintIceBed(ctx, cam, state, !aim);
   if (!aim) paintLanes(ctx, cam, state);
@@ -63,11 +63,13 @@ export function renderFrame(ctx, state) {
   if (aim) paintAimLine(ctx, cam, paths);
   else if (!replay) paintPaths(ctx, cam, state, paths, boxes);
   paintStones(ctx, cam, state);
+  paintMotion(ctx, cam, state);
   if (replay) paintStarbursts(ctx, cam, state.marks, state);
-  else paintMotion(ctx, cam, state);
+  if (!aim && !replay) reserveSweepers(cam, state, boxes);
   if (!aim && !replay) paintReadout(ctx, cam, state, travelReadout(state), boxes);
   paintSpray(ctx, cam, state);
   if (!aim) paintSweepers(ctx, cam, state, boxes);
+  if (!aim && !replay) paintPathTags(ctx, cam, state, paths, boxes);
   if (replay) {
     const marks = state.marks || [];
     for (let i = 0; i < marks.length && i < 2; i++) {
@@ -95,8 +97,9 @@ function paintLaneLabel(ctx, iceRect, boxes) {
   ctx.font = `700 16px ${SANS}`;
   const w = ctx.measureText(label).width + 14;
   const h = 24;
-  const bounds = { x: iceRect.x + 6, y: iceRect.y + 58, w: iceRect.w - 12, h: iceRect.h - 76 };
-  const [x, y] = avoidRect(iceRect.x + 12, iceRect.y + 86, w, h, boxes, bounds);
+  const floor = 556;
+  const bounds = { x: iceRect.x + 8, y: iceRect.y + 250, w: iceRect.w - 16, h: floor - (iceRect.y + 250) };
+  const [x, y] = avoidRect(iceRect.x + 10, floor - h, w, h, boxes, bounds);
   pill(ctx, label, x, y, 16, PALETTE.ink);
   if (boxes) boxes.push({ l: x, t: y, r: x + w, b: y + h });
 }
