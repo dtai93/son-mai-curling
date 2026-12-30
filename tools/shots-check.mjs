@@ -28,7 +28,7 @@ function checkAll() {
     const jpgPath = join(dir, `${shot.id}.jpg`);
     // A non-image beside the JPEGs makes buildDossier refuse the hall (4 renders only).
     // Dot names are the sidecars it skips. The painters wrote these boxes.
-    const jsonPath = join(dir, `.layout-${shot.id}.json`);
+    const jsonPath = join(root, 'tools', 'layouts', 'layout-' + shot.id + '.json');
     let layout = null;
     let jpg = null;
     try {
