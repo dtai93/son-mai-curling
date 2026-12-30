@@ -1,19 +1,30 @@
-/** Reads the four layout manifests; JPEG size/header/dimensions plus geometric QA. Fails closed. */
+/** Reads the four layout manifests; JPEG size/header/dimensions plus geometric QA. Fails closed.
+ *
+ * v6 layout: cover/aim are a full-width sheet (no top strip, no sidebar
+ * panel), replay is a zoomed house on the left with the analysis card on
+ * the right, cup is unchanged. Every rule reads the boxes the painters
+ * recorded in tools/layouts/layout-<shot>.json (layout-log.js), never
+ * assumed pixel positions, so a redesign only has to keep recording
+ * honest boxes. Boxes may carry a `kind` ('house', 'ghost', 'star',
+ * 'analysis-panel', 'mini-house-before/after'); where a painter does not
+ * tag one yet, the house/ghost/stars are recognised by shape instead.
+ */
 
-import { spawnSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dir = join(root, 'screenshots');
+const layoutsDir = join(root, 'tools', 'layouts');
 const JPEG_MAX = 235520;
+const FRAME_W = 1280;
+const FRAME_H = 800;
 const SHOTS = [
-  { id: '1-cover', paths: ['swept', 'unswept'] },
-  { id: '2-aim', paths: ['aim'] },
-  { id: '3-replay', paths: ['replay'] },
-  { id: '4-cup', paths: [] },
+  { id: '1-cover', kind: 'cover', paths: ['swept', 'unswept'] },
+  { id: '2-aim', kind: 'aim', paths: ['aim'] },
+  { id: '3-replay', kind: 'replay', paths: ['replay'] },
+  { id: '4-cup', kind: 'cup', paths: [] },
 ];
 
 export function assertShotScenes() {
@@ -23,12 +34,13 @@ export function assertShotScenes() {
 
 function checkAll() {
   const fails = [];
+  checkDirs(fails);
   for (let i = 0; i < SHOTS.length; i++) {
     const shot = SHOTS[i];
     const jpgPath = join(dir, `${shot.id}.jpg`);
-    // A non-image beside the JPEGs makes buildDossier refuse the hall (4 renders only).
-    // Dot names are the sidecars it skips. The painters wrote these boxes.
-    const jsonPath = join(root, 'tools', 'layouts', 'layout-' + shot.id + '.json');
+    // Sidecars live in tools/layouts only: a non-image beside the JPEGs
+    // makes buildDossier refuse the hall (4 renders only).
+    const jsonPath = join(layoutsDir, 'layout-' + shot.id + '.json');
     let layout = null;
     let jpg = null;
     try {
@@ -43,49 +55,81 @@ function checkAll() {
     }
     if (!layout || !jpg) continue;
     if (jpg.length >= JPEG_MAX) fails.push(`${shot.id} jpeg-size ${jpg.length}`);
-    if (jpg.length < 3 || jpg[0] !== 255 || jpg[1] !== 216 || jpg[2] !== 255) fails.push(`${shot.id} jpeg-header`);
-    checkLayout(shot, layout, fails);
-    try {
-      checkEmptyBlocks(shot, jpgPath, layout, fails);
-    } catch (err) {
-      fails.push(`${shot.id} blank-block ${err.message}`);
+    if (jpg.length < 3 || jpg[0] !== 255 || jpg[1] !== 216 || jpg[2] !== 255) {
+      fails.push(`${shot.id} jpeg-header`);
+    } else {
+      const size = jpegSize(jpg);
+      if (!size || size.w !== FRAME_W || size.h !== FRAME_H) {
+        fails.push(`${shot.id} jpeg-size-px ${size ? `${size.w}x${size.h}` : 'unparsed'}`);
+      }
     }
+    checkLayout(shot, layout, fails);
   }
   return fails;
 }
 
-function checkLayout(shot, layout, fails) {
-  const main = (layout.main && layout.main.stones) || [];
-  const strip = (layout.strip && layout.strip.stones) || [];
-  const mainLabels = (layout.main && layout.main.labels) || [];
-  const stripLabels = (layout.strip && layout.strip.labels) || [];
-  stonePairs(shot.id, 'main', main, fails);
-  stonePairs(shot.id, 'strip', strip, fails);
-  if (shot.id !== '4-cup' && teamsOf(main) !== teamsOf(strip)) {
-    fails.push(`${shot.id} strip-stones main ${teamsOf(main)} strip ${teamsOf(strip)}`);
-  }
-  const thrower = layout.thrower;
-  for (let i = 0; i < main.length; i++) {
-    if (main[i].delivered && main[i].team !== thrower) {
-      fails.push(`${shot.id} thrower-colour delivered ${main[i].team} thrower ${thrower}`);
+// screenshots/ holds exactly the four JPEGs (no dotfiles, no sidecars);
+// tools/layouts/ holds exactly the four layout sidecars, and no
+// layout-*.json turns up anywhere else it would be picked up from.
+function checkDirs(fails) {
+  const wantShots = SHOTS.map((shot) => `${shot.id}.jpg`).sort();
+  const wantLayouts = SHOTS.map((shot) => `layout-${shot.id}.json`).sort();
+  checkDir(dir, wantShots, 'screenshots', fails);
+  checkDir(layoutsDir, wantLayouts, 'tools/layouts', fails);
+  const stray = [root, join(root, 'tools')];
+  for (let i = 0; i < stray.length; i++) {
+    let names = [];
+    try {
+      names = readdirSync(stray[i]);
+    } catch (err) {
+      fails.push(`sidecar-dir ${stray[i]} ${err.message}`);
+      continue;
     }
-  }
-  for (let i = 0; i < strip.length; i++) {
-    if (strip[i].delivered && strip[i].team !== thrower) {
-      fails.push(`${shot.id} thrower-colour strip delivered ${strip[i].team} thrower ${thrower}`);
-    }
-  }
-  labelHits(shot.id, 'main', mainLabels, main, fails);
-  labelHits(shot.id, 'strip', stripLabels, strip, fails);
-  const labels = mainLabels.concat(stripLabels);
-  for (let i = 0; i < labels.length; i++) {
-    for (let j = i + 1; j < labels.length; j++) {
-      if (boxBox(labels[i], labels[j])) {
-        fails.push(`${shot.id} label-overlap ${boxText(labels[i])} ${boxText(labels[j])}`);
+    for (let j = 0; j < names.length; j++) {
+      if (/^layout-.*\.json$/.test(names[j])) {
+        fails.push(`sidecar-stray ${join(stray[i], names[j])} belongs in tools/layouts`);
       }
     }
   }
-  const paths = (layout.main && layout.main.paths) || {};
+}
+
+function checkDir(path, want, label, fails) {
+  let names = null;
+  try {
+    names = readdirSync(path).sort();
+  } catch (err) {
+    fails.push(`${label} dir ${err.message}`);
+    return;
+  }
+  for (let i = 0; i < names.length; i++) {
+    if (names[i].startsWith('.')) fails.push(`${label} dotfile ${names[i]}`);
+  }
+  if (names.join(',') !== want.join(',')) {
+    fails.push(`${label} contents [${names.join(',')}] want [${want.join(',')}]`);
+  }
+}
+
+function checkLayout(shot, layout, fails) {
+  const main = layout.main || {};
+  const stones = Array.isArray(main.stones) ? main.stones : [];
+  const labels = Array.isArray(main.labels) ? main.labels : [];
+  const boxes = Array.isArray(main.boxes) ? main.boxes : [];
+  const sheet = normBox(layout.sheet);
+  const house = houseBox(boxes);
+
+  // Stones never overlap, and the moving/delivered stone is always the
+  // thrower's colour. (v5 also compared a top strip against the main
+  // view; v6 cover/aim have no strip, so there is nothing to match.)
+  stonePairs(shot.id, stones, fails);
+  const thrower = layout.thrower;
+  for (let i = 0; i < stones.length; i++) {
+    if ((stones[i].moving || stones[i].delivered) && stones[i].team !== thrower) {
+      fails.push(`${shot.id} thrower-colour ${stones[i].moving ? 'moving' : 'delivered'} ${stones[i].team} thrower ${thrower}`);
+    }
+  }
+
+  // Curled paths: every named trace sags well off its chord.
+  const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
   for (let i = 0; i < shot.paths.length; i++) {
     const name = shot.paths[i];
     const pts = paths[name];
@@ -94,78 +138,190 @@ function checkLayout(shot, layout, fails) {
       fails.push(`${shot.id} path-sag ${name} ${dev.toFixed(2)}`);
     }
   }
-}
 
-function teamsOf(stones) {
-  return stones.map((stone) => stone.team).sort().join(',');
-}
-
-function stonePairs(shot, view, stones, fails) {
-  for (let i = 0; i < stones.length; i++) {
-    for (let j = i + 1; j < stones.length; j++) {
-      const a = stones[i];
-      const b = stones[j];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const need = a.r + b.r + 2;
-      if (dist < need) {
-        fails.push(`${shot} stone-overlap ${view} ${a.team}@${a.x},${a.y} ${b.team}@${b.x},${b.y} ${dist.toFixed(1)}<${need.toFixed(1)}`);
-      }
-    }
+  let ghost = null;
+  if (shot.kind === 'cover' || shot.kind === 'aim') {
+    checkFullWidth(shot, layout, sheet, house, fails);
+    if (shot.kind === 'aim') ghost = checkGhost(shot, labels, boxes, house, fails);
+  } else if (shot.kind === 'replay') {
+    checkReplay(shot, layout, sheet, house, labels, boxes, fails);
+  } else if (shot.kind === 'cup') {
+    checkCup(shot, layout, sheet, house, stones, fails);
   }
-}
 
-function labelHits(shot, view, labels, stones, fails) {
+  // No label overlaps another label or a stone. The aim ghost is a stone
+  // marker, not text, so it is exempt from the label-vs-stone half (its
+  // placement inside the house is checked in checkGhost); it still may
+  // not cover a real label.
+  labelHits(shot.id, labels, stones, ghost, fails);
   for (let i = 0; i < labels.length; i++) {
-    for (let j = 0; j < stones.length; j++) {
-      if (boxDisc(labels[i], stones[j])) {
-        fails.push(`${shot} label-overlap ${view} ${boxText(labels[i])} stone ${stones[j].team}@${stones[j].x},${stones[j].y}`);
+    for (let j = i + 1; j < labels.length; j++) {
+      if (boxBox(labels[i], labels[j])) {
+        fails.push(`${shot.id} label-overlap ${boxText(labels[i])} ${boxText(labels[j])}`);
       }
     }
   }
 }
 
-function boxText(box) {
-  return `${box.l},${box.t},${box.r},${box.b}`;
-}
-
-function boxBox(a, b) {
-  return a.l < b.r - 0.6 && a.r > b.l + 0.6 && a.t < b.b - 0.6 && a.b > b.t + 0.6;
-}
-
-function boxDisc(box, disc) {
-  const x = Math.max(box.l, Math.min(disc.x, box.r));
-  const y = Math.max(box.t, Math.min(disc.y, box.b));
-  const r = Math.max(0, disc.r - 0.4);
-  return (x - disc.x) * (x - disc.x) + (y - disc.y) * (y - disc.y) < r * r;
-}
-
-function sag(pts) {
-  if (!pts || pts.length < 3) return 0;
-  const a = pts[0];
-  const b = pts[pts.length - 1];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy) || 1;
-  let max = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const d = Math.abs((pts[i][0] - a[0]) * dy - (pts[i][1] - a[1]) * dx) / len;
-    if (d > max) max = d;
+// Cover/aim v6: one full-width sheet, no strip, no sidebar, house big
+// enough to read (>= 280px across). "Full width" is measured off the
+// recorded sheet box: it must span at least 90% of the frame and reach
+// towards both edges, which the v5 sheet (ending where the sidebar
+// began) cannot do, whatever margins the redesign picks.
+function checkFullWidth(shot, layout, sheet, house, fails) {
+  const strip = layout.strip || {};
+  const stripCount = ['stones', 'labels', 'boxes']
+    .reduce((n, key) => n + (Array.isArray(strip[key]) ? strip[key].length : 0), 0);
+  if (stripCount > 0) fails.push(`${shot.id} strip-present ${stripCount} recorded boxes, v6 has no strip`);
+  if (!sheet) {
+    fails.push(`${shot.id} sheet-missing`);
+  } else if (sheet.r - sheet.l < FRAME_W * 0.9 || sheet.l > 64 || sheet.r < FRAME_W - 64) {
+    fails.push(`${shot.id} sheet-not-full-width ${boxText(sheet)}`);
   }
-  return max;
+  if (!house) {
+    fails.push(`${shot.id} house-missing`);
+  } else if (house.r - house.l < 280) {
+    fails.push(`${shot.id} house-diameter ${(house.r - house.l).toFixed(1)} < 280`);
+  }
 }
 
-// Empty-block rule, geometric (no pixel std-dev): a 200x150 window sliding
-// step 10 inside the sheet area only is blank when no recorded stone,
-// figure, path, label or house box intersects it. decodeJpeg is kept only
-// for the dimension check.
-function checkEmptyBlocks(shot, jpgPath, layout, fails) {
-  const decoded = decodeJpeg(jpgPath);
-  if (decoded.w !== 1280 || decoded.h !== 800) {
-    fails.push(`${shot.id} jpeg-size-px ${decoded.w}x${decoded.h}`);
+// Aim ghost: the forecast stop marker must sit inside the house. It is
+// recorded as a square label (or a kind:'ghost' box); pick the square
+// candidate nearest the house centre and require its centre inside the
+// house circle.
+function checkGhost(shot, labels, boxes, house, fails) {
+  if (!house) return null;
+  const cx = (house.l + house.r) / 2;
+  const cy = (house.t + house.b) / 2;
+  const radius = (house.r - house.l) / 2;
+  const tagged = boxes.concat(labels).filter((box) => box && box.kind === 'ghost');
+  const candidates = tagged.length ? tagged : labels.filter((box) => isSquare(box, 35, 100));
+  let ghost = null;
+  let best = Infinity;
+  for (let i = 0; i < candidates.length; i++) {
+    const box = normBox(candidates[i]);
+    if (!box) continue;
+    const dist = Math.hypot((box.l + box.r) / 2 - cx, (box.t + box.b) / 2 - cy);
+    if (dist < best) {
+      best = dist;
+      ghost = box;
+    }
+  }
+  if (!ghost) {
+    fails.push(`${shot.id} ghost-missing no square ghost marker recorded`);
+    return null;
+  }
+  if (best > radius) {
+    fails.push(`${shot.id} ghost-outside-house centre ${best.toFixed(1)}px from tee, house radius ${radius.toFixed(1)}`);
+  }
+  return ghost;
+}
+
+// Replay v6: zoomed house on the left, analysis card on the right, two
+// impact stars on the collisions, no star covering a label (TEE/BACK).
+// The teal exit arrows themselves are painted from the recorded flight
+// traces in render-stones.js and are not written to the sidecar, so the
+// exact-arrow half is verified in code (flightPolys keeps pts[0], the
+// BEFORE spot, untrimmed); here we pin everything the sidecar does
+// record: delivery trace (path-sag above), stars, house, card.
+function checkReplay(shot, layout, sheet, house, labels, boxes, fails) {
+  if (!sheet) fails.push(`${shot.id} sheet-missing`);
+  if (!house) {
+    fails.push(`${shot.id} house-missing`);
+  } else if (house.r - house.l < 340) {
+    fails.push(`${shot.id} house-not-zoomed diameter ${(house.r - house.l).toFixed(1)} < 340`);
+  }
+
+  const taggedStars = boxes.filter((box) => box && box.kind === 'star');
+  const stars = (taggedStars.length ? taggedStars : boxes.filter((box) => isSquare(box, 20, 45)))
+    .map(normBox)
+    .filter(Boolean);
+  if (stars.length !== 2) {
+    fails.push(`${shot.id} stars ${stars.length} recorded, want exactly 2 (collisions 1 and 2)`);
+  }
+  for (let i = 0; i < stars.length; i++) {
+    const cx = (stars[i].l + stars[i].r) / 2;
+    const cy = (stars[i].t + stars[i].b) / 2;
+    if (sheet && (cx < sheet.l || cx > sheet.r || cy < sheet.t || cy > sheet.b)) {
+      fails.push(`${shot.id} star-off-sheet ${boxText(stars[i])}`);
+    }
+    for (let j = 0; j < labels.length; j++) {
+      if (boxBox(stars[i], labels[j])) {
+        fails.push(`${shot.id} star-label-overlap ${boxText(stars[i])} ${boxText(labels[j])}`);
+      }
+    }
+    for (let j = i + 1; j < stars.length; j++) {
+      const dist = Math.hypot(cx - (stars[j].l + stars[j].r) / 2, cy - (stars[j].t + stars[j].b) / 2);
+      if (dist < 20) fails.push(`${shot.id} stars-coincide ${dist.toFixed(1)}px apart`);
+    }
+  }
+
+  // Right-hand analysis card with its BEFORE/AFTER mini houses inside
+  // it, BEFORE left of AFTER, both the same size. Recorded by
+  // analysis.js as kind-tagged boxes.
+  const panel = kindBox(boxes, 'analysis-panel');
+  const before = kindBox(boxes, 'mini-house-before');
+  const after = kindBox(boxes, 'mini-house-after');
+  if (!panel) {
+    fails.push(`${shot.id} analysis-panel-missing`);
+  } else {
+    if (panel.l < FRAME_W / 2 || panel.r > FRAME_W + 1 || panel.r - panel.l < 300) {
+      fails.push(`${shot.id} analysis-panel-not-right-card ${boxText(panel)}`);
+    }
+    if (sheet && sheet.r > panel.l + 24) {
+      fails.push(`${shot.id} sheet-under-panel sheet r ${sheet.r} panel l ${panel.l}`);
+    }
+    if (house && (house.l + house.r) / 2 > panel.l) {
+      fails.push(`${shot.id} house-under-panel house centre ${(house.l + house.r) / 2} panel l ${panel.l}`);
+    }
+  }
+  if (!before || !after) {
+    fails.push(`${shot.id} mini-houses-missing before ${!!before} after ${!!after}`);
+  } else {
+    if (panel && (!inside(before, panel) || !inside(after, panel))) {
+      fails.push(`${shot.id} mini-house-outside-panel before ${boxText(before)} after ${boxText(after)} panel ${boxText(panel)}`);
+    }
+    if (before.r > after.l) fails.push(`${shot.id} mini-houses-order before r ${before.r} after l ${after.l}`);
+    if (Math.abs((before.r - before.l) - (after.r - after.l)) > 1) {
+      fails.push(`${shot.id} mini-houses-size before ${before.r - before.l} after ${after.r - after.l}`);
+    }
+  }
+
+  checkEmptyBlocks(shot, layout, sheet, fails);
+}
+
+// Cup, preserved from v5: no sheet, final-house stones recorded in the
+// main view, none overlapping (stonePairs above), all of them in or
+// touching the final house (recorded by cup.js as kind:'house').
+function checkCup(shot, layout, sheet, house, stones, fails) {
+  if (layout.sheet != null || sheet) fails.push(`${shot.id} sheet-present cup has no sheet`);
+  if (stones.length < 3) fails.push(`${shot.id} cup-stones ${stones.length} recorded, want at least 3`);
+  if (!house) {
+    fails.push(`${shot.id} house-missing final house not recorded`);
     return;
   }
-  const sheet = sheetRect(shot, layout, decoded, fails);
-  if (!sheet) return; // no sheet (cup): skip; malformed sheet already failed
+  if (house.r - house.l < 180) {
+    fails.push(`${shot.id} house-diameter ${(house.r - house.l).toFixed(1)} < 180`);
+  }
+  const cx = (house.l + house.r) / 2;
+  const cy = (house.t + house.b) / 2;
+  const radius = (house.r - house.l) / 2;
+  for (let i = 0; i < stones.length; i++) {
+    const dist = Math.hypot(stones[i].x - cx, stones[i].y - cy);
+    if (dist > radius + stones[i].r) {
+      fails.push(`${shot.id} cup-stone-outside-house ${stones[i].team}@${stones[i].x},${stones[i].y} ${dist.toFixed(1)} > ${(radius + stones[i].r).toFixed(1)}`);
+    }
+  }
+}
+
+// Empty-block rule, geometric (no pixel std-dev): a 200x150 window
+// sliding step 10 inside the sheet is blank when no recorded stone,
+// figure, path, label or house box intersects it. Replay only in v6:
+// the zoomed house should fill its sheet, while a full-width cover/aim
+// sheet legitimately has open ice at the hack end, so the v5 rule
+// (measured inside the old sidebar-narrowed sheet) would false-fail it.
+function checkEmptyBlocks(shot, layout, sheet, fails) {
+  if (!sheet) return;
   const boxes = occupancyBoxes(layout);
   const winW = 200;
   const winH = 150;
@@ -193,40 +349,115 @@ function coord(n) {
   return Number(n.toFixed(1));
 }
 
-// Sheet rect from layout.sheet (noteSheet). Explicit sheet:null means the
-// scene has no sheet (cup) and the empty check is skipped, never a
-// false fail; the 4-cup guard covers its pre-noteSheet sidecars too.
-// Old sidecars with no sheet key at all fall back to game top/bottom at
-// full width, with occupancy from stones+labels+paths alone.
-function sheetRect(shot, layout, decoded, fails) {
-  const hasSheet = Object.prototype.hasOwnProperty.call(layout, 'sheet');
-  if (layout.sheet == null && (hasSheet || shot.id === '4-cup')) return null;
-  let sheet = normBox(layout.sheet);
-  if (!sheet) {
-    if (layout.sheet != null) {
-      fails.push(`${shot.id} blank-block sheet-malformed`);
-      return null;
+// The house box: kind:'house' when the painter tags it, else the
+// largest roughly-square recorded box (lane/figure boxes are long and
+// thin, stars are small squares).
+function houseBox(boxes) {
+  const tagged = kindBox(boxes, 'house');
+  if (tagged) return tagged;
+  let best = null;
+  for (let i = 0; i < boxes.length; i++) {
+    // Kind-tagged boxes are something else (the analysis card is a
+    // near-square larger than the house); only untagged boxes qualify.
+    if (boxes[i] && boxes[i].kind) continue;
+    const box = normBox(boxes[i]);
+    if (!box || !isSquare(box, 100, FRAME_W)) continue;
+    if (!best || box.r - box.l > best.r - best.l) best = box;
+  }
+  return best;
+}
+
+function kindBox(boxes, kind) {
+  for (let i = 0; i < boxes.length; i++) {
+    if (boxes[i] && boxes[i].kind === kind) return normBox(boxes[i]);
+  }
+  return null;
+}
+
+function isSquare(box, minSide, maxSide) {
+  const norm = normBox(box);
+  if (!norm) return false;
+  const w = norm.r - norm.l;
+  const h = norm.b - norm.t;
+  return w >= minSide && w <= maxSide && h >= minSide && h <= maxSide && Math.abs(w - h) <= Math.max(2, w * 0.08);
+}
+
+function inside(box, outer) {
+  return box.l >= outer.l - 1 && box.t >= outer.t - 1 && box.r <= outer.r + 1 && box.b <= outer.b + 1;
+}
+
+function stonePairs(shot, stones, fails) {
+  for (let i = 0; i < stones.length; i++) {
+    for (let j = i + 1; j < stones.length; j++) {
+      const a = stones[i];
+      const b = stones[j];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const need = a.r + b.r + 2;
+      if (dist < need) {
+        fails.push(`${shot} stone-overlap ${a.team}@${a.x},${a.y} ${b.team}@${b.x},${b.y} ${dist.toFixed(1)}<${need.toFixed(1)}`);
+      }
     }
-    const top = layout.game && Number.isFinite(layout.game.top) ? layout.game.top : 150;
-    const bottom = layout.game && Number.isFinite(layout.game.bottom) ? layout.game.bottom : 748;
-    sheet = { l: 0, t: top, r: decoded.w, b: bottom };
   }
-  sheet = {
-    l: Math.max(0, sheet.l),
-    t: Math.max(0, sheet.t),
-    r: Math.min(decoded.w, sheet.r),
-    b: Math.min(decoded.h, sheet.b),
-  };
-  if (!(sheet.r > sheet.l) || !(sheet.b > sheet.t)) {
-    fails.push(`${shot.id} blank-block sheet-malformed`);
-    return null;
+}
+
+function labelHits(shot, labels, stones, ghost, fails) {
+  for (let i = 0; i < labels.length; i++) {
+    if (ghost && sameBox(labels[i], ghost)) continue;
+    for (let j = 0; j < stones.length; j++) {
+      if (boxDisc(labels[i], stones[j])) {
+        fails.push(`${shot} label-overlap ${boxText(labels[i])} stone ${stones[j].team}@${stones[j].x},${stones[j].y}`);
+      }
+    }
   }
-  return sheet;
+}
+
+function sameBox(a, b) {
+  const norm = normBox(a);
+  return !!norm && norm.l === b.l && norm.t === b.t && norm.r === b.r && norm.b === b.b;
+}
+
+function boxText(box) {
+  const norm = normBox(box) || box;
+  return `${norm.l},${norm.t},${norm.r},${norm.b}`;
+}
+
+function boxBox(a, b) {
+  const x = normBox(a);
+  const y = normBox(b);
+  if (!x || !y) return false;
+  return x.l < y.r - 0.6 && x.r > y.l + 0.6 && x.t < y.b - 0.6 && x.b > y.t + 0.6;
+}
+
+function boxDisc(box, disc) {
+  const norm = normBox(box);
+  if (!norm) return false;
+  const x = Math.max(norm.l, Math.min(disc.x, norm.r));
+  const y = Math.max(norm.t, Math.min(disc.y, norm.b));
+  const r = Math.max(0, disc.r - 0.4);
+  return (x - disc.x) * (x - disc.x) + (y - disc.y) * (y - disc.y) < r * r;
+}
+
+function sag(pts) {
+  if (!pts || pts.length < 3) return 0;
+  const a = pointOf(pts[0]);
+  const b = pointOf(pts[pts.length - 1]);
+  if (!a || !b) return 0;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  let max = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pointOf(pts[i]);
+    if (!pt) continue;
+    const d = Math.abs((pt[0] - a[0]) * dy - (pt[1] - a[1]) * dx) / len;
+    if (d > max) max = d;
+  }
+  return max;
 }
 
 // Everything recorded in the main view that makes a window non-empty:
 // stones (disc -> box), labels, generic boxes (figures/house via
-// noteBox), a standalone house box if recorded, and path points.
+// noteBox), and path points.
 function occupancyBoxes(layout) {
   const main = layout.main || {};
   const boxes = [];
@@ -239,7 +470,6 @@ function occupancyBoxes(layout) {
   }
   pushBoxes(boxes, main.labels);
   pushBoxes(boxes, main.boxes);
-  pushBoxes(boxes, [layout.house, layout.houseBox, main.house, main.houseBox]);
   const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
   const names = Object.keys(paths);
   for (let i = 0; i < names.length; i++) addPathBoxes(boxes, paths[names[i]]);
@@ -310,46 +540,32 @@ function areaBox(l, t, r, b) {
   return r > l && b > t ? { l, t, r, b } : null;
 }
 
-function decodeJpeg(jpgPath) {
-  const temp = mkdtempSync(join(tmpdir(), 'sonmai-jpg-'));
-  const raw = join(temp, 'px.raw');
-  const ps1 = join(temp, 'dec.ps1');
-  const jpg = jpgPath.replace(/'/g, "''");
-  const out = raw.replace(/'/g, "''");
-  writeFileSync(ps1, `
-Add-Type -AssemblyName System.Drawing
-$img = [System.Drawing.Bitmap]::FromFile('${jpg}')
-if ($img.Width -ne 1280 -or $img.Height -ne 800) {
-  Write-Error ("size " + $img.Width + "x" + $img.Height)
-  exit 1
-}
-$bmp = New-Object System.Drawing.Bitmap 1280, 800
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.DrawImage($img, 0, 0, 1280, 800)
-$g.Dispose()
-$rect = New-Object System.Drawing.Rectangle 0, 0, 1280, 800
-$mode = [System.Drawing.Imaging.ImageLockMode]::ReadOnly
-$fmt = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb
-$data = $bmp.LockBits($rect, $mode, $fmt)
-$stride = [int]$data.Stride
-$bytes = New-Object byte[] ($stride * 800)
-[System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
-$bmp.UnlockBits($data)
-[System.IO.File]::WriteAllBytes('${out}', $bytes)
-$img.Dispose()
-$bmp.Dispose()
-Write-Output $stride
-`);
-  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8' });
-  if (result.status !== 0) {
-    rmSync(temp, { recursive: true, force: true });
-    throw new Error((result.stderr || result.stdout || 'decode failed').trim());
+// Frame dimensions from the JPEG SOF segment. Pure JS: the v5 check
+// shelled out to Windows PowerShell/System.Drawing just for this, which
+// fails closed on any non-Windows runner.
+function jpegSize(buf) {
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 255) return null;
+    let marker = buf[i + 1];
+    while (marker === 255 && i + 2 < buf.length) {
+      i += 1;
+      marker = buf[i + 1];
+    }
+    if (marker === 216 || marker === 217 || (marker >= 208 && marker <= 215) || marker === 1) {
+      i += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2 || i + 2 + len > buf.length) return null;
+    const isSof = marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+    if (isSof) {
+      return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    }
+    if (marker === 218) return null; // SOS before any SOF: no dimensions
+    i += 2 + len;
   }
-  const stride = Number(String(result.stdout).trim().split(/\s+/).pop());
-  const bytes = readFileSync(raw);
-  rmSync(temp, { recursive: true, force: true });
-  if (!Number.isFinite(stride) || stride < 1280 * 3) throw new Error(`stride ${result.stdout}`);
-  return { bytes, stride, w: 1280, h: 800 };
+  return null;
 }
 
 function main() {

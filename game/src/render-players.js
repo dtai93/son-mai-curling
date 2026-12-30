@@ -66,6 +66,38 @@ export function sweeperSpots(cam, state) {
   const stone = state.delivery;
   if (!stone || !stone.alive || !state.sweeping) return null;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  if (cam.v6) {
+    // Staggered pair shifted back off the house: lead sweeper above the
+    // line with broom ahead of the stone, second below the guard with
+    // broom ahead of the stone too. Both figures and both broom heads
+    // stay outside the house circle, so HURRY HARD above the lead figure
+    // also clears the call card. Falls through to the search if either
+    // box would hit a stone, leave the sheet, or touch the house (live
+    // play, other stone positions).
+    const r0 = drawnRadius(cam, stone);
+    const custom = {
+      upper: {
+        x: sx - 6, y: sy - 128, angle: 0.05, face: 1, side: 1, scale: 1,
+        hands: [[14, -20], [34, -14]],
+        broom: [sx + 32, sy - 64], broomAngle: 1.0, broomPad: 7, bodyPad: 3,
+      },
+      lower: {
+        x: sx - 42, y: sy + 152, angle: 0.08, face: 1, side: -1, scale: 1,
+        hands: [[14, 20], [34, 14]],
+        broom: [sx + 34, sy + 146], broomAngle: -1.0, broomPad: 7, bodyPad: 3,
+      },
+      sx, sy, r: r0,
+    };
+    const discs0 = realStoneDiscs(cam, state);
+    const bounds0 = { x: cam.rect.x + 4, y: cam.rect.y + 4, w: cam.rect.w - 8, h: cam.rect.h - 8 };
+    const upBox = figureBox(custom.upper);
+    const loBox = figureBox(custom.lower);
+    if (
+      boxInside(upBox, bounds0) && boxInside(loBox, bounds0) &&
+      !boxHitsDiscs(upBox, discs0, 3) && !boxHitsDiscs(loBox, discs0, 3) &&
+      spotOutsideHouse(cam, custom.upper) && spotOutsideHouse(cam, custom.lower)
+    ) return custom;
+  }
   const r = drawnRadius(cam, stone);
   const speed = Math.hypot(stone.vx, stone.vy) || 1;
   let ax = stone.vx / speed;
@@ -128,6 +160,7 @@ export function sweeperSpots(cam, state) {
     return { upper: make(-1), lower: make(1), sx, sy, r };
   };
   let relaxed = null;
+  let insideHouse = null;
   for (const t of tries) {
     const spots = build(t);
     const up = figureBox(spots.upper);
@@ -135,9 +168,38 @@ export function sweeperSpots(cam, state) {
     const clear = !boxHitsDiscs(up, discs, 3) && !boxHitsDiscs(lo, discs, 3);
     if (!clear) continue;
     if (!relaxed) relaxed = spots;
-    if (boxInside(up, bounds) && boxInside(lo, bounds)) return spots;
+    if (boxInside(up, bounds) && boxInside(lo, bounds)) {
+      if (spotOutsideHouse(cam, spots.upper) && spotOutsideHouse(cam, spots.lower)) return spots;
+      if (!insideHouse) insideHouse = spots;
+    }
   }
-  return relaxed || build(tries[0]);
+  return insideHouse || relaxed || build(tries[0]);
+}
+
+/** Figure body corners and broom-head corners all outside the house
+ * circle (screen space; cam.ppm is the circle scale on the v6 sheet). */
+function spotOutsideHouse(cam, spot) {
+  const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
+  const hr = SHEET.houseR * cam.ppm;
+  const angle = spot.angle || 0;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  for (const [lx, ly] of [[-48, -30], [47, -30], [47, 30], [-48, 30]]) {
+    const wx = spot.x + lx * cos - ly * sin;
+    const wy = spot.y + lx * sin + ly * cos;
+    if (Math.hypot(wx - hx, wy - hy) < hr) return false;
+  }
+  if (spot.broom) {
+    const ba = spot.broomAngle == null ? angle : spot.broomAngle;
+    const bc = Math.cos(ba);
+    const bs = Math.sin(ba);
+    for (const [lx, ly] of [[-23, -7.5], [23, -7.5], [23, 7.5], [-23, 7.5]]) {
+      const wx = spot.broom[0] + lx * bc - ly * bs;
+      const wy = spot.broom[1] + lx * bs + ly * bc;
+      if (Math.hypot(wx - hx, wy - hy) < hr) return false;
+    }
+  }
+  return true;
 }
 
 export function sweeperFigureBox(spot) {
@@ -547,9 +609,11 @@ export function paintSkip(ctx, cam, state, boxes) {
     [36.02, -2.4],
     [38.7, 0],
   ];
-  const candidates = worldSpots.map(([wx, wy]) => cam.toScreen(wx, wy));
+  const candidates = cam.v6
+    ? [[1210, 438], [1205, 540], [1210, 250], [1196, 357]]
+    : worldSpots.map(([wx, wy]) => cam.toScreen(wx, wy));
   const ringR = SHEET.houseR * (cam.ppm || 60) + 88;
-  for (const deg of [-35, 35, -55, 55, -15, 15, -75, 75, 0, -95, 95, 180]) {
+  for (const deg of cam.v6 ? [] : [-35, 35, -55, 55, -15, 15, -75, 75, 0, -95, 95, 180]) {
     const a = (deg * Math.PI) / 180;
     candidates.push([teeSx + Math.cos(a) * ringR, teeSy + Math.sin(a) * ringR]);
   }
@@ -569,7 +633,7 @@ export function paintSkip(ctx, cam, state, boxes) {
       scale: 1,
       hands: [[22, 14], [40, 7]],
       freeHand: [28, -20],
-      broom: [x + ux * 68, y + uy * 68],
+      broom: [x + ux * (cam.v6 ? 48 : 68), y + uy * (cam.v6 ? 48 : 68)],
       broomAngle: angle + Math.PI / 2,
       broomPad: 2,
       bodyPad: 3,
@@ -759,10 +823,33 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
       moved = true;
     } else ctx.lineTo(sx, sy);
   }
-  ctx.setLineDash([12, 8]);
-  ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
-  ctx.lineWidth = 4;
-  ctx.stroke();
+  if (cam.v6) {
+    // White casing under a thick red dash so the curled trace reads at once.
+    const traceAim = () => {
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < points.length; i++) {
+        const [px, py] = cam.toScreen(points[i].x, points[i].y);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+    };
+    traceAim();
+    ctx.setLineDash([15, 10]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    traceAim();
+    ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    ctx.setLineDash([12, 8]);
+    ctx.strokeStyle = team === 'bach' ? '#1FA88B' : '#D7263D';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
   ctx.restore();
   notePath('aim', fullPoly(cam, points));
   const end = points[points.length - 1];

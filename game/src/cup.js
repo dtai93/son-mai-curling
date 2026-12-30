@@ -1,7 +1,7 @@
 /** Lacquer Cup celebration after eight ends. */
 
 import { PALETTE, SHEET } from './config.js';
-import { noteStone } from './layout-log.js';
+import { noteBox, noteStone } from './layout-log.js';
 import { boardRows } from './scoreboard.js';
 import { drawStone } from './render-stones.js';
 import { mulberry32 } from './random.js';
@@ -444,6 +444,9 @@ function paintFinalScore(ctx, hong, bach) {
 }
 
 function paintFinalHouse(ctx, state, x, y, diameter) {
+  // Recorded for shots-check so the cup stones can be checked against
+  // the house they were painted in. No visual change.
+  noteBox('main', { l: x, t: y, r: x + diameter, b: y + diameter, kind: 'house' });
   const ppm = diameter / (SHEET.houseR * 2);
   const cx = x + diameter / 2;
   const cy = y + diameter / 2;

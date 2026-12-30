@@ -159,6 +159,13 @@ function paintOne(ctx, cam, stone, alpha, team) {
 
 export function paintPaths(ctx, cam, state, paths, boxes) {
   const wet = fromCamera(paths.wet, cam);
+  if (cam.v6) {
+    paintSweepRibbon(ctx, cam, state, wet);
+    notePath('swept', fullPoly(cam, paths.wet));
+    const end = wet[wet.length - 1];
+    if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
+    return;
+  }
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
@@ -176,10 +183,95 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
   if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
 }
 
+/** Sweep trail as a cyan-white frost ribbon, nothing like the thin gold
+ * lacquer lanes: faded behind the stone, then a thick 12px cyan ribbon
+ * with a white core from the moving stone, curving round the guard and
+ * into the button. */
+function paintSweepRibbon(ctx, cam, state, wet) {
+  if (!wet || wet.length < 2) return;
+  const stone = state.delivery;
+  const splitX = stone && stone.alive ? stone.x : -Infinity;
+  const behind = wet.filter((point) => point.x <= splitX + 0.02);
+  const ahead = wet.filter((point) => point.x >= splitX - 0.02);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (behind.length > 1) {
+    trace(ctx, cam, behind, null);
+    ctx.strokeStyle = 'rgba(64, 224, 208, 0.18)';
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    trace(ctx, cam, behind, null);
+    ctx.strokeStyle = 'rgba(25, 200, 216, 0.5)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    trace(ctx, cam, behind, null);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  if (ahead.length > 1) {
+    trace(ctx, cam, ahead, null);
+    ctx.strokeStyle = 'rgba(64, 224, 208, 0.35)';
+    ctx.lineWidth = 18;
+    ctx.stroke();
+    trace(ctx, cam, ahead, null);
+    ctx.strokeStyle = '#14B8D4';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    trace(ctx, cam, ahead, null);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** Dashed unswept line, drawn after the sweepers so it stays readable. */
-export function paintDryDash(ctx, cam, state, paths) {
+export function paintDryDash(ctx, cam, state, paths, boxes) {
   const guard = findGuard(state);
   const stone = state.delivery;
+  if (cam.v6) {
+    // Dashed dry line from the moving stone straight to the guard it would
+    // have hit without sweeping.
+    const from = stone && stone.alive ? { x: stone.x, y: stone.y } : null;
+    const dry = fromCamera(paths.dry, cam).filter(
+      (point) => (!from || point.x >= from.x - 0.02) && (!guard || point.x <= guard.x + 0.02),
+    );
+    const line = [];
+    if (from) line.push(from);
+    for (const point of dry) line.push(point);
+    if (guard) line.push({ x: guard.x, y: guard.y });
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+    ctx.clip();
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    strokeWorld(ctx, cam, line, 'rgba(255,255,255,0.9)', 6.5, [11, 8], null);
+    strokeWorld(ctx, cam, line, 'rgba(95, 107, 115, 0.95)', 3.5, [11, 8], null);
+    ctx.restore();
+    // Record exactly the dashed segment drawn (stone to guard), so the
+    // layout path matches the picture and still sags off its chord.
+    notePath('unswept', line.map((point) => cam.toScreen(point.x, point.y)));
+    if (guard && boxes) {
+      const [gx, gy] = cam.toScreen(guard.x, guard.y);
+      // Beside the dashed line's start, just left of the moving stone;
+      // later slots only if that ice is already taken.
+      placeTag(ctx, 'DRY \u2192 GUARD', [
+        [gx - 204, gy - 115],
+        [gx - 232, gy - 107],
+        [gx - 176, gy + 42],
+        [gx - 312, gy + 93],
+        [gx + 40, gy + 48],
+        [gx - 90, gy + 86],
+      ], 15, boxes, cam.rect);
+    }
+    return;
+  }
   const dry = fromCamera(paths.dry, cam).filter((point) => !guard || point.x <= guard.x + 0.02);
   ctx.save();
   ctx.beginPath();
@@ -442,9 +534,9 @@ export function paintMotion(ctx, cam, state) {
   if (!stone || !stone.alive || !stone.moving) return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
   const dir = stone.spin >= 0 ? 1 : -1;
-  const rad = drawnRadius(cam, stone) + 14;
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.lineWidth = 4;
+  const rad = drawnRadius(cam, stone) + (cam.v6 ? 17 : 14);
+  ctx.strokeStyle = cam.v6 ? '#B3261E' : PALETTE.gold;
+  ctx.lineWidth = cam.v6 ? 5 : 4;
   ctx.beginPath();
   ctx.arc(sx, sy, rad, dir > 0 ? -0.2 : -2.4, dir > 0 ? 2.4 : 0.2);
   ctx.stroke();
@@ -455,7 +547,7 @@ export function paintMotion(ctx, cam, state) {
   ctx.moveTo(ax, ay);
   ctx.lineTo(ax - 11 * dir, ay - 6);
   ctx.lineTo(ax + 2, ay - 12 * dir);
-  ctx.fillStyle = PALETTE.gold;
+  ctx.fillStyle = cam.v6 ? '#B3261E' : PALETTE.gold;
   ctx.fill();
 }
 
@@ -475,6 +567,10 @@ export function readoutRect(cam, state) {
 export function paintReadout(ctx, cam, state, readout, boxes) {
   const stone = state.delivery;
   if (!stone || !stone.alive) return;
+  if (cam.v6) {
+    paintSpeedPill(ctx, cam, state, readout, boxes);
+    return;
+  }
   const box = readoutRect(cam, state);
   if (!box) return;
   const speed = `${readout.speed.toFixed(2)} m/s`;
@@ -492,6 +588,53 @@ export function paintReadout(ctx, cam, state, readout, boxes) {
   ctx.moveTo(box.r, box.t + (box.b - box.t) / 2);
   ctx.lineTo(box.sx - drawnRadius(cam, stone), box.sy);
   ctx.stroke();
+  if (boxes) boxes.push(box);
+  noteLabel('main', box);
+}
+
+/** "0.99 m/s \u00b7 +0.8 m BEND" pill on open ice beside the moving stone. */
+function paintSpeedPill(ctx, cam, state, readout, boxes) {
+  const stone = state.delivery;
+  const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  const bend = readout.bend == null ? 0 : readout.bend;
+  const label = `${readout.speed.toFixed(2)} m/s \u00b7 +${bend.toFixed(1)} m BEND`;
+  const size = 17;
+  ctx.font = `700 ${size}px ${SANS}`;
+  const w = labelWidth(size, label) + 24;
+  const h = 36;
+  const slots = [
+    [sx - w - 70, sy - 104],
+    [sx - w - 40, sy + 62],
+    [sx + 56, sy - 118],
+    [sx - w / 2, sy - 128],
+    [sx - w - 120, sy - 30],
+    [sx + 70, sy + 70],
+  ];
+  const bounds = { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
+  let chosen = null;
+  for (const [x, y] of slots) {
+    const px = Math.max(bounds.x, Math.min(x, bounds.x + bounds.w - w));
+    const py = Math.max(bounds.y, Math.min(y, bounds.y + bounds.h - h));
+    let hit = false;
+    for (const box of boxes || []) {
+      if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) hit = true;
+    }
+    if (!hit) { chosen = [px, py]; break; }
+  }
+  if (!chosen) chosen = avoidRect(slots[0][0], slots[0][1], w, h, boxes, bounds);
+  const [x, y] = chosen;
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fillStyle = 'rgba(42, 14, 10, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#40E0D0';
+  ctx.stroke();
+  ctx.fillStyle = '#FFF8EC';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `700 ${size}px ${SANS}`;
+  ctx.fillText(label, x + 12, y + 7);
+  const box = { l: x, t: y, r: x + w, b: y + h };
   if (boxes) boxes.push(box);
   noteLabel('main', box);
 }
@@ -548,7 +691,7 @@ function streak(ctx, cam, stone) {
   const ux = stone.vx / speed;
   const uy = -stone.vy / speed;
   const start = drawnRadius(cam, stone) + 4;
-  const end = start + 70;
+  const end = start + (cam.v6 ? 105 : 70);
   ctx.save();
   for (let i = 0; i < 3; i++) {
     const off = (i - 1) * 8;

@@ -41,6 +41,10 @@ function putPillSlots(ctx, label, slots, size, boxes, bounds) {
 }
 
 export function paintIceLabels(ctx, cam, boxes) {
+  if (cam.v6) {
+    paintV6Markings(ctx, cam, boxes);
+    return;
+  }
   const bounds = boundsOf(cam);
   const marks = [
     ['HOG', SHEET.hogX, -8],
@@ -97,5 +101,41 @@ export function paintFullLabels(ctx, cam, boxes) {
     for (let n = 0; n < 18 && hits(x, y, w, h, boxes); n++) x = Math.max(bounds.x, x - 14);
     pill(ctx, label, x, y, 16, PALETTE.ink);
     if (boxes) boxes.push({ l: x, t: y, r: x + w, b: y + h });
+  }
+}
+
+/** V6 markings: HACK / HOG / FGZ / HOG / TEE / BACK as small pills in the
+ * top or bottom ice margin, whichever slot is clear of stones and labels
+ * already placed (pill, call card, aim overlay, figures). */
+function paintV6Markings(ctx, cam, boxes) {
+  const size = 14;
+  const h = 24;
+  const marks = [
+    ['HACK', SHEET.hackX],
+    ['HOG', SHEET.nearHogX],
+    ['HOG', SHEET.hogX],
+    ['FGZ', (SHEET.hogX + SHEET.teeX - SHEET.houseR) / 2],
+    ['TEE', SHEET.teeX],
+    ['BACK', SHEET.backX],
+  ];
+  const topY = cam.rect.y + 8;
+  const botY = cam.rect.y + cam.rect.h - h - 8;
+  for (const [label, wx] of marks) {
+    const w = labelWidth(size, label) + 14;
+    const sx = cam.toScreen(wx, 0)[0];
+    const baseX = Math.max(cam.rect.x + 8, Math.min(sx - w / 2, cam.rect.x + cam.rect.w - w - 8));
+    // Bottom margin first, then top, nudging sideways before giving up.
+    let chosen = null;
+    const slots = [[botY, 0], [topY, 0]];
+    for (const dx of [-46, 46, -92, 92, -138, 138]) slots.push([botY, dx], [topY, dx]);
+    for (const [y, dx] of slots) {
+      const x = Math.max(cam.rect.x + 8, Math.min(baseX + dx, cam.rect.x + cam.rect.w - w - 8));
+      if (!hits(x, y, w, h, boxes)) { chosen = [x, y]; break; }
+    }
+    if (!chosen) continue;
+    pill(ctx, label, chosen[0], chosen[1], size, PALETTE.ink);
+    const box = { l: chosen[0], t: chosen[1], r: chosen[0] + w, b: chosen[1] + h };
+    if (boxes) boxes.push(box);
+    noteLabel('main', box);
   }
 }

@@ -1,6 +1,7 @@
 /** Replay shot-analysis panel. Every number is the staged simulation. */
 
 import { PALETTE, SHEET } from './config.js';
+import { noteBox } from './layout-log.js';
 import { drawStone } from './render-stones.js';
 import { panel, text } from './theme.js';
 
@@ -23,6 +24,9 @@ export function analysisLayout(rect) {
 }
 
 export function paintAnalysis(ctx, state, rect) {
+  // Recorded for shots-check: the right-hand card and, below, its two
+  // mini houses. No visual change.
+  noteBox('main', { l: rect.x, t: rect.y, r: rect.x + rect.w, b: rect.y + rect.h, kind: 'analysis-panel' });
   panel(ctx, rect.x, rect.y, rect.w, rect.h);
   text(ctx, 'SHOT ANALYSIS', rect.x + 16, rect.y + 12, 16, PALETTE.ink, 'left');
   const info = state && state.analysis;
@@ -95,6 +99,7 @@ function sideName(team) {
 }
 
 function paintMiniHouse(ctx, stones, x, y, diameter, ppm, r, label) {
+  noteBox('main', { l: x, t: y, r: x + diameter, b: y + diameter, kind: label === 'BEFORE' ? 'mini-house-before' : 'mini-house-after' });
   const cx = x + diameter / 2;
   const cy = y + diameter / 2;
   ctx.save();

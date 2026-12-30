@@ -111,29 +111,26 @@ function buildAim(state) {
   state.stonesThrown = 6;
   state.nextId = 8;
   state.callId = 'draw';
-  state.aimY = -0.8;
-  state.weight = 0.46;
+  // Real simulator trace at this weight/line stops on the button (verified
+  // against predictShotTrajectory), inside the house, never past the back.
+  state.aimY = -1.2;
+  state.weight = 0.39;
   state.spin = 1;
   state.difficulty = 'club';
   // Screenshot staging only. Six stones, three a side, so the rocks-left
   // count matches (hammer Bạch, Hồng to throw). Weight, aim, and spin stay.
   // The centre guard sits in the free-guard zone, off the in-turn line.
+  // Crowded house (five large stones ringed round the button the trace
+  // stops on) plus one teal FGZ guard, all clear of the aim line.
   state.stones = [
-    rest(1, 'hong', 34.55, -0.05, 0.4),
-    rest(2, 'bach', 34.5, -1.35, -0.3),
-    rest(3, 'hong', 35.85, -0.95, 0.6),
-    rest(4, 'hong', 37.25, -0.35, 0.2),
-    rest(5, 'bach', 34.66, 1.61, -0.5),
-    rest(6, 'bach', 32.4, -0.12, 0.1),
+    rest(1, 'hong', 35.3, 0.95, 0.4),
+    rest(2, 'bach', 36.85, 0.75, -0.3),
+    rest(3, 'hong', 37.2, -0.7, 0.6),
+    rest(4, 'bach', 35.7, -1.05, 0.2),
+    rest(5, 'hong', 34.75, 0.35, -0.5),
+    rest(6, 'bach', 32.55, 0.8, 0.1),
   ];
-  state.lanes = [0.85, -0.95, 1.3].map((offset, index) => {
-    const points = [];
-    for (let i = 0; i <= 10; i++) {
-      const x = 28.2 + i * 0.62;
-      points.push({ x, y: offset + Math.sin(i / 10 * Math.PI) * 0.22 * (index === 1 ? -1 : 1) });
-    }
-    return seedLane(51 + index, index === 1 ? 'bach' : 'hong', points);
-  });
+  state.lanes = shortLanes(51);
   state.lanesUsed = state.lanes.length;
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
@@ -171,7 +168,7 @@ function buildSweep(state) {
     rest(3, 'hong', 35.879, 1.343, -0.5),
     rest(4, 'bach', 34.928, -0.794, 0.6),
     rest(5, 'hong', 35.879, -1.343, 0.3),
-    rest(6, 'bach', 33.15, -1.22, 0.2),
+    rest(6, 'bach', 32.05, -0.52, 0.2),
     rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
   const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x - 0.85);
@@ -190,23 +187,7 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  const preview = predictShotTrajectory({
-    x: SHEET.hackX,
-    y: 0,
-    aimY: 1.1,
-    weight: 0.27,
-    spin: -1,
-    sweep: 0.48,
-  });
-  state.lanes = [0.9, -1.15, 1.25].map((offset, index) => {
-    const points = [];
-    for (let i = 0; i < preview.length; i += 4) {
-      const point = preview[i];
-      if (point.x < 29 || point.x > 35.2) continue;
-      points.push({ x: point.x, y: point.y + offset });
-    }
-    return seedLane(31 + index, index === 1 ? 'bach' : 'hong', points.length > 3 ? points : bend(29, offset, 35, offset, 0.05));
-  });
+  state.lanes = shortLanes(31);
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -437,6 +418,27 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
   }
   delivery.handle = spin < 0 ? -1.35 : 1.15;
   return { stones, delivery, trail, hogSweep, yHog, elapsed };
+}
+
+/** Three short lacquer-lane segments on open ice, none crossing the whole
+ * sheet, reaching the house, or (in aim) starting under the shot panel. */
+function shortLanes(baseId) {
+  const routes = [
+    { team: 'hong', x0: 10.5, x1: 28.5, y0: 1.45, y1: 1.05, bow: 0.22 },
+    { team: 'bach', x0: 14.5, x1: 31.5, y0: -1.3, y1: -1.12, bow: -0.18 },
+    { team: 'hong', x0: 7.5, x1: 24.5, y0: 0.85, y1: 1.42, bow: 0.26 },
+  ];
+  return routes.map((route, index) => {
+    const points = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      points.push({
+        x: route.x0 + (route.x1 - route.x0) * t,
+        y: route.y0 + (route.y1 - route.y0) * t + Math.sin(Math.PI * t) * route.bow,
+      });
+    }
+    return seedLane(baseId + index, route.team, points);
+  });
 }
 
 function bend(x0, y0, x1, y1, bow) {
