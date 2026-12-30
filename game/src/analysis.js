@@ -51,16 +51,8 @@ function paintRemoved(ctx, rect, top) {
   ctx.beginPath();
   ctx.rect(x, top, w, h);
   ctx.clip();
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#FBF6EC';
   ctx.fillRect(x, top, w, h);
-  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
-  ctx.lineWidth = 2;
-  for (let yy = top + 6; yy < top + h - 4; yy += 8) {
-    ctx.beginPath();
-    ctx.moveTo(x, yy);
-    ctx.lineTo(x + w, yy);
-    ctx.stroke();
-  }
   const cy = top + h / 2;
   const r = Math.min(32, h / 2 - 10);
   drawStone(ctx, x + w * 0.34, cy, r, 'bach', 0.4, 1);

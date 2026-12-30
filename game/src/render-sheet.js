@@ -174,16 +174,8 @@ function paintBed(ctx, cam, state, detailed) {
     y = top[1];
     h = bot[1] - top[1];
   }
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F3F8FB';
   ctx.fillRect(left, y, right - left, h);
-  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
-  ctx.lineWidth = 2;
-  for (let yy = y + 6; yy < y + h - 4; yy += 8) {
-    ctx.beginPath();
-    ctx.moveTo(left, yy);
-    ctx.lineTo(right, yy);
-    ctx.stroke();
-  }
   if (detailed) paintPebble(ctx, left, y, right - left, h, (state.seed || 1) + 3);
   const board = 6;
   ctx.fillStyle = PALETTE.lacquer;

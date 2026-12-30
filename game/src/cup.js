@@ -398,16 +398,8 @@ function paintFinalScore(ctx, hong, bach) {
   ctx.beginPath();
   ctx.rect(x, bandY, 176, bandH);
   ctx.clip();
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#FBF6EC';
   ctx.fillRect(x, bandY, 176, bandH);
-  ctx.strokeStyle = 'rgba(31, 95, 191, 0.55)';
-  ctx.lineWidth = 2;
-  for (let yy = bandY + 6; yy < bandY + bandH - 4; yy += 8) {
-    ctx.beginPath();
-    ctx.moveTo(x, yy);
-    ctx.lineTo(x + 176, yy);
-    ctx.stroke();
-  }
   ctx.restore();
   ctx.strokeStyle = '#C9A227';
   ctx.lineWidth = 2;
