@@ -164,20 +164,19 @@ export function paintHud(ctx, state) {
   const pct = Math.round((state.weight || 0) * 100);
   if (call.id === 'come') {
     text(ctx, `COME-AROUND ${pct}% · GUARD WEIGHT + SWEEP → BUTTON`, 16, 666, 14, '#F2D16B', 'left');
-    paintWeightBar(ctx, state, 16, 698, 360, 16);
   } else {
     text(ctx, `WEIGHT · ${call.name.toUpperCase()} ${pct}%`, 16, 666, 14, '#F2D16B', 'left');
-    paintWeightBar(ctx, state, 16, 698, 360, 16);
   }
+  paintWeightBar(ctx, state, 16, 686, 360, 18);
   paintDial(ctx, state, 400, 668);
   const paths = shotPaths(state);
   const bend = pathBend(paths.wet, paths.dry);
   const sweep = Math.round((state.sweepHeat || 0) * 100);
   text(ctx, `SWEEP ${sweep}%  +${bend.toFixed(1)} m`, 560, 666, 13, '#F2D16B', 'left');
-  roundRect(ctx, 560, 698, 220, 16, 6);
+  roundRect(ctx, 560, 686, 220, 18, 6);
   ctx.fillStyle = '#1A0C09';
   ctx.fill();
-  roundRect(ctx, 560, 698, 220 * Math.max(0, Math.min(1, state.sweepHeat || 0)), 16, 6);
+  roundRect(ctx, 560, 686, 220 * Math.max(0, Math.min(1, state.sweepHeat || 0)), 18, 6);
   ctx.fillStyle = '#C9A227';
   ctx.fill();
   text(ctx, 'STONES', 810, 666, 12, '#F2D16B', 'left');
@@ -200,44 +199,41 @@ function paintWeightBar(ctx, state, x, y, w, h, named) {
     const tick = x + cuts[i] * w;
     ctx.beginPath();
     ctx.moveTo(tick, y);
-    ctx.lineTo(tick, y + h);
+    ctx.lineTo(tick, y + h + (named === false ? 0 : 4));
     ctx.stroke();
-  }
-  ctx.font = `700 13px ${SANS}`;
-  for (let i = 0; i < 3; i++) {
-    const a = x + cuts[i] * w;
-    const b = x + cuts[i + 1] * w;
-    const zoneW = b - a;
-    const label = names[i];
-    const textW = ctx.measureText(label).width;
-    if (named === false) continue;
-    if (zoneW >= textW + 8) {
-      const size = zoneW < 88 ? 13 : 15;
-      const mid = (a + b) / 2;
-      const ink = mid < mx - 8 ? '#2A0E0A' : '#F2D16B';
-      text(ctx, label, mid, y + Math.max(0, (h - size) / 2 - 1), size, ink, 'center');
-    } else {
-      const mid = (a + b) / 2;
-      const ly = y - 18;
-      ctx.strokeStyle = '#F2D16B';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(mid, y);
-      ctx.lineTo(mid, ly + 12);
-      ctx.stroke();
-      text(ctx, label, mid, ly - 2, 13, '#F2D16B', 'center');
-    }
   }
   ctx.strokeStyle = '#F2D16B';
   ctx.lineWidth = 2;
   ctx.strokeRect(x, y, w, h);
-  ctx.fillStyle = '#F2D16B';
+  // Marker stays inside the bar so it can never hit the title above or the
+  // zone labels below: a white stem with a diamond at its centre.
+  ctx.fillStyle = '#FFF8EC';
+  ctx.fillRect(mx - 1.5, y + 1, 3, h - 2);
   ctx.beginPath();
-  ctx.moveTo(mx, y - 4);
-  ctx.lineTo(mx - 6, y - 14);
-  ctx.lineTo(mx + 6, y - 14);
+  ctx.moveTo(mx, y + h / 2 - 6);
+  ctx.lineTo(mx + 5, y + h / 2);
+  ctx.lineTo(mx, y + h / 2 + 6);
+  ctx.lineTo(mx - 5, y + h / 2);
+  ctx.closePath();
+  ctx.fillStyle = '#B3261E';
   ctx.fill();
-  button(state.ui && state.ui.buttons, 'meter', x, y - 16, w, h + 20);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#FFF8EC';
+  ctx.stroke();
+  if (named !== false) {
+    // Zone labels get their own row under the bar. DRAW's zone is only
+    // ~35px of a 360px bar, so labels centre on their zone and may spill
+    // sideways into the neighbouring zone's empty label space, never up
+    // into the bar, title or marker.
+    ctx.font = `700 12px ${SANS}`;
+    for (let i = 0; i < 3; i++) {
+      const mid = x + ((cuts[i] + cuts[i + 1]) / 2) * w;
+      const half = ctx.measureText(names[i]).width / 2;
+      const cx = Math.max(x + half, Math.min(mid, x + w - half));
+      text(ctx, names[i], cx, y + h + 4, 12, '#F2D16B', 'center');
+    }
+  }
+  button(state.ui && state.ui.buttons, 'meter', x, y - 2, w, h + (named === false ? 6 : 22));
 }
 
 /** Gold carry from the guard-weight marker into the draw zone. Words come from the traces. */
@@ -321,10 +317,11 @@ function paintRocks(ctx, state, x, y) {
   const teams = [['hong', 'HỒNG'], ['bach', 'BẠCH']];
   for (let t = 0; t < 2; t++) {
     const left = remainingRocks(state, teams[t][0]);
-    text(ctx, teams[t][1], x + t * 160, y, 16, '#FFF8EC', 'left');
+    const colX = x + t * 180;
+    text(ctx, teams[t][1], colX, y, 15, '#FFF8EC', 'left');
     for (let i = 0; i < SHEET.rocksPerTeam; i++) {
-      const cx = x + t * 160 + 8 + (i % 4) * 22;
-      const cy = y + 16 + Math.floor(i / 4) * 14;
+      const cx = colX + 8 + i * 20;
+      const cy = y + 32;
       ctx.beginPath();
       ctx.arc(cx, cy, 7, 0, Math.PI * 2);
       if (i < left) {

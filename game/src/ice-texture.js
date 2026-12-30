@@ -10,9 +10,9 @@ export function paintPebble(ctx, x, y, w, h, seed) {
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
-  ctx.fillStyle = 'rgba(43, 27, 18, 0.06)';
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.035)';
   for (let i = 0; i < 320; i++) ctx.fillRect(x + rnd() * w, y + rnd() * h, 1.4, 1.4);
-  ctx.strokeStyle = 'rgba(43, 27, 18, 0.05)';
+  ctx.strokeStyle = 'rgba(43, 27, 18, 0.03)';
   ctx.lineWidth = 1;
   for (let i = 0; i < 8; i++) {
     ctx.beginPath();
@@ -27,7 +27,7 @@ export function paintPebble(ctx, x, y, w, h, seed) {
 
 export function paintVignette(ctx, x, y, w, h) {
   ctx.save();
-  ctx.fillStyle = 'rgba(43, 27, 18, 0.08)';
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.04)';
   ctx.fillRect(x, y, w, 18);
   ctx.fillRect(x, y + h - 18, w, 18);
   ctx.fillRect(x, y, 18, h);

@@ -50,7 +50,6 @@ export function renderFrame(ctx, state) {
   if (kind === 'cup') {
     state.ui = { buttons: [], view: { sheet: null }, cam: null };
     paintCup(ctx, state);
-    paintStrip(ctx, state, { x: 16, y: 112, w: 1248, h: 42 });
     paintCaption(ctx);
     state.layout = finishLayout();
     return;
@@ -78,7 +77,7 @@ export function renderFrame(ctx, state) {
   paintTop(ctx, state);
   paintStrip(ctx, state, STRIP);
   paintIceBed(ctx, cam, state, true);
-  if (!aim && !replay) paintLanes(ctx, cam, state);
+  if (!replay) paintLanes(ctx, cam, state);
   const paths = shotPaths(state);
   if (aim) paintAimLine(ctx, cam, paths, state, boxes);
   else if (!replay) paintPaths(ctx, cam, state, paths, boxes);

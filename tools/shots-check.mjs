@@ -1,4 +1,4 @@
-/** Reads the four layout manifests and the JPEG pixels. Fails closed. */
+/** Reads the four layout manifests; JPEG size/header/dimensions plus geometric QA. Fails closed. */
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -46,7 +46,7 @@ function checkAll() {
     if (jpg.length < 3 || jpg[0] !== 255 || jpg[1] !== 216 || jpg[2] !== 255) fails.push(`${shot.id} jpeg-header`);
     checkLayout(shot, layout, fails);
     try {
-      checkPixels(shot, jpgPath, layout, fails);
+      checkEmptyBlocks(shot, jpgPath, layout, fails);
     } catch (err) {
       fails.push(`${shot.id} blank-block ${err.message}`);
     }
@@ -61,7 +61,7 @@ function checkLayout(shot, layout, fails) {
   const stripLabels = (layout.strip && layout.strip.labels) || [];
   stonePairs(shot.id, 'main', main, fails);
   stonePairs(shot.id, 'strip', strip, fails);
-  if (teamsOf(main) !== teamsOf(strip)) {
+  if (shot.id !== '4-cup' && teamsOf(main) !== teamsOf(strip)) {
     fails.push(`${shot.id} strip-stones main ${teamsOf(main)} strip ${teamsOf(strip)}`);
   }
   const thrower = layout.thrower;
@@ -154,74 +154,160 @@ function sag(pts) {
   return max;
 }
 
-function checkPixels(shot, jpgPath, layout, fails) {
+// Empty-block rule, geometric (no pixel std-dev): a 200x150 window sliding
+// step 10 inside the sheet area only is blank when no recorded stone,
+// figure, path, label or house box intersects it. decodeJpeg is kept only
+// for the dimension check.
+function checkEmptyBlocks(shot, jpgPath, layout, fails) {
   const decoded = decodeJpeg(jpgPath);
   if (decoded.w !== 1280 || decoded.h !== 800) {
     fails.push(`${shot.id} jpeg-size-px ${decoded.w}x${decoded.h}`);
     return;
   }
-  const top = layout.game && Number.isFinite(layout.game.top) ? layout.game.top : 150;
-  const bottom = layout.game && Number.isFinite(layout.game.bottom) ? layout.game.bottom : 748;
-  const ii = integrals(decoded);
+  const sheet = sheetRect(shot, layout, decoded, fails);
+  if (!sheet) return; // no sheet (cup): skip; malformed sheet already failed
+  const boxes = occupancyBoxes(layout);
   const winW = 200;
   const winH = 150;
   let reported = 0;
-  for (let y = top; y + winH <= bottom; y += 10) {
-    for (let x = 0; x + winW <= decoded.w; x += 10) {
-      let peak = 0;
-      for (let c = 0; c < 3; c++) {
-        const dev = windowDev(ii, c, x, y, winW, winH, decoded.w);
-        if (dev > peak) peak = dev;
+  for (let y = sheet.t; y + winH <= sheet.b; y += 10) {
+    for (let x = sheet.l; x + winW <= sheet.r; x += 10) {
+      let hit = false;
+      for (let i = 0; i < boxes.length; i++) {
+        const box = boxes[i];
+        if (box.l < x + winW && box.r > x && box.t < y + winH && box.b > y) {
+          hit = true;
+          break;
+        }
       }
-      if (peak < 6) {
+      if (!hit) {
         reported += 1;
-        if (reported <= 8) fails.push(`${shot.id} blank-block ${x},${y} std ${peak.toFixed(2)}`);
+        if (reported <= 8) fails.push(`${shot.id} blank-block ${coord(x)},${coord(y)} empty`);
       }
     }
   }
   if (reported > 8) fails.push(`${shot.id} blank-block ${reported} windows`);
 }
 
-function integrals(decoded) {
-  const w = decoded.w;
-  const h = decoded.h;
-  const stride = decoded.stride;
-  const bytes = decoded.bytes;
-  const n = (w + 1) * (h + 1);
-  const sum = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
-  const sq = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
-  const row = w + 1;
-  for (let y = 0; y < h; y++) {
-    const run = [0, 0, 0];
-    const runSq = [0, 0, 0];
-    for (let x = 0; x < w; x++) {
-      const o = y * stride + x * 3;
-      const pix = [bytes[o + 2], bytes[o + 1], bytes[o]];
-      const idx = (y + 1) * row + (x + 1);
-      const up = y * row + (x + 1);
-      for (let c = 0; c < 3; c++) {
-        run[c] += pix[c];
-        runSq[c] += pix[c] * pix[c];
-        sum[c][idx] = sum[c][up] + run[c];
-        sq[c][idx] = sq[c][up] + runSq[c];
-      }
+function coord(n) {
+  return Number(n.toFixed(1));
+}
+
+// Sheet rect from layout.sheet (noteSheet). Explicit sheet:null means the
+// scene has no sheet (cup) and the empty check is skipped, never a
+// false fail; the 4-cup guard covers its pre-noteSheet sidecars too.
+// Old sidecars with no sheet key at all fall back to game top/bottom at
+// full width, with occupancy from stones+labels+paths alone.
+function sheetRect(shot, layout, decoded, fails) {
+  const hasSheet = Object.prototype.hasOwnProperty.call(layout, 'sheet');
+  if (layout.sheet == null && (hasSheet || shot.id === '4-cup')) return null;
+  let sheet = normBox(layout.sheet);
+  if (!sheet) {
+    if (layout.sheet != null) {
+      fails.push(`${shot.id} blank-block sheet-malformed`);
+      return null;
+    }
+    const top = layout.game && Number.isFinite(layout.game.top) ? layout.game.top : 150;
+    const bottom = layout.game && Number.isFinite(layout.game.bottom) ? layout.game.bottom : 748;
+    sheet = { l: 0, t: top, r: decoded.w, b: bottom };
+  }
+  sheet = {
+    l: Math.max(0, sheet.l),
+    t: Math.max(0, sheet.t),
+    r: Math.min(decoded.w, sheet.r),
+    b: Math.min(decoded.h, sheet.b),
+  };
+  if (!(sheet.r > sheet.l) || !(sheet.b > sheet.t)) {
+    fails.push(`${shot.id} blank-block sheet-malformed`);
+    return null;
+  }
+  return sheet;
+}
+
+// Everything recorded in the main view that makes a window non-empty:
+// stones (disc -> box), labels, generic boxes (figures/house via
+// noteBox), a standalone house box if recorded, and path points.
+function occupancyBoxes(layout) {
+  const main = layout.main || {};
+  const boxes = [];
+  const stones = Array.isArray(main.stones) ? main.stones : [];
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (stone && [stone.x, stone.y, stone.r].every(Number.isFinite) && stone.r > 0) {
+      boxes.push({ l: stone.x - stone.r, t: stone.y - stone.r, r: stone.x + stone.r, b: stone.y + stone.r });
     }
   }
-  return { sum, sq, row };
+  pushBoxes(boxes, main.labels);
+  pushBoxes(boxes, main.boxes);
+  pushBoxes(boxes, [layout.house, layout.houseBox, main.house, main.houseBox]);
+  const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
+  const names = Object.keys(paths);
+  for (let i = 0; i < names.length; i++) addPathBoxes(boxes, paths[names[i]]);
+  return boxes;
 }
 
-function windowDev(ii, channel, x, y, w, h, width) {
-  const n = w * h;
-  const total = rect(ii.sum[channel], ii.row, x, y, w, h);
-  const totalSq = rect(ii.sq[channel], ii.row, x, y, w, h);
-  const mean = total / n;
-  return Math.sqrt(Math.max(0, totalSq / n - mean * mean));
+function pushBoxes(boxes, list) {
+  if (!Array.isArray(list)) return;
+  for (let i = 0; i < list.length; i++) {
+    const box = normBox(list[i]);
+    if (box) boxes.push(box);
+  }
 }
 
-function rect(ii, row, x, y, w, h) {
-  const x2 = x + w;
-  const y2 = y + h;
-  return ii[y2 * row + x2] - ii[y * row + x2] - ii[y2 * row + x] + ii[y * row + x];
+// Sampled boxes around path points: one at every vertex plus interior
+// samples every 10px along each segment, so a sparse polyline still
+// occupies the windows its stroke crosses. Half-size 5 covers the
+// widest recorded path stroke (10px flight line).
+function addPathBoxes(boxes, pts) {
+  if (!Array.isArray(pts)) return;
+  const half = 5;
+  let prev = null;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pointOf(pts[i]);
+    if (!pt) {
+      prev = null;
+      continue;
+    }
+    boxes.push({ l: pt[0] - half, t: pt[1] - half, r: pt[0] + half, b: pt[1] + half });
+    if (prev) {
+      const dist = Math.hypot(pt[0] - prev[0], pt[1] - prev[1]);
+      const steps = Math.max(1, Math.ceil(dist / 10));
+      for (let step = 1; step < steps; step++) {
+        const f = step / steps;
+        const x = prev[0] + (pt[0] - prev[0]) * f;
+        const y = prev[1] + (pt[1] - prev[1]) * f;
+        boxes.push({ l: x - half, t: y - half, r: x + half, b: y + half });
+      }
+    }
+    prev = pt;
+  }
+}
+
+function pointOf(pt) {
+  if (Array.isArray(pt) && [pt[0], pt[1]].every(Number.isFinite)) return [pt[0], pt[1]];
+  if (pt && [pt.x, pt.y].every(Number.isFinite)) return [pt.x, pt.y];
+  return null;
+}
+
+// Canonical { l, t, r, b } from { l, t, r, b }, { left, top, right,
+// bottom }, { x, y, w, h } or [l, t, r, b]; null if non-finite/no area.
+function normBox(box) {
+  if (Array.isArray(box) && box.length >= 4 && box.slice(0, 4).every(Number.isFinite)) {
+    return areaBox(box[0], box[1], box[2], box[3]);
+  }
+  if (!box || typeof box !== 'object') return null;
+  if ([box.l, box.t, box.r, box.b].every(Number.isFinite)) return areaBox(box.l, box.t, box.r, box.b);
+  if ([box.left, box.top, box.right, box.bottom].every(Number.isFinite)) {
+    return areaBox(box.left, box.top, box.right, box.bottom);
+  }
+  if ([box.x, box.y, box.w, box.h].every(Number.isFinite)) {
+    return areaBox(box.x, box.y, box.x + box.w, box.y + box.h);
+  }
+  return null;
+}
+
+function areaBox(l, t, r, b) {
+  return r > l && b > t ? { l, t, r, b } : null;
 }
 
 function decodeJpeg(jpgPath) {

@@ -32,45 +32,60 @@ export function paintAnalysis(ctx, state, rect) {
   paintMiniHouse(ctx, info.afterStones, layout.after.x, layout.after.y, layout.diameter, layout.ppm, layout.r, 'AFTER');
   const lines = [
     `${info.removed} Bạch Ngọc removed`,
-    `${sideName(info.beforeTeam)} +${info.beforePoints} → ${sideName(info.afterTeam)} +${info.afterPoints}`,
+    `${scoreText(info.beforeTeam, info.beforePoints)} → ${scoreText(info.afterTeam, info.afterPoints)}`,
   ];
   let y = layout.top + layout.diameter + 28;
   for (let i = 0; i < lines.length; i++) {
     text(ctx, lines[i], rect.x + 18, y, 16, PALETTE.ink, 'left');
     y += 26;
   }
-  paintRemoved(ctx, rect, y + 8);
+  paintRemoved(ctx, rect, y + 8, info);
 }
 
-function paintRemoved(ctx, rect, top) {
+/** Plain ivory strip: REMOVED label, the two crossed-out teal stones, real impact speeds. */
+function paintRemoved(ctx, rect, top, info) {
   const x = rect.x + 14;
   const w = rect.w - 28;
   const h = rect.y + rect.h - top - 14;
   if (h < 40) return;
+  const hit1 = Number(info && info.hit1) || 0;
+  const hit2 = Number(info && info.hit2) || 0;
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, top, w, h);
   ctx.clip();
   ctx.fillStyle = '#FBF6EC';
   ctx.fillRect(x, top, w, h);
-  const cy = top + h / 2;
-  const r = Math.min(32, h / 2 - 10);
-  drawStone(ctx, x + w * 0.34, cy, r, 'bach', 0.4, 1);
-  drawStone(ctx, x + w * 0.66, cy, r, 'bach', -0.5, 1);
-  markOut(ctx, x + w * 0.34, cy, r);
-  markOut(ctx, x + w * 0.66, cy, r);
+  const cx = x + w / 2;
+  text(ctx, 'REMOVED', cx, top + 6, 22, PALETTE.ink, 'center');
+  const impactY = top + h - 26;
+  const cy = top + 32 + (impactY - (top + 32)) / 2;
+  const r = Math.max(12, Math.min(26, (impactY - top - 36) / 2));
+  drawStone(ctx, cx - r * 1.7, cy, r, 'bach', 0.4, 1);
+  drawStone(ctx, cx + r * 1.7, cy, r, 'bach', -0.5, 1);
+  markOut(ctx, cx - r * 1.7, cy, r);
+  markOut(ctx, cx + r * 1.7, cy, r);
+  text(ctx, `Impact 1: ${hit1.toFixed(2)} m/s · Impact 2: ${hit2.toFixed(2)} m/s`, cx, impactY, 19, PALETTE.ink, 'center');
   ctx.restore();
 }
 
 function markOut(ctx, x, y, r) {
-  ctx.strokeStyle = '#F2D16B';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(x - r * 0.45, y - r * 0.45);
-  ctx.lineTo(x + r * 0.45, y + r * 0.45);
-  ctx.moveTo(x + r * 0.45, y - r * 0.45);
-  ctx.lineTo(x - r * 0.45, y + r * 0.45);
-  ctx.stroke();
+  ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.strokeStyle = pass === 0 ? 'rgba(255, 255, 255, 0.95)' : '#B3261E';
+    ctx.lineWidth = pass === 0 ? 9 : 5;
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.55, y - r * 0.55);
+    ctx.lineTo(x + r * 0.55, y + r * 0.55);
+    ctx.moveTo(x + r * 0.55, y - r * 0.55);
+    ctx.lineTo(x - r * 0.55, y + r * 0.55);
+    ctx.stroke();
+  }
+}
+
+function scoreText(team, points) {
+  if (!team || !(points > 0)) return 'Blank 0';
+  return `${sideName(team)} +${points}`;
 }
 
 function sideName(team) {

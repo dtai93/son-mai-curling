@@ -2,15 +2,15 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { paintPebble } from './ice-texture.js';
-import { noteLabel, noteStone } from './layout-log.js';
+import { noteBox, noteLabel, noteSheet, noteStone } from './layout-log.js';
 import { paintCrowd } from './render-players.js';
 import { drawStone } from './render-stones.js';
 import { SANS, roundRect } from './theme.js';
 
 export function houseCamera(rect, focusX, drop) {
   // Far enough back that the real curled trace, not only its straight tail, is on screen.
-  const xLeft = 22;
-  const xRight = SHEET.backX;
+  const xLeft = 27.9;
+  const xRight = SHEET.backX + 1.8;
   const padL = 12;
   const padR = 28;
   const span = xRight - xLeft;
@@ -40,7 +40,7 @@ export function fullCamera(rect) {
 /** House through the end board. Ice stops 1.8 m behind the back line. */
 export function replayCamera(rect) {
   const board = 22;
-  const xStart = 32.4;
+  const xStart = 33.0;
   const xEnd = SHEET.backX + 1.8;
   const ppm = (rect.w - board - 8) / (xEnd - xStart);
   const cam = makeCam(ppm, rect.x + 4, rect.y + rect.h / 2, xStart, xEnd, rect);
@@ -174,8 +174,20 @@ function paintBed(ctx, cam, state, detailed) {
     y = top[1];
     h = bot[1] - top[1];
   }
-  ctx.fillStyle = '#F3F8FB';
-  ctx.fillRect(left, y, right - left, h);
+  if (cam.fillIce) {
+    const sheetTop = cam.toScreen(0, SHEET.halfWidth)[1];
+    const sheetBot = cam.toScreen(0, -SHEET.halfWidth)[1];
+    if (sheetTop - y >= 30) paintCrowdRows(ctx, left, y, right - left, sheetTop - y);
+    if (y + h - sheetBot >= 30) paintCrowdRows(ctx, left, sheetBot, right - left, y + h - sheetBot);
+    const grad = ctx.createLinearGradient(left, 0, right, 0);
+    grad.addColorStop(0, '#EEF4F8');
+    grad.addColorStop(1, '#F7FAFC');
+    ctx.fillStyle = grad;
+    ctx.fillRect(left, Math.max(y, sheetTop), right - left, Math.min(y + h, sheetBot) - Math.max(y, sheetTop));
+  } else {
+    ctx.fillStyle = '#F3F8FB';
+    ctx.fillRect(left, y, right - left, h);
+  }
   if (detailed) paintPebble(ctx, left, y, right - left, h, (state.seed || 1) + 3);
   const board = 6;
   ctx.fillStyle = PALETTE.lacquer;
@@ -191,24 +203,17 @@ function paintBed(ctx, cam, state, detailed) {
     ctx.fill();
   }
   if (detailed && !cam.board) {
-    const hog = cam.toScreen(SHEET.hogX, SHEET.sideLine);
-    const front = cam.toScreen(SHEET.teeX - SHEET.houseR, -SHEET.sideLine);
-    const top = Math.max(y + board, Math.min(hog[1], front[1]));
-    const bot = Math.min(y + h - board, Math.max(hog[1], front[1]));
-    const x0 = Math.max(left, Math.min(hog[0], front[0]));
-    const x1 = Math.min(right, Math.max(hog[0], front[0]));
-    ctx.fillStyle = 'rgba(150, 196, 220, 0.55)';
-    ctx.fillRect(x0, top, Math.max(0, x1 - x0), Math.max(0, bot - top));
-    ctx.strokeStyle = 'rgba(31, 95, 191, 0.35)';
-    ctx.lineWidth = 2;
-    const bands = 7;
-    for (let i = 1; i < bands; i++) {
-      const yy = top + ((bot - top) * i) / bands;
-      ctx.beginPath();
-      ctx.moveTo(x0, yy);
-      ctx.lineTo(x1, yy);
-      ctx.stroke();
-    }
+    // Free Guard Zone: faint label only, no filled selection box.
+    const hog = cam.toScreen(SHEET.hogX, 0);
+    ctx.font = `700 13px ${SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(31, 95, 191, 0.45)';
+    const label = 'FREE GUARD ZONE';
+    const lx = hog[0] + 240;
+    const ly = cam.toScreen(0, -SHEET.halfWidth)[1] - board - 22;
+    ctx.fillText(label, lx, ly);
+    noteLabel('main', { l: lx, t: ly, r: lx + ctx.measureText(label).width, b: ly + 16 });
   }
   if (cam.board) {
     const woodX = rect.x + rect.w - cam.board;
@@ -220,6 +225,14 @@ function paintBed(ctx, cam, state, detailed) {
     ctx.fillRect(woodX, y, cam.board, h);
     ctx.fillStyle = '#C9A227';
     ctx.fillRect(woodX, y, 3, h);
+  }
+  if (detailed && cam.fillIce) {
+    const sheetTop = cam.toScreen(0, SHEET.halfWidth)[1];
+    const sheetBot = cam.toScreen(0, -SHEET.halfWidth)[1];
+    noteSheet({ l: left, t: Math.max(y, sheetTop), r: Math.min(right, cam.toScreen(SHEET.backBoard, 0)[0]), b: Math.min(y + h, sheetBot) });
+    const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
+    const hr = SHEET.houseR * cam.ppm;
+    noteBox('main', { l: hx - hr, t: hy - hr, r: hx + hr, b: hy + hr });
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);
@@ -363,5 +376,11 @@ export function paintLanes(ctx, cam, state) {
     ctx.strokeStyle = 'rgba(242, 209, 107, 0.45)';
     ctx.lineWidth = 2;
     ctx.stroke();
+    let l = 1e9; let t = 1e9; let r = -1e9; let b = -1e9;
+    for (let p = 0; p < points.length; p++) {
+      const [sx, sy] = cam.toScreen(points[p].x, points[p].y);
+      l = Math.min(l, sx); r = Math.max(r, sx); t = Math.min(t, sy); b = Math.max(b, sy);
+    }
+    noteBox('main', { l: l - 6, t: t - 6, r: r + 6, b: b + 6 });
   }
 }

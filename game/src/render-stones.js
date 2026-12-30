@@ -1,7 +1,7 @@
 /** Granite stones with a solid team-colour top. Physics radius stays SHEET.stoneR. */
 
 import { PALETTE, SHEET } from './config.js';
-import { noteLabel, notePath, noteStone } from './layout-log.js';
+import { noteBox, noteLabel, notePath, noteStone } from './layout-log.js';
 import { SANS, avoidRect, labelWidth, roundRect } from './theme.js';
 
 export function drawnRadius(cam, stone) {
@@ -171,7 +171,7 @@ export function paintPaths(ctx, cam, state, paths, boxes) {
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.restore();
-  notePath('swept', visiblePoly(cam, wet));
+  notePath('swept', fullPoly(cam, paths.wet));
   const end = wet[wet.length - 1];
   if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
 }
@@ -195,7 +195,7 @@ export function paintDryDash(ctx, cam, state, paths) {
   strokeWorld(ctx, cam, dry, 'rgba(43, 27, 18, 0.9)', 4, [10, 8], null);
   strokeWorld(ctx, cam, dry, 'rgba(255,255,255,0.95)', 2, [10, 8], null);
   ctx.restore();
-  notePath('unswept', visiblePoly(cam, dry));
+  notePath('unswept', fullPoly(cam, paths.dry));
 }
 
 export function paintPathTags(ctx, cam, state, paths, boxes) {
@@ -281,52 +281,34 @@ export function paintFlightArrows(ctx, cam, flights) {
 export function flightPolys(cam, flights) {
   const list = flights || [];
   const out = [];
-  const radius = drawnRadius(cam, { r: SHEET.stoneR });
   for (let i = 0; i < list.length; i++) {
     const flight = list[i];
     const points = flight.points || [];
     if (points.length < 2) continue;
+    // Never trim the head: pts[0] is the stone's first sampled position, i.e.
+    // where the teal exit arrow must start (its real BEFORE spot, give or take
+    // the one physics step before sampling caught it moving).
     const pts = [];
-    for (let p = 0; p < points.length; p++) pts.push(cam.toScreen(points[p].x, points[p].y));
+    for (let q = 0; q < points.length; q++) pts.push(cam.toScreen(points[q].x, points[q].y));
     const dir = travelDir(pts);
     if (!dir) continue;
-    let total = 0;
-    for (let p = 1; p < pts.length; p++) {
-      total += Math.hypot(pts[p][0] - pts[p - 1][0], pts[p][1] - pts[p - 1][1]);
-    }
-    const end = pts[pts.length - 1];
     const strike = flight.team === 'bach';
     const color = strike ? '#1FA88B' : '#D7263D';
-    let tip = null;
-    let ang = 0;
-    let tail = null;
-    let width = strike ? 10 : 4;
-    let poly = pts;
     if (!strike) {
       if (points[0].x > SHEET.hogX) continue;
-      out.push({ pts: poly, tail: null, tip: null, ang: 0, color, width, arrow: false });
+      out.push({ pts, tail: null, tip: null, ang: 0, color, width: 4, arrow: false });
       continue;
     }
-    if (strike) {
-      const exit = exitAlong(cam, points, dir);
-      poly = exit.poly;
-      tip = exit.tip;
-      ang = exit.ang;
-      if (exit.extended) tail = [exit.tailFrom, exit.tip];
-    } else if (total < 80) {
-      const reach = clampReach(cam, end[0], end[1], dir.ux, dir.uy, radius + 70);
-      tail = [
-        [end[0] + dir.ux * (radius + 4), end[1] + dir.uy * (radius + 4)],
-        [end[0] + dir.ux * reach, end[1] + dir.uy * reach],
-      ];
-      tip = tail[1];
-      ang = Math.atan2(dir.uy, dir.ux);
-    } else {
-      const spot = pointBack(pts, radius + 18);
-      tip = [spot.x, spot.y];
-      ang = spot.ang;
-    }
-    out.push({ pts: poly, tail, tip, ang, color, width, arrow: true });
+    const exit = exitAlong(cam, points, dir);
+    out.push({
+      pts: exit.poly,
+      tail: exit.extended ? [exit.tailFrom, exit.tip] : null,
+      tip: exit.tip,
+      ang: exit.ang,
+      color,
+      width: 10,
+      arrow: true,
+    });
   }
   return out;
 }
@@ -390,6 +372,7 @@ function exitAlong(cam, points, dir) {
     }
     tip = cam.toScreen(x, y);
     ang = Math.atan2(uy, ux);
+    poly.push(tip);
     return { poly, tip, ang, extended: true, tailFrom: end };
   }
   return { poly, tip, ang, extended: false, tailFrom: tip };
@@ -403,45 +386,6 @@ function travelDir(pts) {
     if (len >= 1) return { ux: ax / len, uy: ay / len };
   }
   return null;
-}
-
-/** Keep a short extension on the ice and under the line-name pills. */
-function clampReach(cam, x, y, ux, uy, dist) {
-  const rect = cam.rect;
-  const minX = rect.x + 20;
-  const maxX = rect.x + rect.w - 20;
-  const minY = rect.y + 46;
-  const maxY = rect.y + rect.h - 20;
-  let limit = dist;
-  if (ux > 0.02) limit = Math.min(limit, (maxX - x) / ux);
-  if (ux < -0.02) limit = Math.min(limit, (minX - x) / ux);
-  if (uy > 0.02) limit = Math.min(limit, (maxY - y) / uy);
-  if (uy < -0.02) limit = Math.min(limit, (minY - y) / uy);
-  return Math.max(36, limit);
-}
-
-function pointBack(pts, dist) {
-  let remain = dist;
-  for (let i = pts.length - 1; i > 0; i--) {
-    const ax = pts[i][0];
-    const ay = pts[i][1];
-    const bx = pts[i - 1][0];
-    const by = pts[i - 1][1];
-    const seg = Math.hypot(ax - bx, ay - by);
-    if (seg < 0.001) continue;
-    if (seg >= remain) {
-      const t = remain / seg;
-      return {
-        x: ax + (bx - ax) * t,
-        y: ay + (by - ay) * t,
-        ang: Math.atan2(ay - by, ax - bx),
-      };
-    }
-    remain -= seg;
-  }
-  const a = pts[0];
-  const b = pts[1];
-  return { x: a[0], y: a[1], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
 }
 
 function traceScreen(ctx, pts) {
@@ -552,83 +496,26 @@ export function paintReadout(ctx, cam, state, readout, boxes) {
   noteLabel('main', box);
 }
 
+/** Impact stars sit exactly on the collision points marks[i]; no offset search. */
 export function paintStarbursts(ctx, cam, marks, state) {
   const list = marks || [];
-  const stones = [];
-  const alive = (state && state.stones) || [];
-  for (let s = 0; s < alive.length; s++) {
-    if (!alive[s].alive) continue;
-    const [px, py] = cam.toScreen(alive[s].x, alive[s].y);
-    stones.push({ x: px, y: py, r: drawnRadius(cam, alive[s]) });
-  }
-  const rays = [];
-  const flights = flightPolys(cam, state && state.flights);
-  for (let f = 0; f < flights.length; f++) {
-    const flight = flights[f];
-    if (!flight.arrow) continue;
-    const pts = flight.pts || [];
-    for (let p = 1; p < pts.length; p++) rays.push([pts[p - 1], pts[p]]);
-    if (flight.tail && flight.tail.length === 2) rays.push(flight.tail);
-  }
-  const placed = [];
-  const starR = 14;
+  const starR = 13;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
   for (let i = 0; i < list.length && i < 2; i++) {
     const [sx, sy] = cam.toScreen(list[i].x, list[i].y);
-    let best = null;
-    for (let ring = 0; ring < 10 && !best; ring++) {
-      const dist = 48 + ring * 14;
-      for (let k = 0; k < 12; k++) {
-        const ang = Math.PI / 2 + ((k + i * 5) / 12) * Math.PI * 2;
-        const x = sx + Math.cos(ang) * dist;
-        const y = sy + Math.sin(ang) * dist;
-        const rect = cam.rect;
-        if (x < rect.x + starR + 8 || x > rect.x + rect.w - starR - 8) continue;
-        if (y < rect.y + starR + 36 || y > rect.y + rect.h - starR - 8) continue;
-        if (hitsDisc(x, y, starR + 8, stones)) continue;
-        if (hitsDisc(x, y, starR * 2 + 10, placed)) continue;
-        if (nearRay(x, y, starR + 12, rays)) continue;
-        best = [x, y];
-        break;
-      }
-    }
-    if (!best) continue;
-    drawStar(ctx, best[0], best[1], starR, String(i + 1));
-    noteLabel('main', { l: best[0] - starR - 2, t: best[1] - starR - 2, r: best[0] + starR + 2, b: best[1] + starR + 2 });
-    placed.push({ x: best[0], y: best[1], r: starR });
+    drawStar(ctx, sx, sy, starR, String(i + 1));
+    noteBox('main', { l: sx - starR - 3, t: sy - starR - 3, r: sx + starR + 3, b: sy + starR + 3 });
   }
-}
-
-function nearRay(x, y, pad, rays) {
-  for (let i = 0; i < rays.length; i++) {
-    const a = rays[i][0];
-    const b = rays[i][1];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len2 = dx * dx + dy * dy || 1;
-    let t = ((x - a[0]) * dx + (y - a[1]) * dy) / len2;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-    const px = a[0] + dx * t;
-    const py = a[1] + dy * t;
-    if (Math.hypot(x - px, y - py) < pad) return true;
-  }
-  return false;
-}
-
-function hitsDisc(x, y, pad, discs) {
-  for (let i = 0; i < discs.length; i++) {
-    const d = discs[i];
-    if (Math.hypot(x - d.x, y - d.y) < d.r + pad) return true;
-  }
-  return false;
+  ctx.restore();
 }
 
 function drawStar(ctx, x, y, starR, label) {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = '#F2D16B';
-  ctx.strokeStyle = '#B3261E';
-  ctx.lineWidth = 2;
   ctx.beginPath();
   for (let k = 0; k < 10; k++) {
     const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
@@ -639,10 +526,15 @@ function drawStar(ctx, x, y, starR, label) {
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
   ctx.fill();
+  ctx.strokeStyle = '#B3261E';
+  ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = `700 13px ${SANS}`;
+  ctx.font = `700 12px ${SANS}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 0, 1);
@@ -695,6 +587,10 @@ function fromCamera(points, cam) {
     out.push(list[i]);
   }
   return out;
+}
+
+export function fullPoly(cam, points) {
+  return (points || []).map((point) => cam.toScreen(point.x, point.y));
 }
 
 export function visiblePoly(cam, points) {

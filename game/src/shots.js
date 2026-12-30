@@ -111,8 +111,8 @@ function buildAim(state) {
   state.stonesThrown = 6;
   state.nextId = 8;
   state.callId = 'draw';
-  state.aimY = -0.18;
-  state.weight = 0.39;
+  state.aimY = -0.8;
+  state.weight = 0.46;
   state.spin = 1;
   state.difficulty = 'club';
   // Screenshot staging only. Six stones, three a side, so the rocks-left
@@ -126,6 +126,15 @@ function buildAim(state) {
     rest(5, 'bach', 34.66, 1.61, -0.5),
     rest(6, 'bach', 32.4, -0.12, 0.1),
   ];
+  state.lanes = [0.85, -0.95, 1.3].map((offset, index) => {
+    const points = [];
+    for (let i = 0; i <= 10; i++) {
+      const x = 28.2 + i * 0.62;
+      points.push({ x, y: offset + Math.sin(i / 10 * Math.PI) * 0.22 * (index === 1 ? -1 : 1) });
+    }
+    return seedLane(51 + index, index === 1 ? 'bach' : 'hong', points);
+  });
+  state.lanesUsed = state.lanes.length;
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
 }
@@ -521,7 +530,8 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
       const stone = sim.stones[s];
       if (!stone.alive) continue;
       const speed = Math.hypot(stone.vx, stone.vy);
-      if (stone !== delivery && speed < 0.05) continue;
+      if (stone !== delivery && speed < 0.05 && flightMap[stone.id]) continue;
+      if (stone !== delivery && speed < 0.05 && stone.x < SHEET.hogX) continue;
       let track = flightMap[stone.id];
       if (!track) {
         track = { team: stone.team, points: [] };
