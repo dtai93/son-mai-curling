@@ -4,6 +4,8 @@
 // side-effect imports pull the 3D feature modules in at their outline slot,
 // the 2D fallback renderer and layout-log come last.
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import './collisions.js';
+import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes-remember-every-path.js';
 import './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
@@ -29,8 +31,6 @@ import './sheet-3d-ice-house-boards-and-stands.js';
 import './stones-3d-granite-with-team-handles.js';
 import './shot-staging-replay-cup-aim-effects-3d.js';
 import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
-import './collisions.js';
-import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';

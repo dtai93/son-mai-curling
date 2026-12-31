@@ -435,6 +435,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const throwerRect = showThrowerPip
     ? { name: 'thrower-pip', ...THROWER_PIP_RECT, opaque: 1 } : null;
   const allUi = hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
+  const actualIce = actualIceFraction(rig.camera, allUi);
   s.layout = {
     camera: { pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
     ice: sheet.ice,
@@ -460,13 +461,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
     throwerPip: showThrowerPip ? { ...THROWER_PIP_RECT } : null,
     houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
     ui: allUi,
-    // Weighted union of every UI rect (staging panels overlap the call
-    // card on cup), matching the shots-check recomputation exactly.
-    // Legacy name kept for existing checks: this is the UI-free fraction,
-    // NOT actual ice. actualIceFraction is the honest B2/D measure.
-    iceFraction: Math.max(0, 1 - coveredArea(allUi) / (FRAME_W * FRAME_H)),
+    // Honest gates (spec D): uiFreeFraction is the old UI-free area
+    // (weighted union of every UI rect subtracted, matching the
+    // shots-check recomputation); iceFraction is the actual ray-sampled
+    // ice share excluding UI. actualIceFraction aliases iceFraction.
     uiFreeFraction: Math.max(0, 1 - coveredArea(allUi) / (FRAME_W * FRAME_H)),
-    actualIceFraction: actualIceFraction(rig.camera, allUi),
+    iceFraction: actualIce,
+    actualIceFraction: actualIce,
     propTypes: (ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [],
     texts: (hud.texts || []).concat(stagingHud.texts || []),
     forecast: pathsGroup.userData.forecast || null,

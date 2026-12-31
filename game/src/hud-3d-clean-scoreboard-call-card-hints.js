@@ -76,7 +76,8 @@ function text(g, s, x, y, size, color, align = 'left', weight = 700, maxW = Infi
   g.textAlign = align;
   g.textBaseline = 'alphabetic';
   const w = g.measureText(str).width;
-  drawnTexts.push({ text: str, x, y, size: fitted, w, align });
+  drawnTexts.push({ text: str, x, y, size: fitted, w, align,
+    ...(maxW === Infinity ? {} : { maxW }) });
   g.fillText(str, x, y);
   return w;
 }
@@ -334,7 +335,7 @@ function coveredArea(rects) {
  * stone, knot, sweepers); legend, bubble and cover tags move to the
  * first candidate clear of them. coverTags anchors are screen points
  * projected by the caller (see coverTagsOf).
- * Returns { uiRects, uiFreeFraction, iceFraction (alias), texts,
+ * Returns { uiRects, uiFreeFraction, texts,
  * hallId, winPct }; uiFreeFraction = 1 - weighted UI area / frame.
  * True ice fraction needs the camera ray test and is the caller's.
  */
@@ -490,7 +491,6 @@ function drawHud3D(g, state = {}, opts = {}) {
   const result = {
     uiRects: uiRects.map(({ name, x, y, w, h, opaque, label }) => ({ name, x, y, w, h, opaque, ...(label ? { label } : {}) })),
     uiFreeFraction,
-    iceFraction: uiFreeFraction,
     texts: drawnTexts,
     hallId: hall.id,
     winPct,

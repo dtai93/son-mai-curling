@@ -3571,7 +3571,7 @@ function rectOverlapsPolygon(rect, poly) {
 /** M4 gates: clean HUD rects, honest actual-ice gates, hall per shot.
  * The fraction is recomputed here from the recorded UI rects (per-pixel
  * max alpha coverage subtracted from the frame, spec section 9: "UI
- * opaque rects subtracted") and must match the recorded iceFraction;
+ * opaque rects subtracted") and must match the recorded uiFreeFraction;
  * the recorded number alone is never trusted. */
 function checkM4(shot, layout, fails) {
   const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[shot.kind];
@@ -3599,16 +3599,18 @@ function checkM4(shot, layout, fails) {
   REPORT.push(`${shot.id} uiFreeFraction ${playFraction.toFixed(3)} (recomputed, UI rects subtracted; recorded ${layout.uiFreeFraction})`);
   if (!Number.isFinite(layout.uiFreeFraction) || Math.abs(layout.uiFreeFraction - playFraction) > 0.005)
     fails.push(`${shot.id} 3d-uifree-recorded ${layout.uiFreeFraction} != recomputed ${playFraction.toFixed(3)}`);
-  if (!Number.isFinite(layout.iceFraction) || Math.abs(layout.iceFraction - playFraction) > 0.005)
-    fails.push(`${shot.id} 3d-ice-fraction-recorded ${layout.iceFraction} != uiFree ${playFraction.toFixed(3)}`);
+  // iceFraction is the actual ray-sampled ice share (spec D), checked
+  // against the recomputation below, never against uiFreeFraction.
   // Honest actual ice (B2/D): ray-sampled ice plane X -2..42 Z -2.5..2.5
   // excluding UI, recomputed here from the recorded camera.
   const actualIce = actualIceFractionCheck(layout.camera, ui);
   const wantIce = { cover: 0.50, aim: 0.45, replay: 0.50, cup: 0.40 }[shot.kind] || 0;
-  REPORT.push(`${shot.id} actualIceFraction ${actualIce == null ? 'n/a' : actualIce.toFixed(3)} (want >=${wantIce}; recorded ${layout.actualIceFraction})`);
+  REPORT.push(`${shot.id} iceFraction ${actualIce == null ? 'n/a' : actualIce.toFixed(3)} (actual ray-sampled excl UI, want >=${wantIce}; recorded ${layout.iceFraction})`);
   if (actualIce == null) fails.push(`${shot.id} 3d-actual-ice camera unusable`);
   else {
     if (actualIce < wantIce) fails.push(`${shot.id} 3d-actual-ice ${actualIce.toFixed(3)} < ${wantIce}`);
+    if (!Number.isFinite(layout.iceFraction) || Math.abs(layout.iceFraction - actualIce) > 0.01)
+      fails.push(`${shot.id} 3d-ice-fraction-recorded ${layout.iceFraction} != recomputed actual ${actualIce.toFixed(3)}`);
     if (!Number.isFinite(layout.actualIceFraction) || Math.abs(layout.actualIceFraction - actualIce) > 0.01)
       fails.push(`${shot.id} 3d-actual-ice-recorded ${layout.actualIceFraction} != recomputed ${actualIce.toFixed(3)}`);
   }
@@ -3652,6 +3654,13 @@ function checkM4(shot, layout, fails) {
     const x0 = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
     if (x0 < -1 || x0 + w > FRAME_W + 1 || t.y < 0 || t.y > FRAME_H)
       fails.push(`${shot.id} 3d-text-outside "${str}" x ${x0.toFixed(0)}..${(x0 + w).toFixed(0)} y ${t.y}`);
+    // Container gate (spec D): wider than its recorded maxW, or not
+    // contained in any recorded UI rect, fails closed.
+    if (Number.isFinite(t.maxW) && w > t.maxW + 1)
+      fails.push(`${shot.id} 3d-text-container "${str}" w ${w.toFixed(0)} > maxW ${t.maxW}`);
+    if (!ui.some((r) => x0 >= r.x - 2 && x0 + w <= r.x + r.w + 2
+      && t.y >= r.y - 2 && t.y <= r.y + r.h + 2))
+      fails.push(`${shot.id} 3d-text-container "${str}" x ${x0.toFixed(0)}..${(x0 + w).toFixed(0)} y ${t.y} in no UI rect`);
   }
   // UI must not overlap the house polygon or stones inside the house.
   const housePoly = (layout.house && layout.house.polygon) || [];
@@ -3717,7 +3726,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // checkM4); this line keeps the true ice coverage visible so the two
   // are never confused.
   const icePx = countIn({ x0: 0, y0: 0, x1: FRAME_W, y1: FRAME_H }, isIce);
-  REPORT.push(`${shot.id} pale-ice pixels ${(icePx.frac).toFixed(3)} of frame (info; gated number is actualIceFraction above)`);
+  REPORT.push(`${shot.id} pale-ice pixels ${(icePx.frac).toFixed(3)} of frame (info; gated number is iceFraction above)`);
   // Empty wood/floor <= 5% (B2): tan wood predicate, lacquer red excluded.
   const isWood = (c) => c[0] >= 145 && c[0] <= 215 && c[1] >= 105 && c[1] <= 165
     && c[2] >= 60 && c[2] <= 115 && c[0] - c[2] >= 50 && c[0] - c[1] >= 25;

@@ -250,6 +250,8 @@ function validateLayout(shot, layout) {
   if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
   if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');
   if (!Array.isArray(layout.propTypes) || new Set(layout.propTypes).size < 8) bad('propTypes >=8');
+  if (!Number.isFinite(layout.uiFreeFraction)) bad('uiFreeFraction');
+  if (!Number.isFinite(layout.iceFraction)) bad('iceFraction');
   if (!Number.isFinite(layout.actualIceFraction)) bad('actualIceFraction');
   if (!Array.isArray(layout.texts) || !layout.texts.length) bad('texts');
   if (!Array.isArray(layout.tags)) bad('tags');
