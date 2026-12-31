@@ -14,6 +14,7 @@ import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } fro
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
+import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
 import { SHEET, TEAMS, otherTeam } from './config.js';
@@ -25,7 +26,13 @@ export function bootSonMai(canvas) {
   const seed = Number(params.get('seed'));
   let state = shot ? buildShotScene(shot, Number.isFinite(seed) ? seed : 1) : createMatch(1, 'ai');
   ensureV61State(state);
-  const ctx = canvas.getContext('2d');
+  const use2d = params.get('renderer') === '2d';
+  const ctx = use2d ? canvas.getContext('2d') : null;
+  const hudCanvas = typeof document !== 'undefined' ? document.getElementById('hud') : null;
+  const drawFrame = () => {
+    if (use2d) renderFrame(ctx, state);
+    else renderFrame3D(canvas, hudCanvas, state);
+  };
   bindKeyboardAndMouse(canvas, {
     getState: () => state,
     unlock: () => {
@@ -111,7 +118,7 @@ export function bootSonMai(canvas) {
     const steps = Math.max(0, n | 0);
     const h = typeof dt === 'number' ? dt : 0.05;
     for (let i = 0; i < steps; i++) stepMatch(state, h);
-    renderFrame(ctx, state);
+    drawFrame();
     window.__sonMaiLayout = state.layout || null;
     const fault = document.getElementById('fault');
     return {
@@ -134,13 +141,12 @@ export function bootSonMai(canvas) {
   const draw = (now) => {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
-    if (!state.hold) stepMatch(state, dt);
-    renderFrame(ctx, state);
+    if (!state.hold) { stepMatch(state, dt); drawFrame(); }
     window.__sonMaiLayout = state.layout || null;
     if (document.body && document.body.dataset.ready !== '1') document.body.dataset.ready = '1';
     requestAnimationFrame(draw);
   };
-  renderFrame(ctx, state);
+  drawFrame();
   window.__sonMaiLayout = state.layout || null;
   if (document.body) {
     document.body.dataset.ready = '1';

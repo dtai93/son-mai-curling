@@ -237,6 +237,7 @@ function checkDir(path, want, label, fails) {
 }
 
 function checkLayout(shot, layout, fails) {
+  if (layout.renderer === '3d') return checkLayout3d(shot, layout, fails);
   const main = layout.main || {};
   const stones = Array.isArray(main.stones) ? main.stones : [];
   const labels = Array.isArray(main.labels) ? main.labels : [];
@@ -2471,3 +2472,15 @@ function distToSegment(point, a, b) {
 }
 
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('tools/shots-check.mjs')) main();
+
+/** M1 3D gates: camera recorded, stones projected in frame, both teams. */
+function checkLayout3d(shot, layout, fails) {
+  if (!layout.camera || !Array.isArray(layout.camera.pos)) fails.push(`${shot.id} 3d-camera-missing`);
+  const stones = Array.isArray(layout.stones) ? layout.stones : [];
+  const visible = stones.filter((st) => st.screen && !st.screen.behind && st.screen.x >= 0 && st.screen.x <= 1280 && st.screen.y >= 0 && st.screen.y <= 800);
+  if (shot.id === '1-cover') {
+    if (visible.length < 6) fails.push(`1-cover 3d-stones-visible ${visible.length}`);
+    const teams = new Set(visible.map((st) => st.team));
+    if (!teams.has('hong') || !teams.has('bach')) fails.push('1-cover 3d-teams-missing');
+  }
+}

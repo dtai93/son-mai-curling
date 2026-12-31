@@ -55,8 +55,8 @@ function assertTrial8KnotRide() {
 }
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const port = 9341;
-const gamePort = 8098;
+const port = 9351;
+const gamePort = 8108;
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const profile = mkdtempSync(join(tmpdir(), 'sonmai-play-'));
 
@@ -66,7 +66,9 @@ const server = spawn(process.execPath, ['serve.ts', '--port', String(gamePort)],
 });
 const browser = spawn(chrome, [
   '--headless=new',
-  '--disable-gpu',
+  '--use-angle=swiftshader',
+  '--enable-unsafe-swiftshader',
+  '--ignore-gpu-blocklist',
   '--hide-scrollbars',
   '--force-device-scale-factor=1',
   '--window-size=1280,800',
@@ -133,7 +135,7 @@ async function evalJson(expression) {
 }
 
 async function openGame() {
-  await send('Page.navigate', { url: `http://127.0.0.1:${gamePort}/` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${gamePort}/?renderer=2d` });
   for (let i = 0; i < 40; i++) {
     await delay(100);
     const ready = await evalJson(`document.body && document.body.dataset.ready || ''`);

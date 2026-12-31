@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="color-scheme" content="dark">
-  <title>Sơn Mài Curling — Living Lacquer Ice · 8 Skips · 4 Halls · 12 Trials</title>
+  <title>Sơn Mài Curling 3D — Living Lacquer Ice</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <h1>SƠN MÀI CURLING — LIVING LACQUER ICE</h1>
-  <canvas id="sheet" width="1280" height="800">Cửu Long Ice Hall</canvas>
+  <div id="stage"><canvas id="sheet" width="1280" height="800">Cửu Long Ice Hall</canvas><canvas id="hud" width="1280" height="800"></canvas></div>
   <p id="fault" hidden></p>
   <script>
     window.addEventListener('error', function (event) {
