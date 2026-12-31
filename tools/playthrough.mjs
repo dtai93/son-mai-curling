@@ -6,8 +6,53 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertShotScenes } from './shots-check.mjs';
+import { TRIALS, evaluateTrial } from '../game/src/data-trials.js';
+import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes.js';
 
 assertShotScenes();
+assertTrial8KnotRide();
+
+/**
+ * F5: Trial 8 Gold-Jade Knot Ride must require the stone path to actually
+ * pass through the knot zone. Riding it scores by finish (1 ride, 2 ride +
+ * in house, 3 ride + within 30 cm of the button); missing it scores 0 stars
+ * even with the stone sitting on the button.
+ */
+function assertTrial8KnotRide() {
+  const trial = TRIALS.find((entry) => entry.n === 8);
+  if (!trial || trial.id !== 'gold-jade-knot-ride') throw new Error('trial 8 missing');
+  const knots = findLacquerKnots(trial.lanes || []);
+  if (!knots.length) throw new Error('trial 8 seeded lanes braid no knot');
+  const knot = knots[0];
+  const onButton = [...trial.stones, { id: 99, team: 'hong', x: 36.02, y: 0, alive: true }];
+  const inHouse = [...trial.stones, { id: 99, team: 'hong', x: 35.0, y: 1.2, alive: true }];
+  const outside = [...trial.stones, { id: 99, team: 'hong', x: 33.0, y: 0, alive: true }];
+  const ridePath = [{ x: 29.62, y: knot.y }, { x: knot.x, y: knot.y }, { x: 36.02, y: 0 }];
+  const missPath = [
+    { x: 29.62, y: knot.y + 1.3 },
+    { x: knot.x, y: knot.y + 1.3 },
+    { x: 36.02, y: 0 },
+  ];
+  if (!pathRidesKnot(ridePath, trial.lanes)) throw new Error('trial 8 ride path does not hit the knot zone');
+  if (pathRidesKnot(missPath, trial.lanes)) throw new Error('trial 8 miss path wrongly hits the knot zone');
+  const cases = [
+    ['ride + button = 3 stars', evaluateTrial(trial, trial.stones, onButton, { path: ridePath }), 3],
+    ['ride + in house = 2 stars', evaluateTrial(trial, trial.stones, inHouse, { path: ridePath }), 2],
+    ['ride only = 1 star', evaluateTrial(trial, trial.stones, outside, { path: ridePath }), 1],
+    ['miss knot, on button = 0 stars', evaluateTrial(trial, trial.stones, onButton, { path: missPath }), 0],
+    ['no path, on button = 0 stars', evaluateTrial(trial, trial.stones, onButton), 0],
+  ];
+  for (const [label, result, stars] of cases) {
+    if (result.stars !== stars) {
+      throw new Error(`trial 8 ${label}: got ${result.stars} stars (${result.summary})`);
+    }
+  }
+  if (!cases[0][1].rodeKnot || cases[3][1].rodeKnot) throw new Error('trial 8 rodeKnot flag wrong');
+  console.log('TRIAL8_KNOT_OK', JSON.stringify({
+    knot: { x: Number(knot.x.toFixed(2)), y: Number(knot.y.toFixed(2)) },
+    stars: cases.map((entry) => entry[1].stars),
+  }));
+}
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const port = 9341;
@@ -105,6 +150,7 @@ async function snap() {
       phase: s.phase,
       end: s.end,
       stonesThrown: s.stonesThrown,
+      stonesThrownTotal: s.stonesThrownTotal,
       mode: s.mode,
       thrower: s.thrower,
       human: s.human,
@@ -208,6 +254,10 @@ try {
   if (started.phase === 'title') throw new Error('skip Mai did not start the match');
   const ai = await playUntil((s) => s.phase === 'over' && s.end >= 8, 700);
   console.log('AI_MATCH', JSON.stringify(ai));
+  if (!(ai.stonesThrown > 0)) throw new Error(`AI match stonesThrown ${ai.stonesThrown} at phase over`);
+  if (!(ai.stonesThrownTotal >= 128)) {
+    throw new Error(`AI match stonesThrownTotal ${ai.stonesThrownTotal} below 8 ends x 16 stones`);
+  }
   errors.length = 0;
   await openGame();
   await hold(true);

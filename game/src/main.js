@@ -118,6 +118,7 @@ export function bootSonMai(canvas) {
       phase: state.phase,
       end: state.end,
       stonesThrown: state.stonesThrown,
+      stonesThrownTotal: state.stonesThrownTotal,
       mode: state.mode,
       gameMode: state.gameMode,
       hallId: state.hallId,
@@ -197,6 +198,13 @@ export function stepMatch(state, dt) {
       state.shotHits = (state.shotHits || 0) + (state.impacts.length - before);
       playSafe(() => playGraniteClack(state.impacts[state.impacts.length - 1].power));
     }
+    if (state.gameMode === 'trial' && rock) {
+      if (!Array.isArray(state.trialPath)) state.trialPath = [];
+      const lastPoint = state.trialPath[state.trialPath.length - 1];
+      if (!lastPoint || Math.hypot(rock.x - lastPoint.x, rock.y - lastPoint.y) > 0.07) {
+        state.trialPath.push({ x: rock.x, y: rock.y });
+      }
+    }
     const speed = state.delivery && state.delivery.moving ? Math.hypot(state.delivery.vx, state.delivery.vy) : 0;
     playSafe(() => {
       playStoneSlide(speed);
@@ -268,6 +276,7 @@ export function finishDelivery(state) {
     state.activeTrail.fresh = false;
   }
   state.stonesThrown += 1;
+  state.stonesThrownTotal = (state.stonesThrownTotal || 0) + 1;
   state.delivery = null;
   state.sweeping = false;
   state.aiPlan = null;
@@ -363,6 +372,8 @@ export function startTrial(state, index) {
     heat: 0.92,
   }));
   next.lanesUsed = next.lanes.length;
+  next.trialPath = [];
+  next.trialKnots = findLacquerKnots(next.lanes);
   next.trialBefore = snapshotStones(next.stones);
   next.message = `Trial ${trial.n}/12 · ${trial.name}: ${trial.goal} (${next.trialThrowsLeft} throw${next.trialThrowsLeft > 1 ? 's' : ''}).`;
   setActiveHall(next.hall, next.end);
@@ -423,6 +434,7 @@ function ensureV61State(state) {
   if (!state.trialStars) state.trialStars = {};
   if (typeof state.trialStarsTotal !== 'number') state.trialStarsTotal = trialStarsTotal(state);
   if (typeof state.trialIndex !== 'number') state.trialIndex = 0;
+  if (typeof state.stonesThrownTotal !== 'number') state.stonesThrownTotal = state.stonesThrown || 0;
   if (typeof state.sweepStamina !== 'number') state.sweepStamina = 1;
   if (typeof state.broomHeat !== 'number') state.broomHeat = 0;
   if (!Array.isArray(state.log)) state.log = [];
@@ -502,6 +514,11 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
     crossedHog: false,
     out: null,
   };
+  if (state.gameMode === 'trial') {
+    if (!Array.isArray(state.trialPath)) state.trialPath = [];
+    if (state.trialPath.length) state.trialPath.push(null);
+    state.trialPath.push({ x: SHEET.hackX, y: 0 });
+  }
   state.fgzSnapshot = snapshotStones(state.stones);
   state.stones.push(stone);
   state.delivery = stone;
@@ -594,7 +611,10 @@ function finishTrialThrow(state) {
     refreshTactics(state);
     return;
   }
-  const result = evaluateTrial(state.trial, state.trialBefore || [], state.stones);
+  const result = evaluateTrial(state.trial, state.trialBefore || [], state.stones, {
+    path: state.trialPath || [],
+    knots: state.trialKnots,
+  });
   state.trialResult = result;
   const previous = state.trialStars[state.trial.id] || 0;
   if (result.stars > previous) state.trialStars[state.trial.id] = result.stars;
@@ -672,6 +692,7 @@ function closeEnd(state) {
     collectFeats(state);
     return state;
   }
+  const keptStonesThrown = state.stonesThrown;
   const keptStones = state.stones.map((stone) => ({ ...stone }));
   const keptTrails = state.trails;
   const keptImpacts = state.impacts;
@@ -679,6 +700,7 @@ function closeEnd(state) {
   advanceEndAndHammer(state, result);
   state.lanes = ageLacquerLanes(keptLanes);
   state.stones = keptStones;
+  state.stonesThrown = keptStonesThrown;
   state.trails = keptTrails;
   state.impacts = keptImpacts;
   state.particles = keptParticles;

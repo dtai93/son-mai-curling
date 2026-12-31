@@ -156,6 +156,8 @@ function buildAim(state) {
     { id: 'freeze', name: 'Freeze on shot', biteCm: 16, stealPct: 24 },
   ];
   state.broomStyleId = 'gold-leaf';
+  // v6.2 F2: DRY -> GUARD tag lives on aim (render.js paintDryTag).
+  state.dryTag = true;
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
 }
@@ -255,6 +257,8 @@ function buildSweep(state) {
       });
     }
   }
+  // v6.2 F2: cover max 3 on-ice tags, dry tag suppressed here.
+  state.suppressDryTag = true;
   state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
 }

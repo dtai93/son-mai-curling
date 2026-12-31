@@ -435,7 +435,9 @@ function roleOf(skip) {
 
 export function paintNextCard(ctx, state) {
   panel(ctx, 340, 300, 600, 160);
-  text(ctx, state.message || 'End complete', 360, 330, 28, PALETTE.ink, 'left');
+  // F4: message shrinks to one line inside the card, never wraps out.
+  fitText(ctx, state.message || 'End complete', 360, 330, 28, PALETTE.ink, 560);
+  noteBox('main', { l: 360, t: 330, r: 920, b: 362, kind: 'text-lines-1' });
   roundRect(ctx, 520, 390, 240, 44, 10);
   ctx.fillStyle = PALETTE.lacquer;
   ctx.fill();

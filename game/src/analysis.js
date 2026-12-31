@@ -3,7 +3,7 @@
 import { PALETTE, SHEET } from './config.js';
 import { noteBox } from './layout-log.js';
 import { drawStone } from './render-stones.js';
-import { panel, text } from './theme.js';
+import { SANS, labelWidth, panel, text } from './theme.js';
 
 export function analysisLayout(rect) {
   const diameter = Math.min(230, Math.floor((rect.w - 48) / 2));
@@ -37,7 +37,8 @@ export function paintAnalysis(ctx, state, rect) {
   // Score swing on one line: 2 Bạch Ngọc removed · Bạch +2 → Hồng +2.
   const swing = `${info.removed} Bạch Ngọc removed · ${scoreText(info.beforeTeam, info.beforePoints)} → ${scoreText(info.afterTeam, info.afterPoints)}`;
   let y = layout.top + layout.diameter + 30;
-  text(ctx, swing, rect.x + 18, y, 17, PALETTE.ink, 'left');
+  fitLine(ctx, swing, rect.x + 18, y, 17, PALETTE.ink, rect.w - 36);
+  noteBox('main', { l: rect.x + 18, t: y, r: rect.x + rect.w - 18, b: y + 22, kind: 'text-lines-1' });
   y += 34;
   y = paintTrialCard(ctx, rect, y, info);
   paintRemoved(ctx, rect, y + 10, info);
@@ -71,8 +72,9 @@ function paintTrialCard(ctx, rect, top, info) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = '#C9A227';
   ctx.strokeRect(x, top, w, h);
-  text(ctx, `TRIAL ${trial.n}/${trial.total} · ${trial.name}`, x + 16, top + 10, 19, '#F2D16B', 'left');
-  text(ctx, `GOAL: ${trial.goal}`, x + 16, top + 38, 16, '#FFF8EC', 'left');
+  fitLine(ctx, `TRIAL ${trial.n}/${trial.total} · ${trial.name}`, x + 16, top + 10, 19, '#F2D16B', w - 32);
+  fitLine(ctx, `GOAL: ${trial.goal}`, x + 16, top + 38, 16, '#FFF8EC', w - 32);
+  noteBox('main', { l: x + 16, t: top + 10, r: x + w - 16, b: top + 58, kind: 'text-lines-2' });
   const stars = '★★★'.slice(0, Math.max(0, Math.min(3, trial.stars || 0)))
     + '☆☆☆'.slice(0, 3 - Math.max(0, Math.min(3, trial.stars || 0)));
   text(ctx, `${stars} EARNED · ${trial.earned}/${trial.of}★`, x + 16, top + 62, 18, '#F2D16B', 'left');
@@ -102,7 +104,8 @@ function paintRemoved(ctx, rect, top, info) {
   drawStone(ctx, cx + r * 1.7, cy, r, 'bach', -0.5, 1);
   markOut(ctx, cx - r * 1.7, cy, r);
   markOut(ctx, cx + r * 1.7, cy, r);
-  text(ctx, `Impact 1: ${hit1.toFixed(2)} m/s · Impact 2: ${hit2.toFixed(2)} m/s`, cx, impactY, 19, PALETTE.ink, 'center');
+  fitLine(ctx, `Impact 1: ${hit1.toFixed(2)} m/s · Impact 2: ${hit2.toFixed(2)} m/s`, cx, impactY, 19, PALETTE.ink, w - 32, 'center');
+  noteBox('main', { l: x + 16, t: impactY, r: x + w - 16, b: impactY + 24, kind: 'text-lines-1' });
   ctx.restore();
 }
 
@@ -180,4 +183,12 @@ function paintMiniHouse(ctx, stones, x, y, diameter, ppm, r, label) {
   ctx.lineWidth = 2;
   ctx.strokeRect(x, y, diameter, diameter);
   text(ctx, label, x + diameter / 2, y + diameter + 4, 13, PALETTE.ink, 'center');
+}
+
+/** F4: one line, shrunk to fit its card; never wraps or crosses an edge. */
+function fitLine(ctx, value, x, y, size, color, maxW, align) {
+  let s = size;
+  while (s > 10 && labelWidth(s, value) > maxW) s -= 0.5;
+  ctx.font = `700 ${s}px ${SANS}`;
+  text(ctx, value, x, y, s, color, align || 'left');
 }

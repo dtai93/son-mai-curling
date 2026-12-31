@@ -62,13 +62,69 @@ export function laneOwnership(lanes) {
   };
 }
 
+/** Radius (metres) of the Gold-Jade Knot zone: the same disc laneBiasFor boosts. */
+export const KNOT_ZONE_R = 0.45;
+
+/**
+ * Knot hit-test for one point. `lanesOrKnots` is either a lane list (knots are
+ * braided from it via findLacquerKnots) or a precomputed knot list
+ * ([{x, y}, ...], e.g. snapshotted before a shot so the moving stone's own
+ * fresh lane cannot braid a new knot under itself). Returns the knot hit, or null.
+ */
+export function knotHitTest(lanesOrKnots, point, radius = KNOT_ZONE_R) {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  const knots = knotsOf(lanesOrKnots);
+  for (let i = 0; i < knots.length; i++) {
+    if (Math.hypot(point.x - knots[i].x, point.y - knots[i].y) <= radius) return knots[i];
+  }
+  return null;
+}
+
+/**
+ * Knot hit-test for a whole stone path: segment-based, so a sparse sample
+ * whose segment crosses the knot zone still counts as riding it. `points` is
+ * [{x, y}, ...]; a null entry breaks the path (separate throws). Returns the
+ * first knot ridden, or null.
+ */
+export function pathKnotHit(points, lanesOrKnots, radius = KNOT_ZONE_R) {
+  const knots = knotsOf(lanesOrKnots);
+  if (!knots.length || !Array.isArray(points) || !points.length) return null;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    const hit = knotHitTest(knots, point, radius);
+    if (hit) return hit;
+    const prev = i > 0 ? points[i - 1] : null;
+    if (!prev || !Number.isFinite(prev.x) || !Number.isFinite(prev.y)) continue;
+    for (let k = 0; k < knots.length; k++) {
+      if (segmentDistance(knots[k].x, knots[k].y, prev, point) <= radius) return knots[k];
+    }
+  }
+  return null;
+}
+
+/** True when the stone path actually passes through a Gold-Jade Knot zone. */
+export function pathRidesKnot(points, lanesOrKnots, radius = KNOT_ZONE_R) {
+  return pathKnotHit(points, lanesOrKnots, radius) !== null;
+}
+
+function knotsOf(lanesOrKnots) {
+  const list = lanesOrKnots || [];
+  const lanes = [];
+  const knots = [];
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    if (!entry) continue;
+    if (Array.isArray(entry.points)) lanes.push(entry);
+    else if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) knots.push(entry);
+  }
+  return lanes.length ? knots.concat(findLacquerKnots(lanes)) : knots;
+}
+
 export function laneBiasFor(lanes, stone) {
   if (!lanes || !stone) return null;
-  const knots = findLacquerKnots(lanes);
-  for (let i = 0; i < knots.length; i++) {
-    if (Math.hypot(stone.x - knots[i].x, stone.y - knots[i].y) <= 0.45) {
-      return { drag: 0.78, curl: 1.22, knot: true };
-    }
+  if (knotHitTest(lanes, stone)) {
+    return { drag: 0.78, curl: 1.22, knot: true };
   }
   let best = null;
   for (let i = 0; i < lanes.length; i++) {

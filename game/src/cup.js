@@ -6,6 +6,7 @@ import { boardRows } from './scoreboard.js';
 import { drawStone } from './render-stones.js';
 import { mulberry32 } from './random.js';
 import { SANS, labelWidth, panel, roundRect, text } from './theme.js';
+import * as players from './render-players.js';
 
 export const FINAL_HOUSE = { x: 828, y: 358, diameter: 214 };
 
@@ -46,11 +47,12 @@ export function computeMatchStats(state) {
 }
 
 function bestPhrase(call, meters) {
-  if (meters == null) return 'Best shot: —';
+  // F4: short enough for at most 2 lines in the best-shot card.
+  if (meters == null) return 'Best: —';
   const name = String(call || '').toLowerCase();
-  if (name.indexOf('come') >= 0 && meters <= SHEET.ring4) return 'Best shot: come-around to the button';
+  if (name.indexOf('come') >= 0 && meters <= SHEET.ring4) return 'Best: come-around → button';
   const nice = name ? `${name} ` : '';
-  return `Best shot: ${nice}${meters.toFixed(2)} m`;
+  return `Best: ${nice}${meters.toFixed(2)} m`;
 }
 
 export function paintCup(ctx, state) {
@@ -88,9 +90,13 @@ export function paintCup(ctx, state) {
   text(ctx, title, bx + 16, by + 10, size, '#F2D16B', 'left');
   panel(ctx, 24, 118, 1232, 214);
   paintBigScore(ctx, state, 40, 132, 1200, 186);
-  panel(ctx, 24, 344, 748, 432);
-  text(ctx, '8-SKIP CHAMPIONSHIP LADDER · 4 LACQUER HALLS', 40, 356, 21, PALETTE.ink, 'left');
-  paintLadder(ctx, state, 40, 392, 708, 368);
+  // Ladder narrowed so 3 big skip portrait cards sit next to it (F1).
+  panel(ctx, 24, 344, 560, 432);
+  text(ctx, '8-SKIP CHAMPIONSHIP LADDER', 40, 354, 21, PALETTE.ink, 'left');
+  text(ctx, '4 LACQUER HALLS · CỬU LONG · HÀ NỘI · ĐÀ LẠT · HUẾ', 40, 380, 13, '#5A3A28', 'left');
+  paintLadder(ctx, state, 40, 404, 528, 356);
+  panel(ctx, 596, 344, 176, 432);
+  paintPortraits(ctx, state, 608, 356, 152, 408);
   panel(ctx, 784, 344, 472, 432);
   paintFinalHouse(ctx, state, FINAL_HOUSE.x, FINAL_HOUSE.y, FINAL_HOUSE.diameter);
   paintFinalScore(ctx, hong, bach);
@@ -336,14 +342,16 @@ function paintFinalScore(ctx, hong, bach) {
   }
   const bandY = y + 188;
   const bandH = 168;
+  const bandW = 184;
   ctx.fillStyle = '#FFFFF0';
-  ctx.fillRect(x, bandY, 176, bandH);
+  ctx.fillRect(x, bandY, bandW, bandH);
   ctx.strokeStyle = '#C9A227';
   ctx.lineWidth = 2;
-  ctx.strokeRect(x, bandY, 176, bandH);
-  text(ctx, 'Best shot:', x + 12, bandY + 44, 20, PALETTE.ink, 'left');
-  text(ctx, 'come-around', x + 12, bandY + 72, 20, PALETTE.lacquer, 'left');
-  text(ctx, 'to the button', x + 12, bandY + 100, 20, PALETTE.ink, 'left');
+  ctx.strokeRect(x, bandY, bandW, bandH);
+  // F4: 'Best: come-around → button' on at most 2 lines, inside card.
+  noteBox('main', { l: x, t: bandY, r: x + bandW, b: bandY + bandH, kind: 'cup-best' });
+  text(ctx, 'Best: come-around', x + 12, bandY + 52, 16, PALETTE.ink, 'left');
+  text(ctx, '→ button', x + 12, bandY + 78, 16, PALETTE.lacquer, 'left');
 }
 
 function paintFinalHouse(ctx, state, x, y, diameter) {
@@ -393,3 +401,126 @@ function paintFinalHouse(ctx, state, x, y, diameter) {
   ctx.restore();
 }
 
+
+/** F1: 2-3 big readable skip portrait cards next to the ladder.
+ * Uses drawSkipPortrait from render-players.js when it lands
+ * (ctx, cx, cy, { team, stoneD, angle, phase, name, hall }); the local
+ * bust below is the same size/pose until then. */
+function paintPortraits(ctx, state, x, y, w, h) {
+  const rows = ladderRows(state).slice(0, 3);
+  const gap = 8;
+  const cardH = Math.floor((h - gap * (rows.length - 1)) / rows.length);
+  const accents = ['#B3261E', '#0E7A66', '#8A6A12'];
+  for (let i = 0; i < rows.length; i++) {
+    const cy = y + i * (cardH + gap);
+    const final = /FINAL/.test(rows[i].result || '');
+    roundRect(ctx, x, cy, w, cardH, 12);
+    ctx.fillStyle = final ? '#F2D16B' : '#FFF8EC';
+    ctx.fill();
+    ctx.lineWidth = final ? 3 : 2;
+    ctx.strokeStyle = final ? '#8A6A12' : '#C9A227';
+    ctx.stroke();
+    noteBox('main', { l: x, t: cy, r: x + w, b: cy + cardH, kind: 'portrait' });
+    const cx = x + w / 2;
+    const bustY = cy + cardH / 2 - 14;
+    if (typeof players.drawSkipPortrait === 'function') {
+      players.drawSkipPortrait(ctx, cx, bustY, {
+        team: 'bach', stoneD: 62, angle: 0, phase: i, width: 88,
+        name: rows[i].name, hall: rows[i].hall,
+      });
+    } else {
+      paintBust(ctx, cx, bustY, accents[i % accents.length], i);
+    }
+    text(ctx, rows[i].name, cx, cy + cardH - 30, 19, PALETTE.ink, 'center');
+    text(ctx, rows[i].hall, cx, cy + cardH - 15, 11, '#5A3A28', 'center');
+  }
+}
+
+/** Character bust: head, gold headband, lacquer jacket shoulders, broom. */
+function paintBust(ctx, cx, cy, jacket, variant) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Broom held up beside the shoulder, head at the top.
+  ctx.strokeStyle = '#8A6A12';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(34, 34);
+  ctx.lineTo(52, -34);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(54, -40);
+  ctx.rotate(0.5);
+  roundRect(ctx, -22, -7, 44, 14, 4);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.stroke();
+  ctx.fillStyle = jacket;
+  ctx.fillRect(-22, -2.5, 44, 5);
+  ctx.restore();
+  // Shoulders / jacket.
+  ctx.beginPath();
+  ctx.moveTo(-52, 44);
+  ctx.quadraticCurveTo(-50, 8, -24, 2);
+  ctx.lineTo(24, 2);
+  ctx.quadraticCurveTo(50, 8, 52, 44);
+  ctx.closePath();
+  ctx.fillStyle = jacket;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, 4);
+  ctx.lineTo(0, 44);
+  ctx.stroke();
+  // Neck + head.
+  ctx.fillStyle = '#E8B98F';
+  ctx.fillRect(-8, -14, 16, 18);
+  ctx.fillStyle = '#2B1B12';
+  ctx.beginPath();
+  ctx.arc(0, -34, 27, 0, Math.PI * 2);
+  ctx.fill();
+  if (variant === 0) {
+    ctx.beginPath();
+    ctx.arc(0, -60, 10, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#F4D2B0';
+  ctx.beginPath();
+  ctx.arc(0, -30, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#2B1B12';
+  ctx.stroke();
+  // Hair cap + gold headband.
+  ctx.fillStyle = '#2B1B12';
+  ctx.beginPath();
+  ctx.arc(0, -36, 24, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.quadraticCurveTo(0, -48, -24, -36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, -32, 24, Math.PI * 1.08, Math.PI * 1.92);
+  ctx.stroke();
+  // Simple readable face: eyes + smile.
+  ctx.fillStyle = '#2B1B12';
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(sgn * 9, -30, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#2B1B12';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, -22, 8, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.stroke();
+  ctx.restore();
+}

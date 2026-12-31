@@ -22,6 +22,14 @@
  * World-space gates (aim clearance, ghost stop, lanes/knot, cup stats)
  * read the staged scenes from game/src/shots.js + the real simulator,
  * so they hold even before a recapture; screen gates read the sidecars.
+ *
+ * v6.2 gates (checkV62): player boxes kind 'sweeper'/'skip'/'thrower'
+ * on cover/aim/replay and 'portrait' cards on cup; sweeper short side
+ * >= 1.8x the drawn stone diameter; players cover no stone, board or
+ * protected path; cover on-ice tags <= 3 (marking labels excluded);
+ * replay arrow paths + arrowheads >= 12px inside the ice; labels
+ * inside the sheet/board; no text box over 2 lines (label height and
+ * kind 'text-lines-N' / 'cup-best').
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -166,6 +174,7 @@ function checkLayout(shot, layout, fails) {
     checkCup(shot, layout, sheet, house, stones, fails);
   }
   checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
+  checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -328,6 +337,182 @@ function checkCup(shot, layout, sheet, house, stones, fails) {
     const dist = Math.hypot(stones[i].x - cx, stones[i].y - cy);
     if (dist > radius + stones[i].r) {
       fails.push(`${shot.id} cup-stone-outside-house ${stones[i].team}@${stones[i].x},${stones[i].y} ${dist.toFixed(1)} > ${(radius + stones[i].r).toFixed(1)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// v6.2 gates: human-scale players (F1), max 3 cover tags (F2), replay
+// arrows inside the ice (F3), labels inside sheet / max 2 lines (F4).
+// ---------------------------------------------------------------------
+
+const PLAYER_KINDS = ['sweeper', 'skip', 'thrower', 'portrait', 'figure', 'player',
+  'figure-sweeper', 'figure-skip', 'figure-thrower', 'figure-portrait'];
+const playerRole = (kind) => kind.replace(/^figure-/, '');
+
+function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails) {
+  const players = boxes
+    .filter((box) => PLAYER_KINDS.includes(box && box.kind))
+    .map((box) => ({ kind: playerRole(box.kind), rawKind: box.kind, box: normBox(box) }))
+    .filter((entry) => entry.box);
+  const ofKind = (kind) => players.filter((entry) => entry.kind === kind);
+  const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+  const board = kindBox(boxes, 'board');
+
+  // F1 presence: cover 2 sweepers + skip + thrower, aim thrower + skip,
+  // replay 2 sweepers + skip, cup 2-3 portrait cards next to the ladder.
+  const want = {
+    cover: [['sweeper', 2], ['skip', 1], ['thrower', 1]],
+    aim: [['thrower', 1], ['skip', 1]],
+    replay: [['sweeper', 2], ['skip', 1]],
+    cup: [['portrait', 2]],
+  }[shot.kind] || [];
+  for (const [kind, need] of want) {
+    const got = ofKind(kind).length;
+    // Legacy 'figure' boxes count toward presence only, never size.
+    const legacy = kind === 'sweeper' ? ofKind('figure').length : 0;
+    if (got + legacy < need) {
+      fails.push(`${shot.id} v62 players-${kind} ${got} recorded, want >= ${need} (noteBox kind '${kind}'/'figure-${kind}')`);
+    }
+  }
+  if (shot.kind === 'cup') {
+    const portraits = ofKind('portrait');
+    if (portraits.length > 3) fails.push(`${shot.id} v62 portraits ${portraits.length} > 3`);
+    const ladder = kindBox(boxes, 'cup-ladder');
+    for (const entry of portraits) {
+      const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
+      if (short < 100) fails.push(`${shot.id} v62 portrait-size short side ${short.toFixed(1)} < 100`);
+      if (ladder && entry.box.l < ladder.r - 4 && entry.box.r > ladder.l + 4
+        && entry.box.t < ladder.b && entry.box.b > ladder.t) {
+        fails.push(`${shot.id} v62 portrait-not-beside-ladder ${boxText(entry.box)} ladder ${boxText(ladder)}`);
+      }
+    }
+  }
+
+  // F1 scale + placement on the in-play screens.
+  if (shot.kind !== 'cup' && stoneD > 0) {
+    for (const entry of ofKind('sweeper')) {
+      const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
+      if (short < 1.8 * stoneD - 0.6) {
+        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.8x stone diameter ${(1.8 * stoneD).toFixed(1)}`);
+      }
+    }
+    const protectedPaths = shot.kind === 'cover' ? [paths.predicted]
+      : shot.kind === 'aim' ? [paths.aim]
+        : Object.keys(paths).filter((name) => /^arrow/.test(name)).map((name) => paths[name]);
+    for (const entry of players) {
+      if (entry.kind === 'figure' || entry.kind === 'player') continue;
+      const box = entry.box;
+      if (sheet && !inside(box, sheet)) {
+        fails.push(`${shot.id} v62 player-outside-ice ${entry.kind} ${boxText(box)} ice ${boxText(sheet)}`);
+      }
+      if (board && box.r > board.l + 0.6) {
+        fails.push(`${shot.id} v62 player-crosses-board ${entry.kind} ${boxText(box)} board l ${board.l}`);
+      }
+      for (const stone of stones) {
+        if (!entry.rawKind.startsWith('figure-') && boxDisc(box, stone)) {
+          fails.push(`${shot.id} v62 player-covers-stone ${entry.kind} ${boxText(box)} stone ${stone.team}@${stone.x},${stone.y}`);
+        }
+      }
+      for (const pts of protectedPaths) {
+        if (!pts) continue;
+        const hit = pts.map(pointOf).filter(Boolean)
+          .some((pt) => pt[0] > box.l && pt[0] < box.r && pt[1] > box.t && pt[1] < box.b);
+        if (hit && !entry.rawKind.startsWith('figure-')) {
+          fails.push(`${shot.id} v62 player-covers-path ${entry.kind} ${boxText(box)}`);
+        }
+      }
+    }
+    // Skip centre outside the 12-ft ring, behind the tee.
+    if (house) {
+      const cx = (house.l + house.r) / 2;
+      const cy = (house.t + house.b) / 2;
+      const radius = (house.r - house.l) / 2;
+      for (const entry of ofKind('skip')) {
+        const px = (entry.box.l + entry.box.r) / 2;
+        const py = (entry.box.t + entry.box.b) / 2;
+        const dist = Math.hypot(px - cx, py - cy);
+        if (dist < radius - 0.6) {
+          fails.push(`${shot.id} v62 skip-inside-ring centre ${dist.toFixed(1)}px from tee < houseR ${radius.toFixed(1)}`);
+        }
+        if (px < cx) fails.push(`${shot.id} v62 skip-not-behind-tee centre x ${px.toFixed(1)} < tee x ${cx.toFixed(1)}`);
+      }
+    }
+  }
+
+  // F2: cover on-ice tags <= 3. Marking labels (HACK/HOG/TEE...) are
+  // recorded both as labels and as kind 'label-*' boxes; exclude those.
+  if (shot.kind === 'cover' && sheet) {
+    const marking = boxes.filter((box) => /^label-|-label$/.test((box && box.kind) || ''))
+      .map(normBox).filter(Boolean);
+    const tags = labels.map(normBox).filter(Boolean).filter((box) => {
+      const cx = (box.l + box.r) / 2;
+      const cy = (box.t + box.b) / 2;
+      if (cx < sheet.l || cx > sheet.r || cy < sheet.t || cy > sheet.b) return false;
+      return !marking.some((mark) => Math.abs(mark.l - box.l) < 1 && Math.abs(mark.t - box.t) < 1
+        && Math.abs(mark.r - box.r) < 1 && Math.abs(mark.b - box.b) < 1);
+    });
+    if (tags.length > 3) {
+      fails.push(`${shot.id} v62 cover-tags ${tags.length} on-ice tags > 3 ${tags.map(boxText).join(' ')}`);
+    }
+  }
+
+  // F3: every replay arrow, arrowhead corners included, >= 12px inside
+  // the ice rect. Head geometry mirrors arrowHead in render-stones.js
+  // (42px long, 18px half-width, trailing behind the tip).
+  if (shot.kind === 'replay' && sheet) {
+    const inset = { l: sheet.l + 12, t: sheet.t + 12, r: sheet.r - 12, b: sheet.b - 12 };
+    for (const name of Object.keys(paths).filter((key) => /^arrow/.test(key))) {
+      const pts = (paths[name] || []).map(pointOf).filter(Boolean);
+      if (pts.length < 2) continue;
+      const tip = pts[pts.length - 1];
+      const prev = pts[pts.length - 2];
+      const len = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) || 1;
+      const ux = (tip[0] - prev[0]) / len;
+      const uy = (tip[1] - prev[1]) / len;
+      const corners = [
+        [tip[0] - ux * 42 - uy * 18, tip[1] - uy * 42 + ux * 18],
+        [tip[0] - ux * 42 + uy * 18, tip[1] - uy * 42 - ux * 18],
+      ];
+      for (const pt of pts.concat(corners)) {
+        if (pt[0] < inset.l - 0.6 || pt[0] > inset.r + 0.6
+          || pt[1] < inset.t - 0.6 || pt[1] > inset.b + 0.6) {
+          fails.push(`${shot.id} v62 arrow-outside-ice ${name} point ${pt[0].toFixed(1)},${pt[1].toFixed(1)} outside ice inset 12 ${boxText(inset)}`);
+          break;
+        }
+      }
+    }
+  }
+
+  // F4: labels inside the frame; a label touching the sheet stays fully
+  // inside it and never crosses the side board; no text over 2 lines.
+  for (const raw of labels) {
+    const box = normBox(raw);
+    if (!box) continue;
+    if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v62 label-outside-frame ${boxText(box)}`);
+    }
+    if (sheet && boxBox(box, sheet) && !inside(box, sheet)) {
+      fails.push(`${shot.id} v62 label-crosses-sheet ${boxText(box)} sheet ${boxText(sheet)}`);
+    }
+    if (board && boxBox(box, sheet || box) && box.r > board.l + 0.6 && box.l < board.l) {
+      fails.push(`${shot.id} v62 label-crosses-board ${boxText(box)} board l ${board.l}`);
+    }
+    if (box.b - box.t > 64) {
+      fails.push(`${shot.id} v62 label-wrap ${boxText(box)} height ${(box.b - box.t).toFixed(1)} > 2 lines`);
+    }
+  }
+  for (const raw of boxes) {
+    const kind = (raw && raw.kind) || '';
+    const match = /^text-lines-(\d+)$/.exec(kind);
+    if (match && Number(match[1]) > 2) {
+      fails.push(`${shot.id} v62 text-wrap ${kind} ${boxText(raw)}`);
+    }
+    if (kind === 'cup-best') {
+      const box = normBox(raw);
+      if (box && (box.r > FRAME_W - 16 || box.b > FRAME_H - 16)) {
+        fails.push(`${shot.id} v62 cup-best-outside ${boxText(box)}`);
+      }
     }
   }
 }
@@ -636,6 +821,8 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
     // 'figure' = players (sweepers/skip): people legitimately bracket the
     // stone and stand beside the house; the ban is on labels/cards/bubbles.
     const structural = ['house', 'hack', 'board', 'lane', 'ghost', 'star', 'impact', 'figure',
+      'sweeper', 'skip', 'thrower', 'portrait', 'figure-sweeper', 'figure-skip',
+      'figure-thrower', 'figure-portrait', 'board-reserve',
       'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
       'trial-card', 'cup-ladder', 'cup-stats'];
     const overlays = labels.map((box) => ({ box, what: 'label' }))

@@ -785,12 +785,10 @@ export function paintGhost(ctx, cam, x, y, team, boxes) {
   return { sx, sy, r };
 }
 
+/** Spin indicator only. No speed streaks behind the stone (v6.2 F2):
+ * the ribbed brush swath behind + one dashed arc ahead are the only
+ * trails, so nothing reads as a faint gray dual-track artifact. */
 export function paintMotion(ctx, cam, state) {
-  for (let s = 0; s < state.stones.length; s++) {
-    const rock = state.stones[s];
-    if (!rock.alive || !rock.moving) continue;
-    streak(ctx, cam, rock);
-  }
   const stone = state.delivery;
   if (!stone || !stone.alive || !stone.moving) return;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
@@ -943,43 +941,6 @@ function drawStar(ctx, x, y, starR, label) {
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 0, 1);
   ctx.restore();
-}
-
-function streak(ctx, cam, stone) {
-  const speed = Math.hypot(stone.vx, stone.vy);
-  if (speed < 0.04) return;
-  const [sx, sy] = cam.toScreen(stone.x, stone.y);
-  const ux = stone.vx / speed;
-  const uy = -stone.vy / speed;
-  const start = drawnRadius(cam, stone) + 4;
-  const end = start + (cam.v6 ? 105 : 70);
-  ctx.save();
-  for (let i = 0; i < 3; i++) {
-    const off = (i - 1) * 8;
-    const x0 = sx - ux * start + uy * off;
-    const y0 = sy - uy * start - ux * off;
-    const x1 = sx - ux * end + uy * off;
-    const y1 = sy - uy * end - ux * off;
-    tapered(ctx, x0 + 1, y0 + 1, x1 + 1, y1 + 1, 5.5 - i, 0.6, 'rgba(43, 27, 18, 0.55)');
-    tapered(ctx, x0, y0, x1, y1, 4.2 - i * 0.7, 0.4, 'rgba(255,255,255,0.95)');
-  }
-  ctx.restore();
-}
-
-function tapered(ctx, x0, y0, x1, y1, w0, w1, color) {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const len = Math.hypot(dx, dy) || 1;
-  const px = -dy / len;
-  const py = dx / len;
-  ctx.beginPath();
-  ctx.moveTo(x0 + px * w0, y0 + py * w0);
-  ctx.lineTo(x1 + px * w1, y1 + py * w1);
-  ctx.lineTo(x1 - px * w1, y1 - py * w1);
-  ctx.lineTo(x0 - px * w0, y0 - py * w0);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
 }
 
 function fromCamera(points, cam) {

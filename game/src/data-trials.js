@@ -1,6 +1,16 @@
 /** 12 Tactical Trials, 36 stars: seeded houses in sheet metres (tee x=36.02, hog x=29.62). */
 
-export function evaluateTrial(trial, beforeStones, afterStones) {
+import { pathKnotHit } from './lacquer-lanes.js';
+
+/**
+ * Grade a trial throw. `opts` is optional so existing 3-argument callers keep
+ * working; it carries the delivered stone's real path for path-based trials
+ * (Trial 8): either the path points array itself, or
+ * { path|pathPoints|points, lanes, knots, rodeKnot }. `knots` may be the knot
+ * list snapshotted before the throw; without it knots braid from `lanes`
+ * (default: the trial's seeded lanes). A null path entry separates throws.
+ */
+export function evaluateTrial(trial, beforeStones, afterStones, opts) {
   const before = (beforeStones || trial.stones || []).filter((s) => s && s.alive !== false);
   const after = (afterStones || []).filter((s) => s && s.alive !== false);
   const team = trial.team || 'hong';
@@ -13,6 +23,9 @@ export function evaluateTrial(trial, beforeStones, afterStones) {
   const guardOffsetCm = guardCoverCm(own);
   const freezeGapCm = freezeGap(own, after.filter((s) => s.team === rival));
   const points = countPoints(after, team);
+  if (trial.metric === 'knot-ride') {
+    return evaluateKnotRide(trial, own, bestCm, ownInHouse, removed, opts);
+  }
   let value;
   let unit;
   switch (trial.metric) {
@@ -43,6 +56,40 @@ export function evaluateTrial(trial, beforeStones, afterStones) {
   };
 }
 
+/**
+ * Trial 8 Gold-Jade Knot Ride: distance alone never scores. The stone path
+ * must actually pass through the knot zone (lacquer-lanes hit-test), then
+ * 1 star ride the knot, 2 stars ride + finish in the house,
+ * 3 stars ride + finish within 30 cm of the button.
+ */
+function evaluateKnotRide(trial, own, bestCm, ownInHouse, removed, opts) {
+  const options = Array.isArray(opts) ? { path: opts } : (opts || {});
+  const path = options.path || options.pathPoints || options.points || null;
+  const knot = path ? pathKnotHit(path, options.knots || options.lanes || trial.lanes || []) : null;
+  const rodeKnot = !!knot || options.rodeKnot === true;
+  let stars = 0;
+  if (rodeKnot) {
+    stars = 1;
+    if (ownInHouse > 0) stars = 2;
+    if (own.length && bestCm <= 30) stars = 3;
+  }
+  const shown = Math.round(bestCm);
+  const finish = own.length ? `${shown} cm from the button` : 'no stone left in play';
+  return {
+    passed: stars >= 1,
+    stars,
+    value: stars,
+    removed,
+    rodeKnot,
+    knot,
+    bestCm: shown,
+    ownInHouse,
+    summary: rodeKnot
+      ? `${trial.name}: rode the Gold-Jade Knot, ${finish} — ${stars}/3 stars.`
+      : `${trial.name}: missed the Gold-Jade Knot (${finish}) — 0/3 stars, goal is ${trial.goal}.`,
+  };
+}
+
 export const TRIALS = [
   { id: 'first-draw', n: 1, name: 'First Draw', hall: 'cuu-long', team: 'hong', throws: 1, goal: 'Draw inside the house, closest to the button', metric: 'button', stars: [150, 80, 30], hint: 'Draw weight, gentle curl.', stones: [{ id: 1, team: 'bach', x: 37.20, y: 0.90 }] },
   { id: 'guard-the-door', n: 2, name: 'Guard the Door', hall: 'cuu-long', team: 'hong', throws: 1, goal: 'Park a centre guard in front of the shot rock', metric: 'guard', stars: [70, 40, 20], hint: 'Guard weight, dead centre.', stones: [{ id: 1, team: 'bach', x: 36.02, y: 0.00 }] },
@@ -51,7 +98,7 @@ export const TRIALS = [
   { id: 'double-trouble', n: 5, name: 'Double Trouble', hall: 'hue', team: 'hong', throws: 1, goal: 'Remove 2 rival stones with one stone', metric: 'double', stars: [100, 200, 235], hint: 'Drive the front stone into the back one.', stones: [{ id: 1, team: 'bach', x: 35.55, y: 0.20 }, { id: 2, team: 'bach', x: 36.35, y: 0.55 }, { id: 3, team: 'hong', x: 34.60, y: -0.90 }] },
   { id: 'come-around-button', n: 6, name: 'Come-Around Button', hall: 'hue', team: 'hong', throws: 1, goal: 'Curl around the guard onto the button', metric: 'come-around', stars: [120, 60, 25], hint: 'Sweep late to hold the curl around.', stones: [{ id: 1, team: 'bach', x: 33.60, y: 0.10 }, { id: 2, team: 'bach', x: 36.30, y: -0.50 }] },
   { id: 'raise-the-guard', n: 7, name: 'Raise the Guard', hall: 'cuu-long', team: 'hong', throws: 1, goal: 'Raise your guard into the house, closest to the button', metric: 'raise', stars: [100, 50, 20], hint: 'Tap your own guard straight back.', stones: [{ id: 1, team: 'hong', x: 33.40, y: 0.55 }, { id: 2, team: 'bach', x: 36.10, y: -0.20 }] },
-  { id: 'gold-jade-knot-ride', n: 8, name: 'Gold-Jade Knot Ride', hall: 'hue', team: 'hong', throws: 1, goal: 'Ride the Gold-Jade Knot into the 4-foot', metric: 'button', stars: [120, 60, 25], hint: 'The knot is the fastest ice on the sheet.', stones: [{ id: 1, team: 'bach', x: 36.45, y: 0.75 }], lanes: [{ team: 'hong', points: [{ x: 30.60, y: -0.85 }, { x: 32.80, y: -0.30 }, { x: 35.10, y: 0.12 }] }, { team: 'bach', points: [{ x: 30.60, y: 0.85 }, { x: 32.80, y: 0.30 }, { x: 35.10, y: -0.18 }] }] },
+  { id: 'gold-jade-knot-ride', n: 8, name: 'Gold-Jade Knot Ride', hall: 'hue', team: 'hong', throws: 1, goal: 'Ride the Gold-Jade Knot, then finish in the house', metric: 'knot-ride', stars: [1, 2, 3], hint: 'Your path must pass through the knot: ride it, land in the house, then within 30 cm of the button.', stones: [{ id: 1, team: 'bach', x: 36.45, y: 0.75 }], lanes: [{ team: 'hong', points: [{ x: 30.60, y: -0.85 }, { x: 32.80, y: -0.30 }, { x: 35.10, y: 0.12 }] }, { team: 'bach', points: [{ x: 30.60, y: 0.85 }, { x: 32.80, y: 0.30 }, { x: 35.10, y: -0.18 }] }] },
   { id: 'hit-roll-cover', n: 9, name: 'Hit & Roll Cover', hall: 'ha-noi', team: 'hong', throws: 1, goal: 'Take out the Bạch stone and roll behind your guard', metric: 'hit-roll', stars: [100, 140, 160], hint: 'Thin hit, roll to the covered side.', stones: [{ id: 1, team: 'bach', x: 35.80, y: 0.60 }, { id: 2, team: 'hong', x: 33.80, y: -0.40 }] },
   { id: 'peel-the-wall', n: 10, name: 'Peel the Wall', hall: 'ha-noi', team: 'hong', throws: 2, goal: 'Peel both Bạch guards out of the Free Guard Zone', metric: 'peel', stars: [100, 200, 220], hint: 'Peel weight, shooter rolls out too.', stones: [{ id: 1, team: 'bach', x: 33.20, y: 0.45 }, { id: 2, team: 'bach', x: 33.90, y: -0.55 }, { id: 3, team: 'bach', x: 36.02, y: 0.00 }] },
   { id: 'steal-without-hammer', n: 11, name: 'Steal Without Hammer', hall: 'da-lat', team: 'hong', throws: 2, hammer: 'bach', goal: 'Score without the hammer', metric: 'steal', stars: [80, 95, 180], hint: 'Bury one behind cover and defend it.', stones: [{ id: 1, team: 'bach', x: 36.40, y: -0.60 }, { id: 2, team: 'bach', x: 33.70, y: 0.30 }] },

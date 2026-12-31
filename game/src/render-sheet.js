@@ -565,9 +565,14 @@ function rule(ctx, cam, x) {
   ctx.stroke();
 }
 
-/** Living Lacquer Memory lanes: bold Gold-Leaf (hong) and Jade-Lacquer
- * (bach) ribbons polished into the approach; where they cross, a glowing
- * Gold-Jade Knot. Recorded lane-hong / lane-bach / knot boxes. */
+/** Living Lacquer Memory lanes (v6.2 F6): wide soft lacquer ribbons
+ * following real past stone paths toward the house, gold for Hong,
+ * jade for Bach, alpha fading with age over 5 ends, tapered ends so
+ * the memory dissolves into the ice. Drawn under the stones (render
+ * order) and only along the recorded lane points, so a ribbon never
+ * reads as a second trail ahead of the moving stone. Where a gold and
+ * a jade ribbon cross, a glowing Gold-Jade Knot. Recorded lane-hong /
+ * lane-bach / knot boxes. */
 export function paintLanes(ctx, cam, state, boxes, overlays) {
   const lanes = state.lanes || [];
   const panels = (overlays || []).filter(Boolean);
@@ -576,10 +581,24 @@ export function paintLanes(ctx, cam, state, boxes, overlays) {
     const points = lanes[i].points || [];
     if (points.length < 2) continue;
     const team = lanes[i].team === 'bach' ? 'bach' : 'hong';
-    const screen = points.map((point) => cam.toScreen(point.x, point.y));
+    const screen = smoothLanePts(points.map((point) => cam.toScreen(point.x, point.y)), 12);
+    if (screen.length < 2) continue;
     drawn.push({ team, screen });
-    const strength = Math.max(0.25, Math.min(1, lanes[i].strength == null ? (lanes[i].heat == null ? 0.9 : lanes[i].heat) : lanes[i].strength));
+    const strength = Math.max(0.12, Math.min(1,
+      lanes[i].strength == null ? (lanes[i].heat == null ? 0.9 : lanes[i].heat) : lanes[i].strength));
+    const age = Math.max(0, lanes[i].age || 0);
+    // 5-end fade: a fresh lane glows, a 5-end-old memory is a whisper.
+    const eff = Math.min(1, strength * Math.pow(0.92, age) + 0.16);
     const gold = team === 'hong';
+    const layers = gold
+      ? [[38, `rgba(230,184,58,${(0.13 * eff).toFixed(3)})`],
+         [26, `rgba(222,172,44,${(0.26 * eff).toFixed(3)})`],
+         [16, `rgba(240,196,64,${(0.42 * eff).toFixed(3)})`],
+         [7, `rgba(255,222,120,${(0.80 * eff).toFixed(3)})`]]
+      : [[38, `rgba(31,168,139,${(0.13 * eff).toFixed(3)})`],
+         [26, `rgba(22,156,128,${(0.26 * eff).toFixed(3)})`],
+         [16, `rgba(38,186,152,${(0.42 * eff).toFixed(3)})`],
+         [7, `rgba(120,238,216,${(0.80 * eff).toFixed(3)})`]];
     ctx.save();
     ctx.beginPath();
     ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
@@ -587,21 +606,93 @@ export function paintLanes(ctx, cam, state, boxes, overlays) {
     ctx.clip('evenodd');
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const layers = gold
-      ? [[16, `rgba(230,184,58,${0.20 * strength})`], [10, `rgba(214,164,40,${0.62 * strength})`], [4.5, `rgba(255,216,107,${0.85 * strength})`]]
-      : [[16, `rgba(31,168,139,${0.20 * strength})`], [10, `rgba(20,150,124,${0.62 * strength})`], [4.5, `rgba(95,227,210,${0.85 * strength})`]];
     for (const [width, color] of layers) {
-      traceScreenPts(ctx, screen);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.stroke();
+      ribbonPath(ctx, screen, width);
+      ctx.fillStyle = color;
+      ctx.fill();
     }
+    // Lacquer edge glint along the mid ribbon.
+    ribbonPath(ctx, screen, 26);
+    ctx.strokeStyle = `rgba(255,248,220,${(0.20 * eff).toFixed(3)})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    paintLaneFleck(ctx, screen, gold, eff);
     ctx.restore();
-    for (const run of visibleRuns(screen, panels, 9)) {
-      noteBox('main', { l: run.l - 9, t: run.t - 9, r: run.r + 9, b: run.b + 9, kind: `lane-${team}` });
+    for (const run of visibleRuns(screen, panels, 20)) {
+      noteBox('main', { l: run.l - 20, t: run.t - 20, r: run.r + 20, b: run.b + 20, kind: `lane-${team}` });
     }
   }
   paintKnots(ctx, cam, drawn, boxes);
+}
+
+/** Tapered ribbon polygon around a polyline: width swells in the middle
+ * and dissolves at both ends, like polished lacquer fading into ice. */
+function ribbonPath(ctx, pts, width) {
+  const n = pts.length;
+  const left = [];
+  const right = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const t = n > 1 ? i / (n - 1) : 0.5;
+    const envelope = Math.pow(Math.sin(Math.PI * Math.max(0.015, Math.min(0.985, t))), 0.22);
+    const half = (width / 2) * Math.max(0.06, envelope);
+    const px = (-dy / len) * half;
+    const py = (dx / len) * half;
+    left.push([pts[i][0] + px, pts[i][1] + py]);
+    right.push([pts[i][0] - px, pts[i][1] - py]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (let i = 1; i < n; i++) ctx.lineTo(left[i][0], left[i][1]);
+  for (let i = n - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+  ctx.closePath();
+}
+
+/** Gold-leaf flecks / jade veins scattered deterministically in the
+ * ribbon so the memory reads as lacquer, not a painted line. */
+function paintLaneFleck(ctx, pts, gold, eff) {
+  for (let i = 2; i < pts.length - 2; i += 2) {
+    const a = pts[i - 1];
+    const b = pts[i + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const wobble = Math.sin(i * 12.9898) * 7;
+    const x = pts[i][0] + (-dy / len) * wobble;
+    const y = pts[i][1] + (dx / len) * wobble;
+    ctx.fillStyle = gold
+      ? `rgba(255,240,180,${(0.55 * eff).toFixed(3)})`
+      : `rgba(210,255,244,${(0.50 * eff).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 3.4, 1.7, Math.atan2(dy, dx), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Midpoint-quadratic smoothing, resampled: ribbons curve, never kink. */
+function smoothLanePts(pts, step) {
+  if (pts.length < 3) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    const px = out[out.length - 1][0];
+    const py = out[out.length - 1][1];
+    const n = Math.max(2, Math.ceil(Math.hypot(mx - px, my - py) / (step || 12)));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      out.push([
+        (1 - t) * (1 - t) * px + 2 * (1 - t) * t * pts[i][0] + t * t * mx,
+        (1 - t) * (1 - t) * py + 2 * (1 - t) * t * pts[i][1] + t * t * my,
+      ]);
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
 }
 
 function paintKnots(ctx, cam, drawn, boxes) {
@@ -611,7 +702,7 @@ function paintKnots(ctx, cam, drawn, boxes) {
       for (let i = 1; i < a.screen.length; i++) {
         for (let j = 1; j < b.screen.length; j++) {
           const hit = segCross(a.screen[i - 1], a.screen[i], b.screen[j - 1], b.screen[j]);
-          if (hit && !knots.some((k) => Math.hypot(k[0] - hit[0], k[1] - hit[1]) < 40)) knots.push(hit);
+          if (hit && !knots.some((k) => Math.hypot(k[0] - hit[0], k[1] - hit[1]) < 48)) knots.push(hit);
         }
       }
     }
@@ -619,28 +710,52 @@ function paintKnots(ctx, cam, drawn, boxes) {
   const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
   const hr = SHEET.houseR * cam.ppm;
   for (const [kx, ky] of knots.slice(0, 4)) {
-    const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, 26);
-    glow.addColorStop(0, 'rgba(255,248,220,0.95)');
-    glow.addColorStop(0.45, 'rgba(242,209,107,0.55)');
+    // Braided glow: gold heart dissolving into jade.
+    const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, 44);
+    glow.addColorStop(0, 'rgba(255,250,224,0.95)');
+    glow.addColorStop(0.35, 'rgba(242,209,107,0.62)');
+    glow.addColorStop(0.7, 'rgba(95,227,210,0.30)');
     glow.addColorStop(1, 'rgba(31,168,139,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(kx, ky, 26, 0, Math.PI * 2);
+    ctx.arc(kx, ky, 44, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(201,162,39,0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 17, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(31,168,139,0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 23, 0.4, 2.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(kx, ky, 23, Math.PI + 0.4, Math.PI + 2.6);
+    ctx.stroke();
+    // Sparkle cross.
+    ctx.strokeStyle = 'rgba(255,248,220,0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(kx - 13, ky);
+    ctx.lineTo(kx + 13, ky);
+    ctx.moveTo(kx, ky - 13);
+    ctx.lineTo(kx, ky + 13);
+    ctx.stroke();
     ctx.fillStyle = '#FFF8EC';
     ctx.beginPath();
-    ctx.arc(kx, ky, 5, 0, Math.PI * 2);
+    ctx.arc(kx, ky, 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#C9A227';
     ctx.stroke();
-    noteBox('main', { l: kx - 14, t: ky - 14, r: kx + 14, b: ky + 14, kind: 'knot' });
+    noteBox('main', { l: kx - 18, t: ky - 18, r: kx + 18, b: ky + 18, kind: 'knot' });
     // Whisper label only when wholly clear of the house ring and labels.
     const label = 'GOLD-JADE KNOT +22%';
     ctx.font = `700 11px ${SANS}`;
     const w = ctx.measureText(label).width + 14;
     const h = 20;
-    for (const [x, y] of [[kx - w / 2, ky + 20], [kx - w / 2, ky - h - 20], [kx + 20, ky - h / 2], [kx - w - 20, ky - h / 2]]) {
+    for (const [x, y] of [[kx - w / 2, ky + 26], [kx - w / 2, ky - h - 26], [kx + 26, ky - h / 2], [kx - w - 26, ky - h / 2]]) {
       const cx = Math.max(x, Math.min(hx, x + w));
       const cy = Math.max(y, Math.min(hy, y + h));
       if (Math.hypot(cx - hx, cy - hy) < hr + 4) continue;
@@ -703,11 +818,6 @@ function visibleRuns(screen, panels, pad) {
   return runs.filter((box) => box.r - box.l >= 1 || box.b - box.t >= 1);
 }
 
-function traceScreenPts(ctx, pts) {
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-}
 
 /** Pebble texture, edge vignette and broom frost spray (folded in). */
 export function paintPebble(ctx, x, y, w, h, seed) {
