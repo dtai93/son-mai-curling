@@ -2,6 +2,8 @@
 
 import { SHEET, PALETTE } from './config.js';
 
+export { measureStoneCm, measureHouseStones, drawHouseCamOverlay };
+
 /** House Cam picture-in-picture rectangle in 1280x800 frame pixels (spec M3). */
 export const HOUSE_PIP_RECT = Object.freeze({ x: 960, y: 64, w: 300, h: 200 });
 
@@ -30,7 +32,7 @@ function stoneRadius(stone) {
  * minus the stone radius, in centimetres, rounded. Negative means the stone
  * covers the button. This is the spec M3 formula, kept literal (no clamp).
  */
-export function measureStoneCm(stone) {
+function measureStoneCm(stone) {
   if (!stone || !Number.isFinite(stone.x) || !Number.isFinite(stone.y)) return null;
   const distM = Math.hypot(stone.x - BUTTON.x, stone.y - BUTTON.y);
   return Math.round((distM - stoneRadius(stone)) * 100);
@@ -41,7 +43,7 @@ export function measureStoneCm(stone) {
  * tie-break by team then id so equal distances never reorder between runs.
  * inHouse matches rules.js measureButtonDistances (dist <= houseR + r*0.92).
  */
-export function measureHouseStones(stones) {
+function measureHouseStones(stones) {
   const out = [];
   for (const stone of Array.isArray(stones) ? stones : []) {
     if (!stone || stone.alive === false) continue;
@@ -141,7 +143,7 @@ function clamp(v, lo, hi) {
  * Returns layout data for the sidecar: rect, summary and per-stone measures
  * with pixel endpoints. All text is bold 16px or larger.
  */
-export function drawHouseCamOverlay(g, stones, options = {}) {
+function drawHouseCamOverlay(g, stones, options = {}) {
   const rect = options.rect || HOUSE_PIP_RECT;
   const title = options.title == null ? 'HOUSE CAM' : String(options.title);
   const nearest = nearestTwoStones(stones);

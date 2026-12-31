@@ -8,6 +8,8 @@ import {
   HOUSE_CAM_HALF_HEIGHT_M,
 } from './house-cam-measures-cm-distances.js';
 
+export { cameraRigFor, nextCameraId, coverCameraRig, projectToScreen };
+
 export const FRAME_W = 1280;
 export const FRAME_H = 800;
 
@@ -70,7 +72,7 @@ export function resolveCameraId(name) {
 }
 
 /** Next rig id in the C-key cycle; non-cycle rigs (cup, live-follow) restart at broadcast. */
-export function nextCameraId(current) {
+function nextCameraId(current) {
   const id = resolveCameraId(current);
   const i = CAMERA_CYCLE_ORDER.indexOf(id);
   return CAMERA_CYCLE_ORDER[(i + 1) % CAMERA_CYCLE_ORDER.length];
@@ -97,7 +99,7 @@ function perspectiveRig(id, existingCamera) {
 }
 
 /** M1 cover camera: elevated broadcast view, house right of centre (tuned values, see CAMERA_RIGS). */
-export function coverCameraRig(existingCamera) {
+function coverCameraRig(existingCamera) {
   return perspectiveRig('broadcast', existingCamera);
 }
 
@@ -205,7 +207,7 @@ export function updateLiveFollowRig(rig, stone) {
  * 'live-follow' (options: { stone, previous }). An existing camera of the
  * matching type is reused when passed as options.camera.
  */
-export function cameraRigFor(name, options = {}) {
+function cameraRigFor(name, options = {}) {
   const id = resolveCameraId(name);
   if (id === 'live-follow') return liveFollowCameraRig(options.stone, options.previous);
   if (id === 'house') return houseOrthoCameraRig(options.camera);
@@ -217,7 +219,7 @@ export function cameraRigFor(name, options = {}) {
  * is the full 1280x800 frame (unchanged M1 behaviour); pass HOUSE_PIP_RECT
  * with the house camera to get PiP pixels.
  */
-export function projectToScreen(camera, x, y, z, rect) {
+function projectToScreen(camera, x, y, z, rect) {
   camera.updateMatrixWorld(true);
   const view = new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
   const behind = view.z > 0;

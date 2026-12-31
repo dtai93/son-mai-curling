@@ -1,5 +1,7 @@
 /** Clean 3D HUD overlay: lacquer scoreboard bar, cover story banner, right call card with plan win % and rival read, swept-path legend and one-row hint bar, reporting its opaque UI rects and honest ice fraction. */
 
+export { drawHud3D, coveredArea };
+
 export const HUD_LAYOUT = Object.freeze({
   frame: Object.freeze({ w: 1280, h: 800 }),
   grid: 8,
@@ -215,7 +217,7 @@ function featureChipsOf(state, opts) {
 }
 
 /** Weighted union area of the UI rects (coordinate compression), so overlaps are never double-counted. */
-export function coveredArea(rects) {
+function coveredArea(rects) {
   const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
   const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
   let area = 0;
@@ -242,7 +244,7 @@ export function coveredArea(rects) {
  * where opaque is the coverage weight (call card 0.82, everything else 1)
  * and iceFraction = 1 - weighted covered area / frame area.
  */
-export function drawHud3D(g, state = {}, opts = {}) {
+function drawHud3D(g, state = {}, opts = {}) {
   const C = HUD_LAYOUT.colors;
   const rows = endRows(state);
   const totals = totalsOf(state, rows);

@@ -14,7 +14,7 @@ import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hint
 import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
 import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cup-aim-effects-3d.js';
 
-export { coverCameraRig, projectToScreen };
+export { renderFrame3D, coverCameraRig, projectToScreen };
 
 const contexts = new WeakMap();
 
@@ -260,7 +260,7 @@ function drawTags(g, s, camera, knots) {
 }
 
 /** Render one 3D frame: arena, stones synced from state, scoreboard overlay, layout record. */
-export function renderFrame3D(canvas, hudCanvas, state) {
+function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
   const s = state || {};
   const ctx = contexts.get(canvas) || initContext(canvas);

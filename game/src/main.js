@@ -1,25 +1,38 @@
 /** Match loop: 8 skips, 4 lacquer halls, 12 trials, living 5-end lacquer memory, adaptive rival reads. */
 
+// Import order is the dossier outline order (spec M6): best systems first,
+// side-effect imports pull the 3D feature modules in at their outline slot,
+// the 2D fallback renderer and layout-log come last.
+import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics.js';
+import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes.js';
+import './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
+import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './forecast.js';
+import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './skip-ai.js';
+import './low-poly-curlers-3d-jackets-pants-two-legs.js';
+import { nextCameraId } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
+import './house-cam-measures-cm-distances.js';
+import './swept-vs-unswept-paths-3d.js';
+import './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
+import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
+import './hud-3d-clean-scoreboard-call-card-hints.js';
+import './sheet-3d-ice-house-boards-and-stands.js';
+import './stones-3d-granite-with-team-handles.js';
+import './shot-staging-replay-cup-aim-effects-3d.js';
 import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
 import { TRIALS, evaluateTrial } from './data-trials.js';
 import { FEATS, checkFeats } from './data-feats.js';
-import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes.js';
-import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics.js';
 import './collisions.js';
 import { applySweepStamina } from './sweeping.js';
-import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './forecast.js';
-import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './skip-ai.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
 import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './tournament.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
-import { renderFrame } from './render.js';
-import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
-import { nextCameraId } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
 import { SHEET, TEAMS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
+import { renderFrame } from './render.js';
+import './layout-log.js';
 
 export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
