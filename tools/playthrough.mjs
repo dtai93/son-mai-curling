@@ -8,9 +8,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assertShotScenes } from './shots-check.mjs';
 import { TRIALS, evaluateTrial } from '../game/src/data-trials.js';
 import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes-remember-every-path.js';
+import { RIVAL_SKIPS } from '../game/src/data-skips.js';
+import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../game/src/khoi-ai-reads-your-habits.js';
+import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
+import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
+import { buildShotScene } from '../game/src/shots.js';
+import { mulberry32 } from '../game/src/random.js';
 
 assertShotScenes();
 assertTrial8KnotRide();
+assertTourTetSignatures();
 
 /**
  * F5: Trial 8 Gold-Jade Knot Ride must require the stone path to actually
@@ -54,9 +61,78 @@ function assertTrial8KnotRide() {
   }));
 }
 
+
+/**
+ * v7-M3: tour route order, Tết Cup 5-stage bracket completing with
+ * all 9 lì xì unlocks, every skip's signature shot evaluating
+ * deterministically, celebration particles deterministic, drum synth
+ * present (silent headless). 
+ */
+function assertTourTetSignatures() {
+  const wantRoute = ['Cửu Long', 'Hà Nội', 'Đà Lạt', 'Huế', 'Hội An'];
+  if (JSON.stringify(TOUR_ROUTE) !== JSON.stringify(wantRoute)) {
+    throw new Error(`tour route ${TOUR_ROUTE.join('>')} != ${wantRoute.join('>')}`);
+  }
+  const cup = createLacquerCup(1);
+  let freshTotal = 0;
+  for (let stage = 0; stage < 5; stage++) {
+    freshTotal += recordMatchResult(cup, { winner: 'hong', hong: 6, bach: 4 }).length;
+  }
+  if (!cup.complete || cup.champion !== 'hong' || cup.results.length !== 5) {
+    throw new Error(`tet cup did not complete: ${JSON.stringify({ complete: cup.complete, champion: cup.champion, results: cup.results.length })}`);
+  }
+  if (cup.unlocks.length !== 9 || freshTotal !== 9) {
+    throw new Error(`li xi unlocks ${cup.unlocks.length} fresh ${freshTotal}, want 9/9`);
+  }
+  const scene = buildShotScene('cup', 1);
+  const sum = tourSummary(scene);
+  if (sum.starsTotal !== 14 || sum.unlocks !== 9 || sum.feats !== 12) {
+    throw new Error(`tour summary ${JSON.stringify(sum)}`);
+  }
+  // Signature shots: a mid-end state with stones to freeze/raise/tick.
+  const base = buildShotScene('aim', 1);
+  const signatures = [];
+  for (const skip of RIVAL_SKIPS) {
+    const state = {
+      ...base, personality: skip.id, thrower: 'bach', stonesThrown: 8,
+      stones: [
+        { id: 1, team: 'hong', x: 36.1, y: 0.2, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 2, team: 'hong', x: 35.4, y: -0.7, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 3, team: 'hong', x: 32.4, y: 0.5, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 4, team: 'bach', x: 32.8, y: -0.4, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+      ],
+    };
+    const profile = selectAiPersonality(skip.id);
+    const first = evaluateSignatureShot(state, profile);
+    const second = evaluateSignatureShot(state, profile);
+    if (!first || JSON.stringify(first) !== JSON.stringify(second)) {
+      throw new Error(`signature ${skip.id} not deterministic: ${JSON.stringify(first)}`);
+    }
+    if (first.signature !== skip.signature.name || first.kind !== skip.signature.kind) {
+      throw new Error(`signature ${skip.id} wired wrong: ${first.signature}/${first.kind}`);
+    }
+    const shot = chooseAiShot(state, mulberry32(7));
+    if (!shot || !Number.isFinite(shot.aimY) || !Number.isFinite(shot.weight)) {
+      throw new Error(`chooseAiShot ${skip.id} invalid`);
+    }
+    signatures.push(`${skip.name}:${first.kind}@${first.weight.toFixed(2)}`);
+  }
+  const frameA = celebrationFrame(1, 26, 844, 196);
+  const frameB = celebrationFrame(1, 26, 844, 196);
+  if (!frameA.length || JSON.stringify(frameA) !== JSON.stringify(frameB)) {
+    throw new Error('celebration frame not deterministic');
+  }
+  if (playDrumHit(1) !== false) throw new Error('drum should be silent without window');
+  console.log('TOUR_TET_OK', JSON.stringify({
+    route: TOUR_ROUTE.join('>'), unlocks: cup.unlocks.length,
+    stars: `${sum.starsTotal}/${sum.starsMax}`, signatures,
+    particles: frameA.length,
+  }));
+}
+
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const port = 9341;
-const gamePort = 8098;
+const port = 19341;
+const gamePort = 18098;
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const profile = mkdtempSync(join(tmpdir(), 'sonmai-play-'));
 

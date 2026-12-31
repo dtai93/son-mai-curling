@@ -1,4 +1,4 @@
-/** Sheet geometry, lacquer palette, teams and the three Lacquer Cup skips. */
+/** Sheet geometry, lacquer palette, teams and the Tết Cup tour. */
 
 export const HALL = {
   title: 'SƠN MÀI CURLING',

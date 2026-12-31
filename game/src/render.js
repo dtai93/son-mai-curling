@@ -32,6 +32,7 @@
 import { pathBend, shotPaths, travelReadout } from './commentary.js';
 import { SHEET } from './config.js';
 import { paintCup } from './cup.js';
+import { paintTetReplayBanner } from './tet-cup.js';
 import { BOTTOM_BAR, COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
 import { paintAnalysis, paintReplayHouseCam } from './analysis.js';
 import { paintHouseCam } from './house-cam-measures-cm.js';
@@ -289,6 +290,10 @@ export function renderFrame(ctx, state) {
     // the banner, which now centres over the left ice.
     paintReplayHouseCam(ctx, state, REPLAY_HOUSE_CAM);
     paintReplayBar(ctx, state);
+    // Tết Cup celebration banner riding the scrubber row.
+    if (state.tetBanner || state.mode === 'cup') {
+      paintTetReplayBanner(ctx, state, { x: 330, y: 766, w: 800, h: 26 });
+    }
   } else if (aim) paintAimPlanDeck(ctx, state);
   else {
     paintCoverPanel(ctx, state);

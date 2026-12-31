@@ -160,6 +160,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { SHEET } from '../game/src/config.js';
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { RIVAL_SKIPS } from '../game/src/data-skips.js';
+import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -353,6 +355,7 @@ function checkLayout(shot, layout, fails) {
   checkV7M0(shot, layout, sheet, labels, boxes, fails);
   checkV7M1(shot, layout, boxes, fails);
   checkV7M2(shot, layout, fails);
+  checkV7M3(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -578,7 +581,7 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
     cover: [['sweeper', 2], ['skip', 1]],
     aim: [['thrower', 1], ['skip', 1]],
     replay: [['sweeper', 2], ['skip', 1]],
-    cup: [['portrait', 2]],
+    cup: [],
   }[shot.kind] || [];
   for (const [kind, need] of want) {
     const got = ofKind(kind).length;
@@ -588,20 +591,6 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
       fails.push(`${shot.id} v62 players-${kind} ${got} recorded, want >= ${need} (noteBox kind '${kind}'/'figure-${kind}')`);
     }
   }
-  if (shot.kind === 'cup') {
-    const portraits = ofKind('portrait');
-    if (portraits.length > 3) fails.push(`${shot.id} v62 portraits ${portraits.length} > 3`);
-    const ladder = kindBox(boxes, 'cup-ladder');
-    for (const entry of portraits) {
-      const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
-      if (short < 100) fails.push(`${shot.id} v62 portrait-size short side ${short.toFixed(1)} < 100`);
-      if (ladder && entry.box.l < ladder.r - 4 && entry.box.r > ladder.l + 4
-        && entry.box.t < ladder.b && entry.box.b > ladder.t) {
-        fails.push(`${shot.id} v62 portrait-not-beside-ladder ${boxText(entry.box)} ladder ${boxText(ladder)}`);
-      }
-    }
-  }
-
   // F1 scale + placement on the in-play screens.
   if (shot.kind !== 'cup' && stoneD > 0) {
     // Floor only: v6.6 shoulder width is 1.5-1.7x stoneD (the exact
@@ -1586,6 +1575,56 @@ function checkV7M2(shot, layout, fails) {
   }
 }
 
+
+// v7-M3 Vietnam tour + Tết Cup: shot 4 records the tour map, route,
+// 5 medallions, position marker, 8 skip cards, Tết panel, bracket,
+// lì xì grid and trophy; the staged scene carries a completed
+// 5-stage bracket with all 9 unlocks and tour stars; replay records
+// the Tết celebration banner.
+function checkV7M3(shot, layout, boxes, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const count = (kind) => mainBoxes.filter((box) => box && box.kind === kind).length;
+  if (shot.kind === 'replay') {
+    if (!count('tet-replay-banner')) {
+      fails.push(`${shot.id} v7m3 tet-replay-banner-missing no 'tet-replay-banner' box recorded (F4 replay celebration)`);
+    }
+    return;
+  }
+  if (shot.kind !== 'cup') return;
+  for (const kind of ['tour-map', 'tour-route', 'tour-position', 'tet-cup', 'tet-bracket', 'li-xi-grid', 'tet-trophy']) {
+    if (!count(kind)) fails.push(`${shot.id} v7m3 ${kind}-missing not recorded in main.boxes (F3/F4)`);
+  }
+  if (count('tour-medallion') !== 5) {
+    fails.push(`${shot.id} v7m3 tour-medallions ${count('tour-medallion')} != 5 stops`);
+  }
+  if (count('skip-card') !== 8) {
+    fails.push(`${shot.id} v7m3 skip-cards ${count('skip-card')} != 8 roster cards`);
+  }
+  const scene = sceneFor('cup', fails);
+  if (!scene) return;
+  const tet = scene.tetCup || scene.cup || {};
+  if (!tet.complete || tet.champion !== 'hong') {
+    fails.push(`${shot.id} v7m3 tet-bracket-incomplete complete=${tet.complete} champion=${tet.champion}`);
+  }
+  if (!Array.isArray(tet.results) || tet.results.length !== 5) {
+    fails.push(`${shot.id} v7m3 tet-stages ${(tet.results || []).length} != 5 bracket stages`);
+  }
+  if (!Array.isArray(tet.unlocks) || tet.unlocks.length !== 9) {
+    fails.push(`${shot.id} v7m3 li-xi-unlocks ${(tet.unlocks || []).length} != 9 envelopes`);
+  }
+  const sum = tourSummary(scene);
+  if (sum.starsTotal !== 14 || sum.starsMax !== 15 || sum.at !== TOUR_STOPS.length - 1) {
+    fails.push(`${shot.id} v7m3 tour-progress stars ${sum.starsTotal}/${sum.starsMax} at ${sum.at}, want 14/15 at Hội An final`);
+  }
+  const wantSignatures = ['Lotus Draw', 'Smoke Freeze', 'Jade Raise', 'River Takeout',
+    'Pine Guard', 'Pearl Tick', 'Drum Double', 'Lacquer Corner'];
+  const gotSignatures = RIVAL_SKIPS.map((skip) => skip.signature && skip.signature.name);
+  if (JSON.stringify(gotSignatures) !== JSON.stringify(wantSignatures)) {
+    fails.push(`${shot.id} v7m3 signatures ${gotSignatures.join(', ')} != ${wantSignatures.join(', ')}`);
+  }
+}
+
 function checkFigureProportions(shot, layout, stones, boxes, fails) {
   const parts = figureParts(shot, boxes, []);
   const records = figureMetricRecords(layout);
@@ -2559,8 +2598,8 @@ function checkReplayC(shot, sheet, labels, boxes, paths, fails) {
 }
 
 function checkCupC(shot, boxes, fails) {
-  if (!kindBoxAny(boxes, ['cup-ladder'])) {
-    fails.push(`${shot.id} C cup-ladder-missing 8-skip ladder not recorded`);
+  if (!kindBoxAny(boxes, ['tour-map'])) {
+    fails.push(`${shot.id} C tour-map-missing Vietnam tour map not recorded`);
   }
   if (!kindBoxAny(boxes, ['cup-stats'])) {
     fails.push(`${shot.id} C cup-stats-missing stat block not recorded`);
@@ -2570,7 +2609,7 @@ function checkCupC(shot, boxes, fails) {
   const ladder = (scene.cup && scene.cup.ladder) || [];
   const halls = new Set(ladder.map((row) => row.hall));
   if (ladder.length !== 8) fails.push(`${shot.id} C cup-ladder-rows ${ladder.length} != 8 skips`);
-  if (halls.size !== 4) fails.push(`${shot.id} C cup-halls ${halls.size} != 4 halls`);
+  if (halls.size !== 5) fails.push(`${shot.id} C cup-stops ${halls.size} != 5 tour stops`);
   const tally = scene.tally || {};
   const drawPct = tally.draws ? Math.round((100 * tally.drawGood) / tally.draws) : 0;
   const progress = scene.progress || {};

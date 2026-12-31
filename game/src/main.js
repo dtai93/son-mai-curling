@@ -10,7 +10,7 @@ import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
-import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './vietnam-tour-and-tet-cup.js';
+import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
@@ -438,6 +438,7 @@ export function cycleHall(state) {
 function ensureV61State(state) {
   if (!state) return state;
   if (!state.gameMode) state.gameMode = state.mode === 'cup' ? 'cup' : state.mode === 'local' ? 'hotseat' : 'quick';
+  if (state.cup && !state.tetCup) state.tetCup = state.cup;
   if (typeof state.resurfacesLeft !== 'number') state.resurfacesLeft = 2;
   if (typeof state.resurfacesUsed !== 'number') state.resurfacesUsed = 0;
   if (!state.habits) state.habits = emptyHabits();
@@ -690,7 +691,9 @@ function closeEnd(state) {
   state.resurfacedThisEnd = false;
   state.stats.knotRidesThisEnd = 0;
   if (!mustEnd) {
+    const hammerBefore = state.hammer;
     advanceEndAndHammer(state, result);
+    if (state.hammer !== hammerBefore) playSafe(() => playDrumHit(1));
     state.lanes = ageLacquerLanes(keptLanes);
     state.shotClock = 90;
     setActiveHall(state.hall, state.end);
@@ -709,7 +712,9 @@ function closeEnd(state) {
   const keptTrails = state.trails;
   const keptImpacts = state.impacts;
   const keptParticles = state.particles;
+  const hammerBeforeFinal = state.hammer;
   advanceEndAndHammer(state, result);
+  if (state.hammer !== hammerBeforeFinal) playSafe(() => playDrumHit(1));
   state.lanes = ageLacquerLanes(keptLanes);
   state.stones = keptStones;
   state.stonesThrown = keptStonesThrown;
@@ -729,8 +734,15 @@ function closeEnd(state) {
     state.cupRecorded = true;
     if (state.cup.champion) {
       state.message += state.cup.champion === 'hong'
-        ? ' Hồng Hạc wins the Lacquer Cup!'
-        : ' The Lacquer Cup stays with the ladder.';
+        ? ` Hồng Hạc wins the TẾT CUP 2027! Lì xì unlocks ${state.cup.unlocks.length}/9.`
+        : ' The Tết Cup stays with the ladder.';
+      if (state.cup.champion === 'hong') {
+        state.celebration = celebrationFrame(state.seed, 26, 1280, 800);
+        state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
+        playSafe(() => playDrumHit(1.4));
+      }
+    } else if (state.cupPending) {
+      state.message += ` Lì xì unlocks ${state.cup.unlocks.length}/9.`;
     }
   }
   playSafe(() => playGongChime(winner && winner === state.human ? 'win' : winner ? 'loss' : 'tie'));
@@ -742,6 +754,7 @@ function beginCupMatch(state) {
   const cup = state.cup;
   const next = freshMatch(state, 'cup');
   next.cup = cup;
+  next.tetCup = cup;
   next.personality = cupSkipId(cup);
   next.hallId = cupHallId(cup);
   next.hall = hallById(next.hallId);
@@ -820,7 +833,7 @@ function setHall(state, id) {
 function modeMessage(state) {
   if (state.gameMode === 'hotseat') return 'Hotseat: two players, Hồng Hạc throws first.';
   if (state.gameMode === 'cup') {
-    return `Lacquer Cup ladder · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
+    return `Tết Cup 2027 · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
   }
   return `Quick match · ${selectAiPersonality(state.personality).name} at ${state.hall.name}. Broom ${state.broomStyle.name}.`;
 }

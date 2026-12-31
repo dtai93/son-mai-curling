@@ -1,4 +1,4 @@
-/** Adaptive rival skip: reads your turn habits, rides remembered lacquer lanes and gold-jade knots, and counters your favourite line. */
+/** Adaptive rival skip: reads your turn habits, counters your favourite line, and plays its signature shot (Lotus Draw, Smoke Freeze, Jade Raise, River Takeout, Pine Guard, Pearl Tick, Drum Double, Lacquer Corner) from real AI parameters. */
 
 import { RIVAL_SKIPS } from './data-skips.js';
 import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
@@ -100,13 +100,21 @@ export function chooseAiShot(state, rng) {
   // A confident read is acted on: guard the lane the player keeps using,
   // unless the house demands an immediate takeout.
   const countering = read.confidence >= 0.6 && guard && state.stonesThrown < SHEET.rocksPerEnd - 2;
-  const urgentTakeout = pick && (pick.kind === 'hack' || pick.kind === 'peel')
+  const urgentTakeout = pick && (pick.kind === 'hack' || pick.kind === 'peel' || pick.kind === 'takeout' || pick.kind === 'double')
     && oppBest && oppBest.meters < 0.5 && state.stonesThrown >= SHEET.fgzRocks;
   if (countering && !urgentTakeout
     && (state.stonesThrown < SHEET.fgzRocks + 2 || !pick || guard.score + 7 >= pick.score || personality.guardBias >= 0.6)) {
     pick = { ...guard, counterPlan: read.counterPlan, counterTurn: read.dominantTurn };
   } else if (guard && personality.guardBias >= 0.62 && state.stonesThrown < SHEET.fgzRocks && (!pick || guard.score >= pick.score - 3)) {
     pick = guard;
+  }
+  // Signature shot: each skip's named weapon, simulated like every
+  // other candidate. It is played when it is within `commit` points
+  // of the generic best, so Mai keeps drawing and Hùng keeps hunting
+  // the double unless the house truly demands something else.
+  const signature = evaluateSignatureShot(state, personality);
+  if (signature && (!pick || signature.score + personality.signature.commit >= pick.score)) {
+    pick = signature;
   }
   if (!pick) {
     pick = { aimY: 0, weight: 0.4, spin: 1, kind: 'draw', sweepFrom: null, score: 0 };
@@ -122,6 +130,7 @@ export function chooseAiShot(state, rng) {
     sweepPower: personality.sweepPower,
     rideKnot: !!pick.rideKnot,
     rideLane: !!pick.rideLane,
+    signature: pick.signature || null,
     counterPlan: pick.counterPlan || null,
     counterTurn: pick.counterTurn || null,
     read,
@@ -306,13 +315,143 @@ export function evaluateLaneRideTarget(state) {
   return best;
 }
 
+
+/** The skip's signature shot as a simulated candidate. Each kind aims
+ * at its own target family and earns a kind-specific bonus on top of
+ * the generic grade: freeze gap, raise into the house, guards parked,
+ * tick displacement, stones removed. Deterministic: same state and
+ * parameters always return the same candidate. */
+export function evaluateSignatureShot(state, personality) {
+  const profile = personality || selectAiPersonality(state.personality);
+  const sig = profile.signature;
+  if (!sig) return null;
+  const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+  const opp = otherTeam(state.thrower);
+  const alive = (state.stones || []).filter((stone) => stone.alive);
+  const byButton = (a, b) => Math.hypot(a.x - SHEET.teeX, a.y) - Math.hypot(b.x - SHEET.teeX, b.y);
+  const oppStones = alive.filter((stone) => stone.team === opp).sort(byButton);
+  const ownStones = alive.filter((stone) => stone.team === state.thrower).sort(byButton);
+  const front = SHEET.teeX - SHEET.houseR;
+  const candidates = [];
+  const add = (aimY, weight, spin, bonusOf) => {
+    const w = clamp(weight + (sig.weightBias || 0), 0.08, 0.97);
+    const sweepFrom = sig.sweepFrom == null ? null : SHEET.hogX + sig.sweepFrom;
+    const sim = simulateCandidate(state, clamp(aimY, -1.4, 1.4), w, spin, sweepFrom);
+    let score = gradeSim(state, sim);
+    if (score > -40 && bonusOf) score += bonusOf(sim);
+    candidates.push({
+      aimY: clamp(aimY, -1.4, 1.4), weight: w, spin, score,
+      kind: sig.kind, signature: sig.name, sweepFrom,
+      rideLane: sim.laneTicks > 6, rideKnot: sim.knotTicks > 0,
+    });
+  };
+  const removed = (sim) => oppStones.filter((t) => {
+    const now = findId(sim.stones, t.id);
+    return !now || !now.alive;
+  }).length;
+  switch (sig.kind) {
+    case 'freeze': {
+      const target = oppStones.find((stone) => Math.hypot(stone.x - SHEET.teeX, stone.y) <= SHEET.houseR) || oppStones[0];
+      if (!target) return null;
+      for (const dw of [-0.06, -0.02, 0.02]) for (const da of [-0.35, 0, 0.35]) {
+        add(target.y + da, zones.draw + dw, target.y >= 0 ? 1 : -1, (sim) => {
+          const d = sim.delivery;
+          if (!d.alive) return -8;
+          const gap = Math.hypot(d.x - target.x, d.y - target.y);
+          return 15 - Math.abs(gap - 0.64) * 16 + (d.x < target.x ? 4 : -4);
+        });
+      }
+      break;
+    }
+    case 'raise': {
+      const target = ownStones.find((stone) => stone.x >= SHEET.hogX && stone.x < front + 0.4) || ownStones[0];
+      if (!target) return null;
+      for (const dw of [-0.08, 0, 0.08]) for (const da of [-0.2, 0, 0.2]) {
+        add(target.y + da, zones.take + dw, target.y >= 0 ? 1 : -1, (sim) => {
+          const now = findId(sim.stones, target.id);
+          if (!now || !now.alive) return -6;
+          const dist = Math.hypot(now.x - SHEET.teeX, now.y);
+          return (dist <= SHEET.houseR ? 17 : 0) + Math.max(0, 2.4 - dist) * 3;
+        });
+      }
+      break;
+    }
+    case 'takeout': {
+      if (!oppStones.length || state.stonesThrown < SHEET.fgzRocks) return null;
+      const target = oppStones[0];
+      add(target.y, zones.take + 0.1, target.y >= 0 ? 1 : -1,
+        (sim) => removed(sim) * 9 + (sim.delivery.alive ? 3 : 0));
+      break;
+    }
+    case 'double': {
+      if (oppStones.length < 2 || state.stonesThrown < SHEET.fgzRocks) return null;
+      const a = oppStones[0];
+      const b = oppStones[1];
+      add((a.y + b.y) / 2, zones.take + 0.16, a.y >= 0 ? 1 : -1,
+        (sim) => removed(sim) * 11);
+      add(a.y, zones.take + 0.2, a.y >= 0 ? 1 : -1,
+        (sim) => removed(sim) * 11);
+      break;
+    }
+    case 'guard': {
+      for (const side of [1, -1]) {
+        add(side * Math.abs(sig.aimBias || 0.45), zones.draw - 0.04, side > 0 ? 1 : -1, (sim) => {
+          const d = sim.delivery;
+          if (!d.alive) return -8;
+          const parked = d.x >= SHEET.hogX && d.x <= front + 0.2;
+          return parked ? 15 - Math.abs(Math.abs(d.y) - 0.45) * 6 : -10;
+        });
+      }
+      break;
+    }
+    case 'tick': {
+      const target = oppStones.find((stone) => stone.x >= SHEET.hogX && stone.x < front + 0.4) || oppStones[0];
+      if (!target || state.stonesThrown < SHEET.fgzRocks) return null;
+      const side = target.y >= 0 ? 1 : -1;
+      for (const off of [0.35, 0.55, 0.75]) for (const dw of [-0.02, 0.06]) add(target.y + side * off, zones.draw + dw, -side, (sim) => {
+        const now = findId(sim.stones, target.id);
+        if (!now || !now.alive) return 6;
+        const moved = Math.hypot(now.x - target.x, now.y - target.y);
+        const sweet = moved >= 0.2 && moved <= 1.4 ? 14 : moved > 0.05 ? 5 : -4;
+        return sweet + (sim.delivery.alive ? 4 : 0);
+      });
+      break;
+    }
+    case 'corner': {
+      for (const side of [1, -1]) {
+        add(side * Math.abs(sig.aimBias || 0.95), zones.draw + 0.03, -side, (sim) => {
+          const d = sim.delivery;
+          if (!d.alive) return -8;
+          const dist = Math.hypot(d.x - SHEET.teeX, d.y);
+          const corner = Math.abs(d.y) >= 0.75 && dist <= SHEET.houseR;
+          return corner ? 15 - dist * 3 : dist <= SHEET.houseR ? 4 : -6;
+        });
+      }
+      break;
+    }
+    default: { // draw: Lotus Draw, soft weight, late sweep
+      for (const aimY of [-0.4, 0, 0.4]) {
+        add(aimY, zones.draw + 0.02, aimY >= 0 ? -1 : 1, (sim) => {
+          const d = sim.delivery;
+          if (!d.alive) return -8;
+          const dist = Math.hypot(d.x - SHEET.teeX, d.y);
+          return Math.max(0, 12 - dist * 7) + sim.knotTicks * 1.5;
+        });
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0].score > -89 ? candidates[0] : null;
+}
+
 function normalizeProfile(profile) {
   const accuracy = profile.accuracy != null ? profile.accuracy : 1 - (profile.noise || 0.06) * 2.4;
   const aggression = profile.aggression != null ? profile.aggression : profile.take != null ? profile.take : 0.45;
   const styleText = String(profile.style || '').toLowerCase();
   let style = 'hammer';
   if (styleText.indexOf('draw') >= 0 || styleText.indexOf('freeze') >= 0 || styleText.indexOf('guard') >= 0) style = 'draw';
-  else if (styleText.indexOf('peel') >= 0 || styleText.indexOf('takeout') >= 0 || styleText.indexOf('hit') >= 0) style = 'peel';
+  else if (styleText.indexOf('peel') >= 0 || styleText.indexOf('takeout') >= 0 || styleText.indexOf('double') >= 0 || styleText.indexOf('raise') >= 0 || styleText.indexOf('tick') >= 0) style = 'peel';
   else if (profile.style === 'draw' || profile.style === 'peel' || profile.style === 'hammer') style = profile.style;
   const rawName = String(profile.name || 'Mai');
   return {
@@ -326,6 +465,7 @@ function normalizeProfile(profile) {
     laneRide: clamp(profile.laneRide != null ? profile.laneRide : 0.5, 0, 1),
     style,
     styleLabel: profile.style || style,
+    signature: profile.signature || { name: 'Lotus Draw', kind: 'draw', aimBias: 0, weightBias: 0, spin: 0, commit: 6, sweepFrom: null },
     noise: clamp((1 - accuracy) * 0.34, 0.015, 0.16),
     take: clamp(aggression, 0.05, 0.92),
   };

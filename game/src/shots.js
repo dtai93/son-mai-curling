@@ -9,7 +9,7 @@ import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } fr
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
 import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
-import { createLacquerCup, cupSkipId } from './vietnam-tour-and-tet-cup.js';
+import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -467,6 +467,7 @@ function buildTakeout(state) {
     shotLogFromRest('E6-9', state.stones[1], 'draw', 0),
   ];
   state.message = 'Double takeout.';
+  state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
   // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
   // the staged double and its win% are priced exactly as before.
@@ -476,37 +477,21 @@ function buildTakeout(state) {
 
 function buildSummary(state) {
   state.mode = 'cup';
+  // Tết Cup 2027 played through the real bracket: five stage wins
+  // along the tour route, lì xì envelopes opening as stages fall.
   state.cup = createLacquerCup(state.seed);
-  state.cup.match = 7;
-  state.cup.results.push({
-    match: 0,
-    skip: 'mai',
-    round: 'Opening',
-    winner: 'hong',
-    hong: 7,
-    bach: 4,
-  });
-  state.cup.results.push({
-    match: 1,
-    skip: 'lan',
-    round: 'Semi-Final',
-    winner: 'hong',
-    hong: 6,
-    bach: 5,
-  });
-  // 8-skip championship ladder across the 4 lacquer halls: Hồng beat Mai
-  // (Cửu Long) and Lan (Hà Nội) to reach Khói (Huế) in the final; the
-  // other four skips fell in the earlier rounds at their halls.
-  state.cup.ladder = [
-    { skip: 'mai', name: 'MAI', hall: 'Cửu Long', result: 'W 7–4' },
-    { skip: 'lan', name: 'LAN', hall: 'Hà Nội', result: 'W 6–5' },
-    { skip: 'khoi', name: 'KHÓI', hall: 'Huế', result: 'FINAL W 6–5' },
-    { skip: 'binh', name: 'BÌNH', hall: 'Đà Lạt', result: 'OUT · SF' },
-    { skip: 'tung', name: 'TÙNG', hall: 'Cửu Long', result: 'OUT · QF' },
-    { skip: 'ngoc', name: 'NGỌC', hall: 'Hà Nội', result: 'OUT · QF' },
-    { skip: 'hung', name: 'HÙNG', hall: 'Đà Lạt', result: 'OUT · QF' },
-    { skip: 'son', name: 'SƠN', hall: 'Huế', result: 'OUT · QF' },
-  ];
+  const stageScores = [[7, 4], [6, 5], [7, 3], [6, 4], [6, 5]];
+  for (const [hong, bach] of stageScores) {
+    recordMatchResult(state.cup, { winner: 'hong', hong, bach });
+  }
+  state.tetCup = state.cup;
+  // Roster rows for the three skips outside the bracket path.
+  for (const row of state.cup.ladder) {
+    if (row.skip === 'lan') row.result = 'OUT · SF';
+    if (row.skip === 'binh') row.result = 'OUT · QF';
+    if (row.skip === 'ngoc') row.result = 'OUT · QF';
+  }
+  state.tour = { stars: [3, 3, 2, 3, 3], at: 4 };
   state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
   // Cup art hall is Cửu Long, and no simulation runs after this
   // builder, so the real hall fields can match the art safely.
@@ -514,7 +499,7 @@ function buildSummary(state) {
   state.hall = hallById(state.hallId);
   state.hallName = 'Cửu Long';
   hallArt(state, 'cuu-long', 'Cửu Long');
-  state.personality = 'khoi';
+  state.personality = 'son';
   state.phase = 'over';
   state.matchFinal = true;
   state.end = 8;
@@ -556,7 +541,7 @@ function buildSummary(state) {
     bestMeters: 0.14,
     bestCall: 'come-around',
   };
-  state.message = 'Hồng Hạc wins the Lacquer Cup.';
+  state.message = 'Hồng Hạc wins the Tết Cup 2027 at Hội An.';
   state.broomPhase = 0.4;
 }
 
