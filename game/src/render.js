@@ -1,6 +1,8 @@
 /** Broadcast frame: cover, aim deck, replay and the playable match.
- * v6.3 placement (Worker B): this file owns WHERE every figure stands;
- * render-players.js owns how a figure looks (shoulder 1.6-1.9x stoneD).
+ * v6.3 placement (Worker B), v6.4 compact figures: this file owns
+ * WHERE every figure stands; render-players.js owns how a figure
+ * looks (shoulder S = 1.8x stoneD nominal, gate 1.7-1.9, body
+ * length head-top-to-shoe-tips <= 1.35S).
  * Placement never hard-codes the sprite size: every candidate is scored
  * with the actual figure box from players.playerBox() (the same box
  * logged to the layout sidecar as figure-<role>, broom head logged
@@ -9,8 +11,10 @@
  * placement instead of silently covering stones.
  * Rules enforced by the search below (spec P2/P4):
  *  - sweeper bodies outside a +-1.2 stone-diameter corridor around the
- *    predicted path, one each side; broom heads 0.5-1.5 diameters in
- *    front of the moving stone, angled across its path;
+ *    predicted path, one each side (compact body S wide, so the
+ *    anchor sits >= ~2.1 diameters off the line); brush heads
+ *    0.5-1.2 diameters in front of the moving stone, angled across
+ *    its path, oscillating +-0.15S perpendicular to it;
  *  - skip centre outside the 12-ft ring (+ stone radius), beside/behind
  *    the house, target broom head planted at the ring edge pointing at
  *    the tee, on cover AND aim;
@@ -187,9 +191,10 @@ function headline(state) {
 // ---------------------------------------------------------------------
 
 // Fallback sprite extents only, used if render-players has no
-// playerBox: length 4.0 stoneD, shoulder width 1.60 stoneD (fix2).
-const PLAYER_L = 4.0;
-const PLAYER_W = 1.60;
+// playerBox: v6.4 compact body, length 1.25S and shoulder width
+// S = 1.80 stoneD, so length 2.25 stoneD.
+const PLAYER_L = 2.25;
+const PLAYER_W = 1.80;
 
 function stoneDiameter(cam) {
   return 2 * SHEET.stoneR * cam.ppm * (cam.stoneDraw || 1);
@@ -228,7 +233,17 @@ function figureBodyBox(kind, x, y, opts) {
 /** Exact body + broom-head boxes for a chosen head spot, as drawn. */
 function figureBoxesExact(kind, x, y, opts, head, broomAngle) {
   if (typeof players.playerBox === 'function') {
-    const box = players.playerBox(kind, x, y, { ...opts, broomAt: head, broomAngle });
+    // The renderer adds the +-0.15S sweep stroke to broomAt; pass the
+    // same pre-offset makeSpot/drawPlayers use so the scored and
+    // recorded broom-head box is the head as drawn at this phase,
+    // not the stroke-shifted box a raw head would produce.
+    let broomAt = head;
+    if (kind === 'sweeper') {
+      const swing = Math.sin(opts.phase || 0) * 0.15 * 1.8 * (opts.stoneD || 62);
+      const angle = opts.angle || 0;
+      broomAt = [head[0] + Math.sin(angle) * swing, head[1] - Math.cos(angle) * swing];
+    }
+    const box = players.playerBox(kind, x, y, { ...opts, broomAt, broomAngle });
     if (box && [box.l, box.t, box.r, box.b].every(Number.isFinite)) {
       return {
         bodyBox: stripBox(box, `figure-${kind}`),
@@ -363,7 +378,13 @@ function scoreBox(box, P, corridor) {
     if (boxesOverlap(box, other)) {
       const ox = Math.min(box.r, other.r) - Math.max(box.l, other.l);
       const oy = Math.min(box.b, other.b) - Math.max(box.t, other.t);
-      penalty += (String(other.kind || '').startsWith('label-') ? 42000 : 20000) + ox * oy * 0.5;
+      // Hierarchy: stone/ice (100k) and corridor (80k) outrank
+      // label/HUD/knot covers (70k, gated), which outrank figure-on-
+      // figure overlap (60k, visual: two bodies must not merge into
+      // one blob, but never at the cost of a gated cover).
+      const kind = String(other.kind || '');
+      const base = kind.startsWith('figure-') ? 60000 : 70000;
+      penalty += base + ox * oy * 0.5;
     }
   }
   if (corridor != null && P.pathPts.length) {
@@ -381,11 +402,12 @@ function reachPenalty(dist, maxReach, D) {
 }
 
 function makeSpot(kind, x, y, angle, side, pose, head, broomAngle, exact, P, phase) {
-  // Sweeper sprites add a sine stroke perpendicular to facing; offset
-  // broomAt so the drawn head lands on the scored head centre.
+  // Sweeper sprites add a sine stroke (+-0.15S) perpendicular to
+  // facing; offset broomAt so the drawn head lands on the scored
+  // head centre (render-players must use the same amplitude/sign).
   let broomAt = head;
   if (kind === 'sweeper') {
-    const swing = Math.sin(phase || 0) * 8 * (P.D / 62);
+    const swing = Math.sin(phase || 0) * 0.15 * 1.8 * P.D; // +-0.15S, S = 1.8D
     broomAt = [head[0] + Math.sin(angle) * swing, head[1] - Math.cos(angle) * swing];
   }
   const { bodyBox, broomBox, shoulderBox } = exact;
@@ -409,11 +431,26 @@ function pickJoint(P, kind, bodies, broomFor, corridor, pose, phase) {
       const exact = figureBoxesExact(kind, body.x, body.y, body.opts, broom.head, broom.broomAngle);
       // Skip target broom may plant up to ~4.4D from the anchor
       // (grip-end geometry); sweepers/thrower stay within handle reach.
-      const maxReach = kind === 'skip' ? 4.6 * P.D : 2.2 * exact.shoulderW + 0.6 * P.D;
+      const maxReach = kind === 'skip' ? 2.6 * P.D : 2.2 * exact.shoulderW + 0.6 * P.D;
       const reach = Math.hypot(broom.head[0] - body.x, broom.head[1] - body.y);
+      // Score the sweeper brush with its +-0.15S stroke envelope
+      // (perpendicular to facing) so the oscillating head never
+      // reaches a stone at either end of the stroke; the recorded
+      // box stays the head as drawn.
+      let broomScoreBox = exact.broomBox;
+      if (kind === 'sweeper') {
+        const amp = 0.15 * exact.shoulderW;
+        const ex = amp * Math.abs(Math.sin(body.angle));
+        const ey = amp * Math.abs(Math.cos(body.angle));
+        broomScoreBox = {
+          l: exact.broomBox.l - ex, t: exact.broomBox.t - ey,
+          r: exact.broomBox.r + ex, b: exact.broomBox.b + ey,
+          kind: exact.broomBox.kind,
+        };
+      }
       let total = body.soft + broom.soft
         + scoreBox(exact.bodyBox, P, corridor)
-        + scoreBox(exact.broomBox, P, null)
+        + scoreBox(broomScoreBox, P, null)
         + reachPenalty(reach, maxReach, P.D)
         + gripPenalty(P, kind, body, broom.head, exact.shoulderW);
       for (const other of P.reserved) {
@@ -439,9 +476,11 @@ function pickJoint(P, kind, bodies, broomFor, corridor, pose, phase) {
 function gripPenalty(P, kind, body, head, shoulderW) {
   const u = P.D / 62;
   const side = body.side || 1;
-  const local = kind === 'sweeper' ? [-70, side * 10]
-    : kind === 'skip' ? [-62, side * 6]
-      : [-52, -side * 18];
+  // Hip anchors mirror render-players shaftGeometry (local units at
+  // stoneD 62, S = 111.6): sweeper far hip, skip/thrower broom-side hip.
+  const local = kind === 'sweeper' ? [-20, side * 36]
+    : kind === 'skip' ? [-17, -side * 33]
+      : [-11, -side * 33];
   const cos = Math.cos(body.angle);
   const sin = Math.sin(body.angle);
   const hip = [
@@ -451,7 +490,7 @@ function gripPenalty(P, kind, body, head, shoulderW) {
   const dx = head[0] - hip[0];
   const dy = head[1] - hip[1];
   const len = Math.hypot(dx, dy) || 1;
-  const handle = 2.2 * shoulderW;
+  const handle = (kind === 'sweeper' ? 2.2 : kind === 'skip' ? 1.35 : 1.55) * shoulderW;
   const gx = head[0] - (dx / len) * handle;
   const gy = head[1] - (dy / len) * handle;
   const b = P.bounds;
@@ -465,8 +504,11 @@ function topBy(list, n) {
 }
 
 /** One sweeper: body outside the +-1.2D path corridor on its side,
- * broom head 0.58-1.46D ahead of the stone (spec 0.5-1.5), angled
- * ~43 degrees across the path, within broom-handle reach. */
+ * brush head 0.58-1.13D ahead of the stone (v6.4 spec 0.5-1.2D,
+ * centre projected on the travel direction), angled ~43 degrees
+ * across the path, within broom-handle reach. The stone+6px box
+ * gate pushes the chosen brush toward the upper end of that range
+ * and/or sideways clear of the guard, never onto a stone. */
 function pickSweeper(P, stone, sign, phase) {
   const D = P.D;
   const [sx, sy] = P.cam.toScreen(stone.x, stone.y);
@@ -483,14 +525,17 @@ function pickSweeper(P, stone, sign, phase) {
 
   const bodies = [];
   // Along range extends past the stone: on replay the stone sits
-  // near the left ice edge and the compact body (172 local units
-  // behind the anchor) only fits inside with the anchor ahead of
-  // the stone's x. Stone/path penalties keep cover bodies back.
+  // near the left ice edge, so the anchor may need to sit ahead of
+  // the stone's x for the body to fit inside. Soft target is the
+  // compact reference pose: anchor beside/slightly behind the stone
+  // (along -0.75D) with the S-wide body just outside the +-1.2D
+  // corridor (lat 2.2D, inner edge ~1.3D off the line). Hard
+  // stone/path/ice penalties still decide every candidate.
   for (let along = -3.4; along <= 1.21; along += P.fast ? 0.44 : 0.22) {
     for (let lat = 1.8; lat <= 3.61; lat += P.fast ? 0.3 : 0.15) {
       const x = sx + (ax * along + px * lat * sign) * D;
       const y = sy + (ay * along + py * lat * sign) * D;
-      const soft = Math.hypot(along + 1.35, (lat - 2.3) * 1.4) * D * 0.55;
+      const soft = Math.hypot(along + 0.55, (lat - 2.2) * 1.4) * D * 0.55;
       bodies.push({
         x, y, angle, side: sign, opts, soft,
         approx: soft + scoreBox(figureBodyBox('sweeper', x, y, opts), P, 1.2 * D + 4),
@@ -499,21 +544,21 @@ function pickSweeper(P, stone, sign, phase) {
   }
   const broomAngle = angle + sign * 0.75;
   const brooms = [];
-  for (let along = 0.58; along <= 1.49; along += 0.11) {
-    for (let lat = 0.05; lat <= 0.86; lat += 0.13) {
+  for (const along of [0.58, 0.69, 0.80, 0.91, 1.02, 1.10, 1.16]) {
+    for (let lat = 0.05; lat <= 1.13; lat += 0.13) {
       const head = [
         sx + (ax * along + px * lat * sign) * D,
         sy + (ay * along + py * lat * sign) * D,
       ];
-      const soft = Math.hypot(along - 1.05, (lat - 0.35) * 1.2) * D * 0.55;
+      const soft = Math.hypot(along - 1.02, (lat - 0.45) * 1.2) * D * 0.55;
       brooms.push({
         head, broomAngle, soft,
         approx: soft + scoreBox(broomHeadBox(head, broomAngle, D, 'sweeper'), P, null),
       });
     }
   }
-  const topBroooms = topBy(brooms, P.fast ? 8 : 20);
-  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 48), () => topBroooms,
+  const topBroooms = topBy(brooms, P.fast ? 12 : brooms.length);
+  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 64), () => topBroooms,
     1.2 * D + 4, 'sweep', phase);
 }
 
@@ -550,7 +595,7 @@ function pickSkip(P) {
     const ys = [];
     for (let y = y0; y <= y1; y += P.fast ? 26 : (y < 190 ? 6.5 : 13)) ys.push(y);
     const xs = [];
-    for (let x = x0; x <= x1; x += P.fast ? 40 : 15) xs.push(x);
+    for (let x = x0; x <= x1; x += P.fast ? 40 : 10) xs.push(x);
     if (!P.fast) {
       // Exact ice-edge anchors: the upright skip's clean corner sits
       // flush against the top ice edge and the end board (cover/aim)
@@ -575,8 +620,8 @@ function pickSkip(P) {
         const centreDist = Math.hypot(cx - P.tee[0], cy - P.tee[1]);
         let soft = Math.abs(centreDist - (P.houseR + 0.8 * D)) * 0.4
           + (P.kind === 'replay' ? (cy < P.tee[1] ? 70 : 0) : (cy > P.tee[1] ? 40000 : 0))
-          + (cx < P.tee[0] ? 34000 + (P.tee[0] - cx) * 200 : 0); // body centre behind the tee
-        if (centreDist <= minCentre) soft += 34000 + (minCentre - centreDist) * 400;
+          + (cx < P.tee[0] ? 90000 + (P.tee[0] - cx) * 200 : 0); // body centre behind the tee (gated)
+        if (centreDist <= minCentre) soft += 90000 + (minCentre - centreDist) * 400;
         bodies.push({
           x, y, angle, side, opts, soft,
           approx: soft + scoreBox(bodyBox, P, 0.6 * D + 4),
@@ -584,8 +629,14 @@ function pickSkip(P) {
             const ex = (exactBox.l + exactBox.r) / 2;
             const ey = (exactBox.t + exactBox.b) / 2;
             const dist = Math.hypot(ex - P.tee[0], ey - P.tee[1]);
-            let penalty = dist <= minCentre ? 34000 + (minCentre - dist) * 400 : 0;
-            if (ex < P.tee[0]) penalty += 34000 + (P.tee[0] - ex) * 200;
+            let penalty = dist <= minCentre ? 90000 + (minCentre - dist) * 400 : 0;
+            if (ex < P.tee[0]) penalty += 90000 + (P.tee[0] - ex) * 200;
+            // Pointing arm (0.87S to the side) must stay on the ice:
+            // a skip flush with the board has its arm cropped off
+            // frame. Upright skip: tip is side * 0.97S east/west.
+            const tipX = x + side * 0.87 * 1.8 * D;
+            const outTip = Math.max(0, tipX - P.bounds.r) + Math.max(0, P.bounds.l - tipX);
+            if (outTip > 0) penalty += 30000 + outTip * 400;
             return penalty;
           },
         });
@@ -593,30 +644,27 @@ function pickSkip(P) {
     }
   }
   const broomFor = (body) => {
-    const dx = P.tee[0] - body.x;
-    const dy = P.tee[1] - body.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const ux = dx / dist;
-    const uy = dy / dist;
+    // Reference skip (sprite 3): upright, one arm pointing, the
+    // other holding the broom planted beside the feet on the
+    // broom-hand side, brush flat on the ice. Head candidates are
+    // in the skip's local frame (facing +x local, angle -PI/2 on
+    // screen): behind the hem and to the broom-hand side, never a
+    // long reach toward the tee that stretches the arm across the
+    // house. The skip stands outside the ring beside/behind the
+    // house, so the planted brush sits at the ring edge.
+    const S = 1.8 * D;
     const out = [];
-    // Wide reach/perp grid: the target head must sit far enough
-    // from the hip that the 2.2-shoulder handle's grip end stays
-    // on the ice (gripPenalty), clear of the house stones.
-    const reaches = P.fast ? [2.4, 3.2, 4.0] : [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4];
-    const perps = P.fast ? [-1.2, -0.6, 0, 0.6, 1.2]
-      : [-1.5, -1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2, 1.5];
-    for (const reachD of reaches) {
-      for (const perpD of perps) {
-        const head = [
-          body.x + (ux * reachD - uy * perpD) * D,
-          body.y + (uy * reachD + ux * perpD) * D,
-        ];
-        const toTee = Math.atan2(P.tee[1] - head[1], P.tee[0] - head[0]);
-        const headDist = Math.hypot(head[0] - P.tee[0], head[1] - P.tee[1]);
+    for (const backS of [0.35, 0.55, 0.75]) {
+      for (const sideS of [0.60, 0.72, 0.85]) {
+        const lx = -backS * S;
+        const ly = -body.side * sideS * S;
+        const cos = Math.cos(body.angle);
+        const sin = Math.sin(body.angle);
+        const head = [body.x + lx * cos - ly * sin, body.y + lx * sin + ly * cos];
         out.push({
           head,
-          broomAngle: toTee + Math.PI / 2,
-          soft: Math.abs(headDist - P.houseR * 0.62) * 0.45,
+          broomAngle: 0, // brush long axis horizontal, as in the ref
+          soft: Math.hypot(backS - 0.55, sideS - 0.72) * D,
         });
       }
     }
@@ -626,7 +674,7 @@ function pickSkip(P) {
   // can rank below many approx-cheap bodies whose exact broom /
   // ring score then blows up, which used to strand the replay
   // skip under the scrubber.
-  return pickJoint(P, 'skip', topBy(bodies, P.fast ? 60 : 320), broomFor, 0.6 * D + 4, 'target', 0);
+  return pickJoint(P, 'skip', topBy(bodies, P.fast ? 60 : 480), broomFor, 0.6 * D + 4, 'target', 0);
 }
 
 /** Thrower, aim only: setup crouch beside the hack, clear of the aim
@@ -762,7 +810,7 @@ function drawPlayers(ctx, cam, state, cast) {
       ? (state.broomPhase || 0) + (spot.side < 0 ? 0 : 1.2) : spot.phase;
     let broomAt = spot.broomAt;
     if (spot.kind === 'sweeper') {
-      const swing = Math.sin(phase) * 8 * (spot.stoneD / 62);
+      const swing = Math.sin(phase) * 0.15 * 1.8 * spot.stoneD; // +-0.15S
       broomAt = [spot.head[0] + Math.sin(spot.angle) * swing,
         spot.head[1] - Math.cos(spot.angle) * swing];
     }
@@ -852,9 +900,9 @@ function paintHurryBubble(ctx, cam, state, cast, boxes, paths) {
 }
 
 function spotHeadOffset(spot) {
-  // Skip head centre is 42 local units ahead of the anchor at
-  // stoneD 62 (render-players drawHead), i.e. 0.68 stone diameters.
-  return 0.68 * spot.stoneD;
+  // Skip head centre is 0.30 S ahead of the anchor (render-players
+  // drawHead), i.e. 0.54 stone diameters.
+  return 0.54 * spot.stoneD;
 }
 
 // ---------------------------------------------------------------------

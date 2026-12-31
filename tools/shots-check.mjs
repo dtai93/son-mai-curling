@@ -25,7 +25,7 @@
  *
  * v6.2 gates (checkV62): player boxes kind 'sweeper'/'skip'/'thrower'
  * on cover/aim/replay and 'portrait' cards on cup; sweeper short side
- * >= 1.6x the drawn stone diameter (v6.3 floor, see below); players
+ * >= 1.7x the drawn stone diameter (v6.4 floor, see below); players
  * cover no stone, board or protected path; cover on-ice tags <= 3
  * (marking labels excluded); replay arrow paths + arrowheads >= 12px
  * inside the ice; labels inside the sheet/board; no text box over
@@ -50,7 +50,24 @@
  * 'aim', replay only if a 'predicted' path is recorded) except broom
  * heads ahead of the moving stone along the path; skip body centre
  * outside the 12-ft ring radius + stone radius; cover has NO thrower
- * figure, aim exactly one; shoulder width / stone diameter 1.6-1.9.
+ * figure, aim exactly one; shoulder width / stone diameter 1.7-1.9.
+ *
+ * v6.4 gates (in checkV63, fails prefixed 'v64'): compact reference
+ * curlers, S = shoulder width = 1.8x stone diameter nominal, ratio
+ * gate S/D in 1.7-1.9 for every role; body length / S <= 1.35 for
+ * every role, measured as the long side of the recorded body box
+ * over that figure's shoulder width, so the body box MUST be the
+ * head-top-to-shoe-tips footprint (broom and extended arms excluded;
+ * a body+broom union or a lying-flat stride fails). Exact cast:
+ * cover 2 sweepers + skip (no thrower), aim thrower + skip (no
+ * sweeper), replay 2 sweepers + skip (no thrower). No figure part
+ * (body/broom-head/shoulder) over a recorded label/tag, the ribbon
+ * knot box, or the HUD/top-bar/deck/panel/scrubber rects. Sweeper
+ * brush-head centres sit 0.5-1.2 stone diameters ahead of the
+ * moving/delivered stone, projected on the travel direction
+ * (cover: 'predicted' path tangent at the stone; replay: +x toward
+ * the house, matching placement for the rested delivery stone;
+ * placement keeps bodies outside the wider +/-1.2D corridor).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -196,7 +213,7 @@ function checkLayout(shot, layout, fails) {
   }
   checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
   checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
-  checkV63(shot, house, stones, boxes, paths, fails);
+  checkV63(shot, house, stones, labels, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -416,13 +433,13 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F1 scale + placement on the in-play screens.
   if (shot.kind !== 'cup' && stoneD > 0) {
-    // Floor only: v6.3 P1/P3 shoulder width is 1.6-1.9x stoneD (the
-    // exact ratio gate is in checkV63), so the v6.2 1.8x short-side
-    // floor would fail a compliant 1.6x figure.
+    // Floor only: v6.4 shoulder width is 1.7-1.9x stoneD (the exact
+    // ratio gate is in checkV63), and the compact body box is S wide
+    // by <= 1.35S long, so its short side is the shoulder span.
     for (const entry of ofKind('sweeper')) {
       const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
-      if (short < 1.6 * stoneD - 0.6) {
-        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.6x stone diameter ${(1.6 * stoneD).toFixed(1)}`);
+      if (short < 1.7 * stoneD - 0.6) {
+        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.7x stone diameter ${(1.7 * stoneD).toFixed(1)}`);
       }
     }
     const protectedPaths = shot.kind === 'cover' ? [paths.predicted]
@@ -560,14 +577,14 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 }
 
 // ---------------------------------------------------------------------
-// v6.3 gates (spec P3): figures checked, no figure-* exemption.
-// Recording contract is in the file header. Every missing part fails
-// closed naming the box kind the painter must record.
+// v6.3 gates (spec P3) + v6.4 compact-figure gates: figures checked,
+// no figure-* exemption. Recording contract is in the file header.
+// Every missing part fails closed naming the box kind to record.
 // ---------------------------------------------------------------------
 
 const FIGURE_ROLES = ['sweeper', 'skip', 'thrower'];
 
-function checkV63(shot, house, stones, boxes, paths, fails) {
+function checkV63(shot, house, stones, labels, boxes, paths, fails) {
   if (shot.kind === 'cup') return;
   const parts = figureParts(shot, boxes, fails);
   const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
@@ -577,11 +594,16 @@ function checkV63(shot, house, stones, boxes, paths, fails) {
   }
   const stoneR = stoneD / 2;
 
-  // Presence of the bodies the composition requires, by precise kind.
-  const needBodies = { cover: [['sweeper', 2], ['skip', 1]], aim: [['skip', 1], ['thrower', 1]], replay: [['sweeper', 2], ['skip', 1]] }[shot.kind] || [];
+  // Exact cast the composition requires, by precise kind (v6.4):
+  // cover 2 sweepers + skip, aim thrower + skip, replay 2 sweepers
+  // + skip; the absent role is gated to zero parts below as well.
+  const needBodies = { cover: [['sweeper', 2], ['skip', 1], ['thrower', 0]], aim: [['skip', 1], ['thrower', 1], ['sweeper', 0]], replay: [['sweeper', 2], ['skip', 1], ['thrower', 0]] }[shot.kind] || [];
   for (const [role, need] of needBodies) {
     if (parts.bodies[role].length < need) {
-      fails.push(`${shot.id} v63 figure-${role}-body-missing ${parts.bodies[role].length} recorded, want >= ${need} (noteBox kind 'figure-${role}-body', or body-only 'figure-${role}')`);
+      fails.push(`${shot.id} v63 figure-${role}-body-missing ${parts.bodies[role].length} recorded, want ${need} (noteBox kind 'figure-${role}-body', or body-only 'figure-${role}')`);
+    }
+    if (parts.bodies[role].length > need) {
+      fails.push(`${shot.id} v64 figure-${role}-body-extra ${parts.bodies[role].length} recorded, want exactly ${need} on ${shot.kind}`);
     }
   }
 
@@ -613,7 +635,8 @@ function checkV63(shot, house, stones, boxes, paths, fails) {
     if (parts.shoulders[role].length !== bodies.length && numeric.length !== bodies.length) {
       fails.push(`${shot.id} v63 figure-${role}-shoulder-missing ${parts.shoulders[role].length} shoulder box(es) and ${numeric.length} shoulderW field(s) for ${bodies.length} ${role} bod${bodies.length === 1 ? 'y' : 'ies'}, want one per body (noteBox kind 'figure-${role}-shoulder', long side = shoulder width, or numeric shoulderW on the body box)`);
     }
-    // Shoulder width / stone diameter within 1.6-1.9 (0.6px slack).
+    // Shoulder width / stone diameter within 1.7-1.9 (0.6px slack;
+    // v6.4 nominal S = 1.8x stone diameter).
     const widths = [];
     for (const entry of parts.shoulders[role]) {
       widths.push(Math.max(entry.box.r - entry.box.l, entry.box.b - entry.box.t));
@@ -621,10 +644,28 @@ function checkV63(shot, house, stones, boxes, paths, fails) {
     for (const entry of numeric) widths.push(entry.shoulderW);
     for (const width of widths) {
       const ratio = width / stoneD;
-      if (ratio < 1.6 - 0.6 / stoneD || ratio > 1.9 + 0.6 / stoneD) {
-        fails.push(`${shot.id} v63 figure-${role}-shoulder-ratio shoulder ${width.toFixed(1)}px / stone diameter ${stoneD.toFixed(1)}px = ${ratio.toFixed(2)}, want 1.6-1.9`);
+      if (ratio < 1.7 - 0.6 / stoneD || ratio > 1.9 + 0.6 / stoneD) {
+        fails.push(`${shot.id} v64 figure-${role}-shoulder-ratio shoulder ${width.toFixed(1)}px / stone diameter ${stoneD.toFixed(1)}px = ${ratio.toFixed(2)}, want 1.7-1.9`);
       }
     }
+    // Compact body (v6.4): body length / S <= 1.35, every role. The
+    // length is the body box long side (head top to shoe tips; the
+    // recording contract excludes broom/extended arms), S is that
+    // figure's shoulderW, else its paired shoulder box long side.
+    // Catches the lying-flat elongated stride (old body ~2.5S).
+    bodies.forEach((entry, i) => {
+      const shoulderBox = parts.shoulders[role][i];
+      const S = Number.isFinite(entry.shoulderW) && entry.shoulderW > 0
+        ? entry.shoulderW
+        : shoulderBox
+          ? Math.max(shoulderBox.box.r - shoulderBox.box.l, shoulderBox.box.b - shoulderBox.box.t)
+          : 0;
+      if (!(S > 0)) return; // shoulder-missing already failed above
+      const length = Math.max(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
+      if (length / S > 1.35 + 0.6 / S) {
+        fails.push(`${shot.id} v64 figure-${role}-body-length body ${length.toFixed(1)}px / shoulder ${S.toFixed(1)}px = ${(length / S).toFixed(2)}, want <= 1.35 (compact head-top-to-shoe-tips body box, broom/arms excluded)`);
+      }
+    });
   }
 
   // Every figure part vs every stone box expanded by 6px.
@@ -642,6 +683,63 @@ function checkV63(shot, house, stones, boxes, paths, fails) {
       };
       if (intersectsBox(entry.box, stoneBox)) {
         fails.push(`${shot.id} v63 figure-${entry.role}-${entry.part}-covers-stone ${boxText(entry.box)} intersects stone ${stone.team}@${stone.x},${stone.y} box+6px ${boxText(stoneBox)}`);
+      }
+    }
+  }
+
+  // No figure part over a label/tag, the ribbon knot, or HUD chrome
+  // (v6.4; placement reserves all three, this gates the sidecar).
+  // Labels are every recorded text box (marking labels, on-ice tags,
+  // the HURRY HARD! bubble, the aim ghost marker); HUD rects mirror
+  // render.js SCENE (top bar, cover HUD, aim deck, replay panel /
+  // scrubber / banner).
+  const hudRects = {
+    cover: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 666, r: FRAME_W, b: FRAME_H }],
+    aim: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 646, r: FRAME_W, b: FRAME_H }],
+    replay: [{ l: 822, t: 66, r: 1270, b: 716 }, { l: 10, t: 724, r: 1270, b: 792 }, { l: 200, t: 58, r: 620, b: 98 }],
+  }[shot.kind] || [];
+  const knotBoxes = boxes.filter((box) => box && box.kind === 'knot').map(normBox).filter(Boolean);
+  const labelBoxes = (labels || []).map(normBox).filter(Boolean);
+  for (const entry of gated) {
+    for (const label of labelBoxes) {
+      if (intersectsBox(entry.box, label)) {
+        fails.push(`${shot.id} v64 figure-${entry.role}-${entry.part}-covers-tag ${boxText(entry.box)} intersects label/tag ${boxText(label)}`);
+      }
+    }
+    for (const knot of knotBoxes) {
+      if (intersectsBox(entry.box, knot)) {
+        fails.push(`${shot.id} v64 figure-${entry.role}-${entry.part}-covers-knot ${boxText(entry.box)} intersects knot ${boxText(knot)}`);
+      }
+    }
+    for (const hud of hudRects) {
+      if (intersectsBox(entry.box, hud)) {
+        fails.push(`${shot.id} v64 figure-${entry.role}-${entry.part}-covers-hud ${boxText(entry.box)} intersects HUD ${boxText(hud)}`);
+      }
+    }
+  }
+
+  // Sweeper brush ahead of the stone (v6.4): brush-head centre
+  // 0.5-1.2 stone diameters in front of the moving/delivered stone,
+  // projected on the travel direction (path tangent at the stone).
+  // Perpendicular sweep oscillation does not move this projection.
+  if (parts.brooms.sweeper.length) {
+    const stone = stones.find((entry) => entry.moving) || stones.find((entry) => entry.delivered);
+    if (!stone) {
+      fails.push(`${shot.id} v64 figure-sweeper-broom-ahead no moving/delivered stone recorded, cannot gate brush position`);
+    } else {
+      // Replay's delivery stone is at rest and placement faces the
+      // sweepers +x; the 'replay' trace tangent at that stone is a
+      // post-collision flight segment, not the sweeping direction.
+      const tangent = shot.kind === 'replay'
+        ? [1, 0]
+        : tangentAtNearest((paths.predicted || []).map(pointOf).filter(Boolean), [stone.x, stone.y]);
+      for (const entry of parts.brooms.sweeper) {
+        const cx = (entry.box.l + entry.box.r) / 2;
+        const cy = (entry.box.t + entry.box.b) / 2;
+        const ahead = ((cx - stone.x) * tangent[0] + (cy - stone.y) * tangent[1]) / stoneD;
+        if (ahead < 0.5 - 0.6 / stoneD || ahead > 1.2 + 0.6 / stoneD) {
+          fails.push(`${shot.id} v64 figure-sweeper-broom-ahead brush centre ${ahead.toFixed(2)} stone diameters ahead of the stone, want 0.5-1.2 ${boxText(entry.box)}`);
+        }
       }
     }
   }
@@ -774,6 +872,26 @@ function pointSegDist(pt, a, b) {
   let t = len < 1e-12 ? 0 : ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / len;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(pt[0] - (a[0] + dx * t), pt[1] - (a[1] + dy * t));
+}
+
+// Unit tangent of the polyline segment nearest to pt, oriented
+// toward the house (+x); [1, 0] when there is no usable segment.
+function tangentAtNearest(pts, pt) {
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const dist = pointSegDist(pt, pts[i - 1], pts[i]);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = [pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]];
+    }
+  }
+  if (!best) return [1, 0];
+  const len = Math.hypot(best[0], best[1]);
+  if (!(len > 0)) return [1, 0];
+  const ux = best[0] / len;
+  const uy = best[1] / len;
+  return ux < 0 ? [-ux, -uy] : [ux, uy];
 }
 
 // Arc length along the polyline of the point nearest to pt.
