@@ -352,6 +352,7 @@ function checkLayout(shot, layout, fails) {
   checkV66(shot, layout, stones, labels, boxes, paths, fails);
   checkV7M0(shot, layout, sheet, labels, boxes, fails);
   checkV7M1(shot, layout, boxes, fails);
+  checkV7M2(shot, layout, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -1557,6 +1558,31 @@ function checkV7M1(shot, layout, boxes, fails) {
   }
   if (!/IN HOUSE/.test(fc.label || '') || !/SHOT ROCK/.test(fc.label || '')) {
     fails.push(`${shot.id} v7m1 forecast-label-text "${fc.label}" want "% IN HOUSE \u00b7 % SHOT ROCK"`);
+  }
+}
+
+// v7-M2 hall art: every shot records the hall badge and hall art in
+// main.boxes; the badge is a readable size and wholly inside the frame.
+// Runs from checkLayout, so it only applies when the shot's sidecar
+// (and JPEG) are present, like the other screen gates.
+function checkV7M2(shot, layout, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : [];
+  const badge = kindBox(mainBoxes, 'hall-badge');
+  if (!badge) {
+    fails.push(`${shot.id} v7m2 hall-badge-missing no 'hall-badge' box recorded in main.boxes (hall badge on every shot)`);
+  } else {
+    const w = badge.r - badge.l;
+    const h = badge.b - badge.t;
+    if (w < 80 - 0.6 || h < 18 - 0.6) {
+      fails.push(`${shot.id} v7m2 hall-badge-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(badge)} want w >= 80, h >= 18`);
+    }
+    if (badge.l < -0.6 || badge.t < -0.6 || badge.r > FRAME_W + 0.6 || badge.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m2 hall-badge-outside-frame ${boxText(badge)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
+  }
+  if (!kindBox(mainBoxes, 'hall-art')) {
+    fails.push(`${shot.id} v7m2 hall-art-missing no 'hall-art' box recorded in main.boxes (hall art on every shot)`);
   }
 }
 

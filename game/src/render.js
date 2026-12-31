@@ -36,6 +36,7 @@ import { BOTTOM_BAR, COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paint
 import { paintAnalysis, paintReplayHouseCam } from './analysis.js';
 import { paintHouseCam } from './house-cam-measures-cm.js';
 import * as players from './render-players.js';
+import { hallArtForShot, paintHallBackdrop, paintHallBadge, paintHallLight } from './halls-art.js';
 import { paintIceBed, paintLanes, paintSpray, paintVignette } from './render-sheet.js';
 import { drawStone, paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, labelWidth, ribbon, roundRect, text } from './theme.js';
@@ -56,7 +57,14 @@ export function renderFrame(ctx, state) {
   }
   if (kind === 'cup') {
     state.ui = { buttons: [], view: { sheet: null }, cam: null };
+    // Hall backdrop band behind the cup panels (paintCup's opaque
+    // ground covers it; the badge after paintCup is the visible
+    // hall mark here, top-left corner clear of every recorded box).
+    // No light wash on cup: paintCup is one monolith, so a late
+    // overlay could only sit OVER its text.
+    const cupArt = paintHallFrame(ctx, state, kind);
     paintCup(ctx, state);
+    paintHallBadgeAt(ctx, cupArt, 8, 8);
     state.layout = finishLayout();
     return;
   }
@@ -70,6 +78,12 @@ export function renderFrame(ctx, state) {
   const boxes = stoneScreenBoxes(cam, state);
   ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
+  // v7-M2 hall art, keyed by scene (cover Đà Lạt, aim Hà Nội,
+  // replay Huế, cup Cửu Long) regardless of the physics hall the
+  // staged numbers were priced on. Backdrop paints first, full
+  // frame behind the top HUD, ribbon, ice and panels, showing in
+  // the frame margins around the play view.
+  const art = paintHallFrame(ctx, state, kind);
   paintTop(ctx, state);
   // Full-sheet ribbon directly under the top HUD on cover/aim/replay,
   // viewport rectangle showing the span the main view is zoomed to.
@@ -77,7 +91,9 @@ export function renderFrame(ctx, state) {
     x0: cam.xStart,
     x1: Math.min(cam.xEnd, SHEET.backBoard),
   });
-  const markingBoxes = paintIceBed(ctx, cam, state, true) || [];
+  // Art rides as paintIceBed's optional 5th arg: iceTint tints the
+  // bed, crowd recolours any crowd band, geometry unchanged.
+  const markingBoxes = paintIceBed(ctx, cam, state, true, art || undefined) || [];
   // Sheet = the MAIN VIEW rect (cover x 12..968, replay x 12..800);
   // visible ice (inside the decorative sideboards/board) and the
   // board strip itself are recorded as their own boxes, and figure
@@ -154,6 +170,25 @@ export function renderFrame(ctx, state) {
   // (label-*) so it never counts against the max-3 on-ice tags.
   const legend = (!aim && !replay) ? sweptDryLegendBox(cam) : null;
   if (legend) boxes.push({ ...legend, kind: 'label-swept-dry-legend' });
+  // Hall badge, top-left corner of the play view over the ice
+  // border: a frame/HUD element, not an on-ice tag, so it never
+  // counts against the cover max-3 tags and the ice rect (the
+  // >= 72% gate) is untouched. Reserved before placement at a
+  // generous 320x48 so figures and tags route around whatever
+  // size paintHallBadge actually returns (labels run ~245-296px
+  // wide, 30px tall); clear of the cover
+  // story banner (l ~287), both house cams and every stone.
+  // Replay drops below its headline banner (t 120..152, l ~49),
+  // which owns the replay ice top-left corner.
+  const badgeAt = replay
+    ? { x: REPLAY_ICE.x + 4, y: 156 }
+    : { x: iceRect.x + 4, y: iceRect.y + 4 };
+  if (art) {
+    boxes.push({
+      l: badgeAt.x - 4, t: badgeAt.y - 4,
+      r: badgeAt.x + 320, b: badgeAt.y + 48, kind: 'hall-badge-reserve',
+    });
+  }
   // Placement reserves figure body + part boxes before lanes/labels
   // paint, so every tag routes around people.
   const cast = placePlayers(cam, state, kind, paths, boxes);
@@ -220,6 +255,9 @@ export function renderFrame(ctx, state) {
   // Cast over the stones: on aim this puts the thrower's grip
   // hand visibly on the hack stone handle (see above).
   drawCast(ctx, cam, state, kind, cast, boxes);
+  // Hall light wash over ice, lanes, stones and cast, but under
+  // every label, tag, banner and HUD panel painted from here on.
+  if (art) paintHallLight(ctx, art, iceRect);
   // Forecast label last on the ice: placement reserves every stone,
   // figure (thrower/skip), marking and path box already in `boxes`,
   // so the pill never covers a house stone, the thrower or the HUD.
@@ -238,6 +276,9 @@ export function renderFrame(ctx, state) {
     paintReadout(ctx, cam, state, readout, boxes);
     cam.v6 = false;
   }
+  // Hall badge over the light wash and cover tags, under the
+  // panels / house cams / HUD painted next (none reach its corner).
+  paintHallBadgeAt(ctx, art, badgeAt.x, badgeAt.y);
   if (replay) {
     paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
     noteLabel('main', banner);
@@ -258,6 +299,49 @@ export function renderFrame(ctx, state) {
   }
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
   state.layout = finishLayout();
+}
+
+// v7-M2 hall art: the backdrop paints the full frame behind the
+// HUD/ribbon/ice/panels (sky band on top, border bands down the
+// sides and along the bottom, showing in the frame margins); the
+// recorded 'hall-art' box is its 64px top band.
+const HALL_FRAME = { x: 0, y: 0, w: 1280, h: 800 };
+const HALL_BAND = { x: 0, y: 0, w: 1280, h: 64 };
+
+/** Resolve this scene's hall art and paint its backdrop.
+ * Art is keyed by scene via hallArtForShot(kind), never by the
+ * physics hall (state.hallId): the staged aim/replay numbers are
+ * priced on Đà Lạt ice while their art is Hà Nội / Huế. Syncs
+ * the art-only state fields to the art actually painted, so
+ * shots and live play both carry them. Returns art, or null. */
+function paintHallFrame(ctx, state, kind) {
+  const art = hallArtForShot(kind);
+  if (!art) return null;
+  if (art.id) state.hallArtId = art.id;
+  if (art.badge) state.hallBadge = art.badge;
+  else if (!state.hallBadge) state.hallBadge = art.name || art.id;
+  paintHallBackdrop(ctx, art, HALL_FRAME);
+  noteBox('main', { ...HALL_BAND, kind: 'hall-art' });
+  return art;
+}
+
+/** Paint the hall badge at (x, y) and record its returned box as
+ * kind 'hall-badge'. Tolerates a { w, h }-only or missing return
+ * so the recorded box never silently vanishes. */
+function paintHallBadgeAt(ctx, art, x, y) {
+  if (!art) return;
+  const badge = paintHallBadge(ctx, art, x, y);
+  let box = null;
+  if (badge && Number.isFinite(badge.w) && Number.isFinite(badge.h)) {
+    box = {
+      x: Number.isFinite(badge.x) ? badge.x : x,
+      y: Number.isFinite(badge.y) ? badge.y : y,
+      w: badge.w, h: badge.h,
+    };
+  } else if (badge && [badge.l, badge.t, badge.r, badge.b].every(Number.isFinite)) {
+    box = badge;
+  }
+  noteBox('main', { ...(box || { x, y, w: 180, h: 36 }), kind: 'hall-badge' });
 }
 
 // v7-M0 G1 geometry (1280x800, 8px grid). Top HUD 0..56, ribbon

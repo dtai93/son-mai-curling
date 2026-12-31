@@ -86,6 +86,18 @@ export function createMatch(seed, mode) {
   return match;
 }
 
+/** v7-M2 hall art identity per shot (cover Đà Lạt, aim Hà Nội,
+ * replay Huế, cup Cửu Long), art-only: hallArtId/hallBadge drive
+ * halls-art.js via render.js and never feed physics. The physics
+ * hall stays whatever panelState priced the staged plan/forecast/
+ * win% numbers on (Đà Lạt for aim/cover/replay); switching
+ * state.hallId to the art hall would reprice those numbers and
+ * break the staged geometry claims in the builders below. */
+function hallArt(state, id, badge) {
+  state.hallArtId = id;
+  state.hallBadge = badge;
+}
+
 export function buildShotScene(name, seed) {
   const map = { sweep: 'cover', cover: 'cover', takeout: 'replay', replay: 'replay', summary: 'cup', cup: 'cup', aim: 'aim' };
   const scene = map[name] || 'aim';
@@ -187,6 +199,9 @@ function buildAim(state) {
   state.rivalRead = analyzePlayerHabits(state);
   state.rivalName = 'KHÓI';
   state.hallId = 'da-lat'; // panelState re-asserts hall/hallName below
+  // Art hall is Hà Nội; physics hall stays Đà Lạt (plan cards,
+  // landing forecast and win% below are priced on Đà Lạt ice).
+  hallArt(state, 'ha-noi', 'Hà Nội');
   const freezePlan = simulatePlanOutcomes(state).find((plan) => plan.id === 'freeze');
   state.planOutcomes = [
     {
@@ -351,6 +366,8 @@ function buildSweep(state) {
   };
   state.rivalRead = analyzePlayerHabits(state);
   state.rivalName = 'KHÓI';
+  // Cover art hall matches the Đà Lạt physics hall panelState sets.
+  hallArt(state, 'da-lat', 'Đà Lạt');
   panelState(state, true);
 }
 
@@ -451,6 +468,9 @@ function buildTakeout(state) {
   ];
   state.message = 'Double takeout.';
   state.nextId = 100;
+  // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
+  // the staged double and its win% are priced exactly as before.
+  hallArt(state, 'hue', 'Huế');
   panelState(state, false, false);
 }
 
@@ -488,6 +508,12 @@ function buildSummary(state) {
     { skip: 'son', name: 'SƠN', hall: 'Huế', result: 'OUT · QF' },
   ];
   state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
+  // Cup art hall is Cửu Long, and no simulation runs after this
+  // builder, so the real hall fields can match the art safely.
+  state.hallId = 'cuu-long';
+  state.hall = hallById(state.hallId);
+  state.hallName = 'Cửu Long';
+  hallArt(state, 'cuu-long', 'Cửu Long');
   state.personality = 'khoi';
   state.phase = 'over';
   state.matchFinal = true;
