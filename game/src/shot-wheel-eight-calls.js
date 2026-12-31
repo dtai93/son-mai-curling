@@ -10,7 +10,7 @@
 import { SHEET, otherTeam } from './config.js';
 import { predictShotTrajectory } from './physics-sim.js';
 import { simulateLandingForecast } from './landing-forecast-monte-carlo.js';
-import { syncWeightNeedle, zoneForWeight } from './weight-meter-guard-draw-takeout-zones.js';
+import { syncWeightNeedle, weightZones, zoneForWeight } from './weight-meter-guard-draw-takeout-zones.js';
 
 export const SHOT_WHEEL_RECT = Object.freeze({ x: 10, y: 540, w: 208, h: 208 });
 
@@ -131,7 +131,10 @@ function trajectory(state, aimY, weight, spin) {
       x: SHEET.hackX, y: 0, aimY, weight, spin, sweep: 0,
       lanes: state && state.lanes,
       seed: state && state.seed,
+      hall: state && (state.hallId || state.hall),
+      hallId: state && state.hallId,
       end: state && state.end,
+      stonesThrown: state && state.stonesThrown,
     }) || [];
   } catch (err) {
     void err;
@@ -228,7 +231,7 @@ export function applyShotWheelCall(state, id) {
     id: call.id, label: call.label, legacy: call.legacy,
     target: { ...state.callTarget },
     aimY: state.aimY, weight: state.weight, spin: state.spin,
-    zone: zoneForWeight(state.weight).id,
+    zone: zoneForWeight(state.weight, weightZones(state)).id,
     solveScore: solved.score,
     forecast: state.forecastFan,
   };

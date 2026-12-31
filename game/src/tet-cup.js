@@ -6,13 +6,13 @@ import { SANS, roundRect, text } from './theme.js';
 import { noteBox } from './layout-log.js';
 
 // Five stages along the tour route; each stage is one match against
-// the named skip at that stop (Hội An final vs Sơn, on Huế ice).
+// the named skip at that stop (Hội An final vs Sơn, on warm Hội An ice).
 export const TET_STAGES = [
   { id: 'cuu-long', name: 'Cửu Long', label: 'OPENING', skip: 'mai', hallId: 'cuu-long' },
   { id: 'ha-noi', name: 'Hà Nội', label: 'QUARTER', skip: 'khoi', hallId: 'ha-noi' },
   { id: 'da-lat', name: 'Đà Lạt', label: 'SEMI', skip: 'tung', hallId: 'da-lat' },
   { id: 'hue', name: 'Huế', label: 'IMPERIAL', skip: 'hung', hallId: 'hue' },
-  { id: 'hoi-an', name: 'Hội An', label: 'FINAL', skip: 'son', hallId: 'hue', final: true },
+  { id: 'hoi-an', name: 'Hội An', label: 'FINAL', skip: 'son', hallId: 'hoi-an', final: true },
 ];
 
 // Lì xì unlocks: 3 broom styles x 3 jacket patterns. Winning stage n

@@ -16,6 +16,7 @@ import { inlayTilesForState } from './lacquer-inlay-ice.js';
 import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cup-aim-effects-3d.js';
 import { buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-eight-calls.js';
+import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
@@ -85,7 +86,7 @@ function initContext(canvas) {
   const bandsGroup = buildWeightZoneBands3D(THREE); scene.add(bandsGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null };
+  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null, iceWeatherGroup: null, iceWeatherKey: null, iceWeatherInfo: null };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -320,6 +321,65 @@ function frameAreaFractions(camera, uiRects) {
 function clampAimY(v) { return Math.max(-1.55, Math.min(1.55, v)); }
 
 /** Render one 3D frame: arena, stones synced from state, scoreboard overlay, layout record. */
+/** F3 world dressing: frost sparkle on humid Huế ice, glossy sheen
+ * streaks on cold fast Đà Lạt ice (lighter on warm Hội An). Built from
+ * the same ice report the physics prices; deterministic per hall/end. */
+function buildIceWeather3D(report, seed) {
+  const group = new THREE.Group();
+  group.name = `ice-weather-${report.hallId}`;
+  let sparkles = 0;
+  let sheenStreaks = 0;
+  if (report.frost >= 0.5) {
+    const pts = frostSparklePoints((seed || 1) * 31 + report.end, 260);
+    // Instanced discs, not Points: point sprites rasterise
+    // nondeterministically under SwiftShader and break capture hashes.
+    const sparkle = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(1, 6),
+      new THREE.MeshBasicMaterial({
+        color: '#FFFFFF', depthWrite: false,
+      }),
+      pts.length,
+    );
+    const m4 = new THREE.Matrix4();
+    const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    pts.forEach((pt, i) => {
+      m4.compose(
+        new THREE.Vector3(pt.x, 0.035, pt.y), quat,
+        new THREE.Vector3(pt.r * 1.6, pt.r * 1.6, 1),
+      );
+      sparkle.setMatrixAt(i, m4);
+    });
+    sparkle.instanceMatrix.needsUpdate = true;
+    sparkle.name = 'ice-frost-sparkle';
+    sparkle.renderOrder = 4;
+    group.add(sparkle);
+    sparkles = pts.length;
+  }
+  if (report.gloss >= 0.5) {
+    const streaks = report.gloss >= 0.8 ? 6 : 3;
+    for (let i = 0; i < streaks; i++) {
+      const len = 13 + (i % 3) * 5;
+      const streak = new THREE.Mesh(
+        new THREE.PlaneGeometry(len, 0.34 + (i % 2) * 0.22),
+        new THREE.MeshBasicMaterial({
+          color: '#DFF6FF', transparent: true,
+          opacity: report.gloss >= 0.8 ? 0.20 : 0.11,
+          depthWrite: false, blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        }),
+      );
+      streak.rotation.x = -Math.PI / 2;
+      streak.rotation.z = -0.16 + i * 0.05;
+      streak.position.set(13 + i * 4.4, 0.032, -1.25 + (i % 4) * 0.8);
+      streak.name = 'ice-gloss-sheen';
+      streak.renderOrder = 3;
+      group.add(streak);
+      sheenStreaks += 1;
+    }
+  }
+  return { group, info: { hallId: report.hallId, gloss: report.gloss, frost: report.frost, sparkles, sheenStreaks } };
+}
+
 function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
   const s = state || {};
@@ -402,6 +462,31 @@ function renderFrame3D(canvas, hudCanvas, state) {
     for (const name of ['ice', 'second-ice']) {
       const mesh = ctx.arena.getObjectByName(name);
       if (mesh && mesh.material && mesh.material.color) mesh.material.color.set(iceTint);
+    }
+  }
+  // F3: ice weather in the world + matching ice roughness (glossy cold
+  // Đà Lạt vs matte frosted Huế). Report hall is the physics hall for
+  // staged shots (cover Đà Lạt) and the live hall otherwise; the art
+  // hall drives it on aim/replay so frost shows on the Huế replay.
+  const weatherHall = s.shotName === 'replay' ? 'hue'
+    : s.shotName === 'aim' ? 'ha-noi'
+      : s.shotName === 'cover' ? 'da-lat'
+        : (s.hallId || hallId);
+  const weatherReport = iceReportFor(weatherHall, s.end || 1, s.stonesThrown || 0);
+  const weatherKey = `${weatherHall}|${weatherReport.end}`;
+  if (ctx.iceWeatherKey !== weatherKey) {
+    if (ctx.iceWeatherGroup) ctx.scene.remove(ctx.iceWeatherGroup);
+    const built = buildIceWeather3D(weatherReport, s.seed || 1);
+    ctx.iceWeatherGroup = built.group;
+    ctx.iceWeatherInfo = built.info;
+    ctx.scene.add(ctx.iceWeatherGroup);
+    ctx.iceWeatherKey = weatherKey;
+  }
+  if (ctx.arena) {
+    const iceMesh = ctx.arena.getObjectByName('ice');
+    if (iceMesh && iceMesh.material) {
+      iceMesh.material.roughness = weatherReport.gloss >= 0.8 ? 0.1
+        : weatherReport.frost >= 0.5 ? 0.42 : 0.22;
     }
   }
   // FIX2 A: near-walkway Tet pots / bench coaches sit in the aim and
@@ -602,7 +687,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
     uiFreeFraction: Math.max(0, 1 - coveredArea(allUi) / (FRAME_W * FRAME_H)),
     iceFraction: actualIce,
     actualIceFraction: actualIce,
-    propTypes: (ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [],
+    propTypes: ((ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [])
+      .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sparkles ? ['ice-frost-sparkle'] : [])
+      .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sheenStreaks ? ['ice-gloss-sheen'] : []),
     texts: (hud.texts || []).concat(stagingHud.texts || []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
@@ -614,6 +701,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
     abilityCards: hud.abilityCards || [],
     abilityAuras,
     weightBands: bandsInfo,
+    iceReport: hud.iceReport || null,
+    iceWeather: ctx.iceWeatherInfo || null,
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
           world: ctx.stagingInfo.trophyBox } : null,

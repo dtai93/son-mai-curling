@@ -14,7 +14,7 @@ const NEAR_TEE_X = SHEET.hackX + 1.22; // 2.44, mirror of the far house
 const BOARD_H = 0.45;
 const BOARD_T = 0.12;
 
-const BANNERS = ['SƠN MÀI CURLING', 'LIVING LACQUER ICE', 'TẾT CUP 2027', '8 SKIPS · 4 HALLS'];
+const BANNERS = ['SƠN MÀI CURLING', 'LIVING LACQUER ICE', 'TẾT CUP 2027', '8 SKIPS · 5 HALLS'];
 const CROWD_COLOURS = ['#D7263D', '#C9A227', '#F4E9D8', '#1FA88B', '#1F5FBF', '#FFFFFF', '#7A1712', '#F2D16B', '#E86AA8', '#F2762E', '#6C4AB0', '#15917B'];
 const HAIR_COLOURS = ['#1C1410', '#2E1D12', '#4A2E18', '#6B4423', '#9A9A9A', '#D8C9A3', '#7A1712'];
 const HAT_COLOURS = ['#D7263D', '#1F5FBF', '#C9A227', '#1FA88B', '#F4E9D8'];

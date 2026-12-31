@@ -11,6 +11,7 @@ import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
 import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
 import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
+import { iceReportForState } from './ice-report-hall-weather.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -371,7 +372,7 @@ function buildSweep(state) {
   state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
   state.storyBanner = 'LAST STONE · COME-AROUND FOR THE CUP';
-  state.featureStrip = '8 SKIPS · 4 HALLS · 12 TRIALS · KHÓI READS YOU';
+  state.featureStrip = '8 SKIPS · 5 HALLS · 12 TRIALS · KHÓI READS YOU';
   // KHÓI READS YOU card: same seeded habit sample as the aim deck,
   // read back through analyzePlayerHabits (72% out-turn, 0.75 conf).
   state.habits = {
@@ -643,6 +644,9 @@ function panelState(state, withPlans, withProgress) {
   state.hallId = 'da-lat';
   state.hall = hallById(state.hallId);
   state.hallName = 'Đà Lạt';
+  // F3: the staged ice report (cover chip + forecast pricing) for this
+  // hall/end/rock, drift included.
+  state.iceReport = iceReportForState(state);
   state.showRibbon = true;
   if (withPlans) {
     state.planOutcomes = simulatePlanOutcomes(state).map((plan) => ({

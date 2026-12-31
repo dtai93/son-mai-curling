@@ -81,7 +81,10 @@ export function simulateLandingForecast(state, options = {}) {
       sweep: trialSweep,
       lanes: state && state.lanes,
       seed: shotSeed,
+      hall: state && (state.hallId || state.hall),
+      hallId: state && state.hallId,
       end: shotEnd,
+      stonesThrown: state && state.stonesThrown,
       inlayTiles,
     });
     const stop = path[path.length - 1] || { x: SHEET.hackX, y: 0 };
@@ -527,7 +530,7 @@ function simulatePlan(state, house, callId, guard) {
   let sweep = 0;
   // Plan weights ride the hall profile: the same draw is a different gauge
   // reading on fast Hà Nội ice than on heavy Đà Lạt frost.
-  const zones = weightZoneBounds(state && (state.hall || state.hallId), state && state.end);
+  const zones = weightZoneBounds(state && (state.hallId || state.hall), state && state.end, state && state.stonesThrown);
   if (callId === 'takeout' && shotRock) {
     spin = shotRock.y >= 0 ? 1 : -1;
     aimY = shotRock.y - spin * 0.5;
@@ -567,9 +570,11 @@ function simulatePlan(state, house, callId, guard) {
       spin,
       sweep,
       lanes: state && state.lanes,
-      hall: state && (state.hall || state.hallId),
+      hall: state && (state.hallId || state.hall),
+      hallId: state && state.hallId,
       seed: state && state.seed,
       end: state && state.end,
+      stonesThrown: state && state.stonesThrown,
       inlayTiles,
       broomStyle: state && state.broomStyle,
       broomStyleId: state && state.broomStyleId,
@@ -849,9 +854,11 @@ function liveShotEntry(state) {
     spin: stone.spin || 1,
     sweep: state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0,
     lanes: state.lanes,
-    hall: state.hall || state.hallId,
+    hall: state.hallId || state.hall,
+    hallId: state.hallId,
     seed: state.seed,
     end: state.end,
+    stonesThrown: state.stonesThrown,
     inlayTiles: inlayTilesForState(state),
     broomStyle: state.broomStyle,
     broomStyleId: state.broomStyleId,

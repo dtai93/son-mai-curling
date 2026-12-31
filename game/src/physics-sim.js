@@ -7,6 +7,7 @@ import { PHYSICS, SHEET, weightToSpeed } from './config.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
 import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
 import { doubleLaneBias } from './skip-ability-cards-once-per-match.js';
+import { iceReportFor } from './ice-report-hall-weather.js';
 
 export function computeCurlAcceleration(speed, spin, sweep, env) {
   const ice = iceProfile(env);
@@ -19,14 +20,22 @@ export function computeCurlAcceleration(speed, spin, sweep, env) {
   return turn * mag + PHYSICS.fall * ice.curlFactor * (1 - 0.5 * s);
 }
 
-export function hallIceProfile(hall, end) {
+export function hallIceProfile(hall, end, stonesThrown) {
   const found = resolveHall(hall);
   const pebble = pebbleProfile(end);
+  // F3 ice report is the physics: per-hall friction/curl with the
+  // deterministic per-end drift (and Hội An's late-end slowdown) priced
+  // in. iceSpeed stays as 1/friction for the drag integrator below.
+  const report = iceReportFor(found.id || hall, pebble.end, stonesThrown);
   return {
-    hallId: found.id || 'cuu-long',
-    hallName: found.name || 'Cửu Long Ice Hall',
-    iceSpeed: found.iceSpeed != null ? found.iceSpeed : 1,
-    curlFactor: found.curlFactor != null ? found.curlFactor : 1,
+    hallId: report.hallId,
+    hallName: found.name || report.name,
+    iceSpeed: report.iceSpeed,
+    curlFactor: report.curl,
+    friction: report.friction,
+    tempC: report.tempC,
+    iceReport: report,
+    stonesThrown: report.stonesThrown,
     pebbleDrag: pebble.drag,
     pebbleCurl: pebble.curl,
     end: pebble.end,
@@ -42,8 +51,12 @@ export function pebbleProfile(end) {
   return { end: e, drag: 1 + wear * 0.006, curl: 1 - wear * 0.008, keenness: 1 - wear * 0.02 };
 }
 
-export function setActiveHall(hall, end) {
-  activeIce = hallIceProfile(hall, end);
+export function setActiveHall(hall, end, stonesThrown) {
+  activeIce = hallIceProfile(hall, end, stonesThrown);
+  return activeIce;
+}
+
+export function activeIceProfile() {
   return activeIce;
 }
 
@@ -259,13 +272,14 @@ function simulateRelease(weight, aimY, spin, sweep, env) {
 const telemetryCache = new Map();
 
 /** Hog-to-hog time and curl, from the same integrator the stones use. */
-export function measureIceTelemetry(weight, aimY, spin, sweep, hall, end) {
+export function measureIceTelemetry(weight, aimY, spin, sweep, hall, end, stonesThrown) {
   const w = Math.round(Math.max(0, Math.min(1, weight ?? 0.39)) * 200) / 200;
   const a = Math.round((aimY || 0) * 200) / 200;
   const turn = spin >= 0 ? 1 : -1;
   const sw = Math.round(Math.max(0, Math.min(1, sweep || 0)) * 20) / 20;
-  const env = hall != null || end != null ? hallIceProfile(hall, end) : activeIce;
-  const key = `${w}|${a}|${turn}|${sw}|${env.hallId}|${env.end}`;
+  const env = hall != null || end != null || stonesThrown != null
+    ? hallIceProfile(hall, end, stonesThrown) : activeIce;
+  const key = `${w}|${a}|${turn}|${sw}|${env.hallId}|${env.end}|${env.friction}|${env.curlFactor}`;
   const cachedRead = telemetryCache.get(key);
   if (cachedRead) return cachedRead;
   const centre = simulateRelease(w, 0, turn, 0, env);
@@ -325,9 +339,10 @@ function searchWeight(pred) {
 const zoneCache = new Map();
 
 /** GUARD ends at the 12-ft front. TAKEOUT begins once the stone passes the back line. Bounds move with the hall ice and the wearing pebble. */
-export function weightZoneBounds(hall, end) {
-  const env = hall != null || end != null ? hallIceProfile(hall, end) : activeIce;
-  const key = `${env.hallId}|${env.end}`;
+export function weightZoneBounds(hall, end, stonesThrown) {
+  const env = hall != null || end != null || stonesThrown != null
+    ? hallIceProfile(hall, end, stonesThrown) : activeIce;
+  const key = `${env.hallId}|${env.end}|${env.friction}|${env.curlFactor}`;
   const cached = zoneCache.get(key);
   if (cached) return cached;
   const front = SHEET.teeX - SHEET.houseR;
@@ -339,8 +354,8 @@ export function weightZoneBounds(hall, end) {
   return bounds;
 }
 
-export function weightZone(t, hall, end) {
-  const bounds = weightZoneBounds(hall, end);
+export function weightZone(t, hall, end, stonesThrown) {
+  const bounds = weightZoneBounds(hall, end, stonesThrown);
   if (t < bounds.draw) return 'GUARD';
   if (t < bounds.take) return 'DRAW';
   return 'TAKEOUT';
@@ -376,6 +391,10 @@ function resolveHall(hall) {
       if (list[i].id === hall || list[i].name === hall) return list[i];
     }
   }
+  if (typeof hall === 'string') {
+    const report = iceReportFor(hall, 1, 0);
+    if (report.hallId === hall) return { id: hall, name: report.name };
+  }
   for (let i = 0; i < list.length; i++) if (list[i].id === 'cuu-long') return list[i];
   return list[0] || { id: 'cuu-long', name: 'Cửu Long Ice Hall', iceSpeed: 1, curlFactor: 1 };
 }
@@ -384,9 +403,13 @@ function iceProfile(env) {
   if (!env) return activeIce;
   if (env.iceSpeed != null && env.pebbleDrag != null) return env;
   if (env.hall != null || env.hallId != null || env.end != null) {
-    return hallIceProfile(env.hall != null ? env.hall : env.hallId, env.end);
+    // hallId wins over a stale hall object so Hội An never prices as Huế.
+    return hallIceProfile(env.hallId != null ? env.hallId : env.hall,
+      env.end, env.stonesThrown);
   }
-  if (env.iceSpeed != null || env.curlFactor != null) return hallIceProfile(env, env.end);
+  if (env.iceSpeed != null || env.curlFactor != null) {
+    return hallIceProfile(env, env.end, env.stonesThrown);
+  }
   return activeIce;
 }
 

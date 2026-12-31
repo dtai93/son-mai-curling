@@ -3,6 +3,7 @@
 import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
 import { noteBox } from './layout-log.js';
+import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
 
 export { drawHud3D, coveredArea };
 
@@ -23,6 +24,9 @@ export const HUD_LAYOUT = Object.freeze({
   // (bottom-left), the House Cam PiP (top-right) and the forecast tag
   // (x >= 430). Hong card left, Bach card right, matching the score bug.
   abilityCards: Object.freeze({ x: 12, y: 56, w: 150, h: 86, gap: 8 }),
+  // FIX2 F3/G/H: ICE REPORT chip, max 150x40, icon + temperature +
+  // speed/curl arrows only. Cover: under the story banner, top-left.
+  iceReport: ICE_REPORT_RECT,
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
@@ -711,6 +715,26 @@ function drawHud3D(g, state = {}, opts = {}) {
     });
   }
 
+  // FIX2 F3: ice report chip on the cover (G budget) and in live play;
+  // staged aim/replay/cup stay clean (their F budgets are spoken for).
+  const iceReport = (state.iceReport && state.iceReport.chipText)
+    ? state.iceReport
+    : iceReportFor(state.hallId || hall.id, state.end, state.stonesThrown);
+  let iceRect = null;
+  if (!isCup && (isCover || !shot)) {
+    const base = isCover ? HUD_LAYOUT.iceReport
+      : isAimDecision ? { x: 1114, y: 252, w: 150, h: 40 }
+        : { x: 12, y: 56, w: 150, h: 40 };
+    iceRect = {
+      name: 'ice-report', kind: 'ice-report', ...base, opaque: 0.94,
+      label: `ICE ${iceReport.chipText}`,
+      hallId: iceReport.hallId, tempC: iceReport.tempC,
+      friction: iceReport.friction, curl: iceReport.curl,
+    };
+    uiRects.push(iceRect);
+    noteBox('main', { ...iceRect });
+  }
+
   let callRect = null;
   if (showCall) {
     callRect = {
@@ -803,7 +827,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       { x: topX, y: topY, w, h },
       { x: HUD_LAYOUT.legend.x, y, w, h },
       { x: Math.round((1280 - w) / 2), y, w, h },
-    ], avoid.concat(uiRects.filter((r) => r.name === 'house-cam-pip' || r.name === 'banner')));
+    ], avoid.concat(uiRects.filter((r) => r.name === 'house-cam-pip' || r.name === 'banner' || r.name === 'ice-report')));
     legendRect = { name: isReplay ? 'replay-legend' : 'legend', ...placed, opaque: 1 };
     if (isReplay || !chipB) {
       uiRects.push(legendRect);
@@ -874,10 +898,12 @@ function drawHud3D(g, state = {}, opts = {}) {
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
   drawnTexts = [];
   const result = {
-    uiRects: uiRects.map(({ name, kind, team, skipId, used, armed, color, x, y, w, h, opaque, label }) => ({
-      name, x, y, w, h, opaque,
-      ...(label ? { label } : {}),
-      ...(kind ? { kind, team, skipId, used, armed, color } : {}),
+    uiRects: uiRects.map((r) => ({
+      name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, opaque: r.opaque,
+      ...(r.label ? { label: r.label } : {}),
+      ...(r.kind === 'ability-card'
+        ? { kind: r.kind, team: r.team, skipId: r.skipId, used: r.used, armed: r.armed, color: r.color }
+        : r.kind ? { kind: r.kind, hallId: r.hallId, tempC: r.tempC, friction: r.friction, curl: r.curl } : {}),
     })),
     uiFreeFraction,
     texts: drawnTexts,
@@ -885,6 +911,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     winPct,
     weightMeter: null,
     shotWheel: null,
+    iceReport: iceRect ? { ...iceReport, rect: { x: iceRect.x, y: iceRect.y, w: iceRect.w, h: iceRect.h } } : null,
     abilityCards: abilityRects.map((r) => ({
       name: r.name, kind: r.kind, team: r.team, skipId: r.skipId,
       ability: r.label, color: r.color, used: r.used, armed: r.armed,
@@ -967,6 +994,16 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
       text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 32);
+    }
+
+    // --- FIX2 F3 ICE REPORT chip (icon + temperature + arrows) ---
+    if (iceRect) {
+      drawIceReportChip(g, iceReport, iceRect, (label, x, y, size, maxW, w) => {
+        drawnTexts.push({
+          text: label, x, y: y + size * 0.35, size, w, align: 'center', maxW,
+          bbox: { l: x - w / 2, t: y - size * 0.5, r: x + w / 2, b: y + size * 0.5 },
+        });
+      });
     }
 
     // --- Horizontal call strip: three plans, KHÓI read, win graph ---

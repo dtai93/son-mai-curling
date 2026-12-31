@@ -445,7 +445,10 @@ function buildAim(state) {
     pts = predictShotTrajectory({ x: SHEET.hackX, y: 0,
       aimY: state.aimY == null ? -1.3 : state.aimY,
       weight: state.weight == null ? 0.39 : state.weight,
-      spin: state.spin == null ? 1 : state.spin, sweep: 0 }) || [];
+      spin: state.spin == null ? 1 : state.spin, sweep: 0,
+      hall: state.hallId || state.hall, hallId: state.hallId,
+      end: state.end, stonesThrown: state.stonesThrown,
+      lanes: state.lanes, seed: state.seed }) || [];
   } catch (e) { pts = []; }
   // Dense sampling for a smooth cone; always start at the hack stone
   // and finish exactly at the oval centre even if the raw trajectory
@@ -498,11 +501,12 @@ function buildAim(state) {
     }));
     cone.name = 'forecast-cone';
     cone.renderOrder = 6; // above weight bands (1-3), below paths (8)
+    cone.layers.set(1); // main view only: House Cam stays a clean house
     group.add(cone);
     // Bright cone edges so the fan outline reads at 0.6 scale too.
     for (const edge of [edgeL, edgeR]) {
       const rim = ribbon(edge, 0.1, 0.066, basic('#FFF3CF', 0.98));
-      rim.traverse((o) => { o.renderOrder = 7; });
+      rim.traverse((o) => { o.renderOrder = 7; o.layers.set(1); });
       group.add(rim);
     }
   }
@@ -514,10 +518,12 @@ function buildAim(state) {
   oval.position.set(mean.x, 0.06, mean.y);
   oval.name = 'forecast-oval';
   oval.renderOrder = 6;
+  oval.layers.set(1);
   group.add(oval);
   const ovalRing = flatRing(1, 0.04, basic('#FFF3CF', 0.98), mean.x, 0.065, mean.y);
   ovalRing.scale.set(1.6, 0.9, 1);
   ovalRing.renderOrder = 7;
+  ovalRing.traverse((o) => o.layers.set(1));
   group.add(ovalRing);
 
   // FIX3 item 6: neighbouring sheet (right of frame, centre z 7.1) is

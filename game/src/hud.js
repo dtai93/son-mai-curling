@@ -301,7 +301,7 @@ export function paintFeatureStrip(ctx, state) {
   const s = FEATURE_STRIP;
   noteBox('main', { l: s.x, t: s.y, r: s.x + s.w, b: s.y + s.h, kind: 'feature-strip' });
   const chips = [
-    ['8 SKIPS', 96], ['4 HALLS', 96], ['12 TRIALS', 112], ['KHÓI READS YOU', 160],
+    ['8 SKIPS', 96], ['5 HALLS', 96], ['12 TRIALS', 112], ['KHÓI READS YOU', 160],
   ];
   let x = s.x;
   for (const [label, w] of chips) {

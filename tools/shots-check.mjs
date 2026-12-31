@@ -3947,6 +3947,31 @@ function checkM4(shot, layout, fails) {
   if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
   if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
     fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
+  // FIX2 F3/G/H: ICE REPORT chip max 150x40 on the cover only (icon +
+  // temperature + arrows), frost sparkle in the Huế replay world,
+  // glossy sheen on the Đà Lạt cover ice.
+  {
+    const chip = ui.find((r) => r.name === 'ice-report');
+    const weather = layout.iceWeather || {};
+    if (shot.kind === 'cover') {
+      const rep = layout.iceReport || {};
+      if (!chip || chip.w > 150 || chip.h > 40 || chip.x > 24
+        || !String(chip.label || '').startsWith('ICE ')
+        || !String(chip.label || '').includes('°C')
+        || rep.hallId !== 'da-lat' || !(rep.friction < 1)
+        || !Number.isFinite(rep.tempC))
+        fails.push(`${shot.id} 3d-ice-report ${JSON.stringify({ chip, rep })} want chip <=150x40 top-left, Đà Lạt friction<1 with temp`);
+      else REPORT.push(`${shot.id} ice report ${chip.label} ${chip.w}x${chip.h} friction ${rep.friction} curl ${rep.curl}`);
+      if (!(weather.sheenStreaks > 0) || weather.hallId !== 'da-lat')
+        fails.push(`${shot.id} 3d-ice-sheen ${JSON.stringify(weather)} want Đà Lạt glossy sheen streaks in world`);
+    } else if (chip) {
+      fails.push(`${shot.id} 3d-ice-report present off-cover, want cover only (G budget)`);
+    }
+    if (shot.kind === 'replay' && (!(weather.sparkles > 0) || weather.hallId !== 'hue'))
+      fails.push(`${shot.id} 3d-ice-frost ${JSON.stringify(weather)} want Huế frost sparkle in world`);
+    if (shot.kind === 'replay' && weather.sparkles > 0)
+      REPORT.push(`${shot.id} ice frost sparkles ${weather.sparkles} (Huế)`);
+  }
   if (shot.kind === 'cover' && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
   if (shot.kind === 'aim') {
     // FIX2 F1/G/H: weight meter (<=60px left) + shot wheel (<=220px

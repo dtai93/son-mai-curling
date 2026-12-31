@@ -182,7 +182,7 @@ export function selectAiPersonality(id) {
 }
 
 export function evaluateDrawTarget(state) {
-  const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+  const zones = weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown);
   const lines = [
     { aimY: -0.85, spin: 1 },
     { aimY: -0.15, spin: 1 },
@@ -230,7 +230,7 @@ export function evaluateTakeoutTarget(state) {
     .slice(0, 3);
   for (let i = 0; i < targets.length; i++) {
     const target = targets[i];
-    const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+    const zones = weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown);
     const weights = [clamp(zones.take + 0.22, 0.3, 0.95), clamp(zones.take + 0.46, 0.35, 0.97)];
     const spin = target.y >= 0 ? 1 : -1;
     for (let w = 0; w < weights.length; w++) {
@@ -263,7 +263,7 @@ export function evaluateGuardTarget(state, read) {
   // Out-turn curls toward the right lane, in-turn toward the left: park the
   // guard on the approach the player has been favouring.
   const side = habits.dominantTurn === 'out-turn' ? -1 : 1;
-  const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+  const zones = weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown);
   const guardWeight = clamp(zones.draw - 0.07, 0.1, 0.85);
   const aims = [side * 0.55, side * 0.2, 0];
   let best = null;
@@ -321,7 +321,7 @@ export function evaluateLaneRideTarget(state) {
     for (let s = 0; s < spins.length; s++) {
       // Aim wide of the knot/lane entry so the curl carries the stone onto it.
       const aimY = clamp(target.y - spins[s] * 0.85, -1.35, 1.35);
-      const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+      const zones = weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown);
       const rideWeight = clamp(zones.draw, 0.12, 0.9);
       const sim = simulateCandidate(state, aimY, rideWeight, spins[s], SHEET.hogX + 0.2);
       let score = gradeSim(state, sim);
@@ -355,7 +355,7 @@ export function evaluateSignatureShot(state, personality) {
   const profile = personality || selectAiPersonality(state.personality);
   const sig = profile.signature;
   if (!sig) return null;
-  const zones = weightZoneBounds(state.hall || state.hallId, state.end);
+  const zones = weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown);
   const opp = otherTeam(state.thrower);
   const alive = (state.stones || []).filter((stone) => stone.alive);
   const byButton = (a, b) => Math.hypot(a.x - SHEET.teeX, a.y) - Math.hypot(b.x - SHEET.teeX, b.y);

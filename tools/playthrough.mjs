@@ -32,6 +32,10 @@ import {
 import {
   SHOT_WHEEL_RECT, WHEEL_CALLS, applyShotWheelCall, wheelCallAtPoint,
 } from '../game/src/shot-wheel-eight-calls.js';
+import {
+  ICE_REPORT_RECT, frostSparklePoints, iceReportFor,
+} from '../game/src/ice-report-hall-weather.js';
+import { hallIceProfile } from '../game/src/physics-sim.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
@@ -40,6 +44,7 @@ assertJuiceCommentary();
 assertShotScenes();
 assertWeightMeterShotWheel();
 assertSkipAbilityCards();
+assertIceReportHallWeather();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -234,6 +239,96 @@ function assertSkipAbilityCards() {
     aiCard: plan.ability.name,
   }));
 }
+/**
+ * FIX2 F3: per-hall ice report changing real physics (Đà Lạt -8%
+ * friction fast, Hà Nội normal, Huế +10% friction/+20% curl frost,
+ * Hội An straight + slow late in the end), deterministic per-end
+ * drift, forecast priced on the reported ice, chip within budget.
+ */
+function assertIceReportHallWeather() {
+  const dalat = iceReportFor('da-lat', 1, 0);
+  const hanoi = iceReportFor('ha-noi', 1, 0);
+  const hue = iceReportFor('hue', 1, 0);
+  const hoianEarly = iceReportFor('hoi-an', 1, 0);
+  const hoianLate = iceReportFor('hoi-an', 1, 15);
+  if (Math.abs(dalat.friction - 0.92) > 1e-9 || dalat.tempC !== -6.5
+    || hanoi.friction !== 1 || hanoi.curl !== 1
+    || Math.abs(hue.friction - 1.10) > 1e-9 || Math.abs(hue.curl - 1.20) > 1e-9
+    || !(hoianEarly.curl < 0.9) || !(hoianLate.friction > hoianEarly.friction + 0.05)
+    || !(hoianLate.curl < hoianEarly.curl))
+    throw new Error(`ice conditions ${JSON.stringify({ dalat, hanoi, hue, hoianEarly, hoianLate })}`);
+  // Drift per end, deterministic: End 8 != End 1, repeat identical.
+  for (const hall of ['da-lat', 'ha-noi', 'hue', 'hoi-an']) {
+    const e1 = iceReportFor(hall, 1, 0);
+    const e8 = iceReportFor(hall, 8, 0);
+    const e8again = iceReportFor(hall, 8, 0);
+    if (JSON.stringify(e8) !== JSON.stringify(e8again)
+      || (e8.tempC === e1.tempC && e8.friction === e1.friction && e8.curl === e1.curl))
+      throw new Error(`ice drift ${hall} e1=${JSON.stringify(e1)} e8=${JSON.stringify(e8)}`);
+  }
+  if (!(iceReportFor('hue', 8, 0).friction > hue.friction)
+    || !(iceReportFor('da-lat', 8, 0).tempC > dalat.tempC))
+    throw new Error('ice drift direction wrong (Huế frost builds, Đà Lạt warms)');
+  // Real physics: same draw stops farthest on fast Đà Lạt, shortest on
+  // heavy Huế, and curls most on Huế / straightest on Hội An.
+  const draw = (hall, stonesThrown) => {
+    const pts = predictShotTrajectory({
+      x: SHEET.hackX, y: 0, aimY: -0.9, weight: 0.36, spin: 1, sweep: 0,
+      hall, hallId: hall, end: 1, stonesThrown: stonesThrown || 0, lanes: [], inlayTiles: [],
+    });
+    return pts[pts.length - 1];
+  };
+  const stopDalat = draw('da-lat');
+  const stopHanoi = draw('ha-noi');
+  const stopHue = draw('hue');
+  const stopHoian = draw('hoi-an', 15);
+  if (!(stopDalat.x > stopHanoi.x + 0.5) || !(stopHue.x < stopHanoi.x - 0.5)
+    || !(stopHue.y > stopHanoi.y + 0.05) || !(stopHoian.y < stopHanoi.y - 0.05))
+    throw new Error(`ice physics stops dalat=${JSON.stringify(stopDalat)} hanoi=${JSON.stringify(stopHanoi)} hue=${JSON.stringify(stopHue)} hoianLate=${JSON.stringify(stopHoian)}`);
+  // Hội An late-end slowdown is physics, not a label: same draw late
+  // in the end stops shorter than early.
+  const hoianEarlyStop = draw('hoi-an', 0);
+  if (!(stopHoian.x < hoianEarlyStop.x - 0.2))
+    throw new Error(`hoi-an late stop ${stopHoian.x} vs early ${hoianEarlyStop.x}`);
+  // Profile + forecast use the report: profile friction/curl match,
+  // forecast mean moves with the hall on identical aim/weight.
+  const profile = hallIceProfile('hue', 1, 0);
+  if (profile.friction !== hue.friction || profile.curlFactor !== hue.curl
+    || profile.iceReport.chipText !== hue.chipText)
+    throw new Error(`hall profile not on ice report ${JSON.stringify(profile)}`);
+  const forecastFor = (hall) => simulateLandingForecast({
+    seed: 7, end: 1, stonesThrown: 0, aimY: -0.9, weight: 0.36, spin: 1,
+    thrower: 'hong', stones: [], lanes: [], hallId: hall, hall,
+  }, { seed: 7 });
+  const fcDalat = forecastFor('da-lat');
+  const fcHue = forecastFor('hue');
+  if (!(fcDalat.mean.x > fcHue.mean.x + 1))
+    throw new Error(`forecast ignores ice: dalat mean ${JSON.stringify(fcDalat.mean)} hue ${JSON.stringify(fcHue.mean)}`);
+  // Chip budget + world dressing data.
+  if (ICE_REPORT_RECT.w > 150 || ICE_REPORT_RECT.h > 40)
+    throw new Error(`ice chip rect ${JSON.stringify(ICE_REPORT_RECT)} want <=150x40`);
+  const cover = buildShotScene('cover', 1);
+  if (!cover.iceReport || cover.iceReport.hallId !== 'da-lat'
+    || !cover.iceReport.chipText.includes('°C'))
+    throw new Error(`cover ice report ${JSON.stringify(cover.iceReport)}`);
+  const sparkleA = frostSparklePoints(42, 50);
+  if (JSON.stringify(sparkleA) !== JSON.stringify(frostSparklePoints(42, 50))
+    || sparkleA.length !== 50 || hue.frost < 0.5 || dalat.gloss < 0.8)
+    throw new Error('frost sparkle / gloss data wrong');
+  console.log('ICE_REPORT_OK', JSON.stringify({
+    dalat: `${dalat.tempC}C f${dalat.friction}`,
+    hanoi: `${hanoi.tempC}C f${hanoi.friction}`,
+    hue: `${hue.tempC}C f${hue.friction} c${hue.curl}`,
+    hoianLate: `f${hoianLate.friction} c${hoianLate.curl}`,
+    stops: {
+      dalat: Number(stopDalat.x.toFixed(2)), hanoi: Number(stopHanoi.x.toFixed(2)),
+      hue: Number(stopHue.x.toFixed(2)), hoianLate: Number(stopHoian.x.toFixed(2)),
+    },
+    forecastMeanX: { dalat: Number(fcDalat.mean.x.toFixed(2)), hue: Number(fcHue.mean.x.toFixed(2)) },
+    coverChip: cover.iceReport.chipText,
+  }));
+}
+
 /**
  * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
  * collision wiring, camera shake live-only, earned grade toasts,

@@ -1,10 +1,15 @@
-/** Championship content: 4 lacquer halls, 8 rival skips with real signature-shot AI parameters, 3 broom rigs. */
+/** Championship content: 5 tour-stop halls (F3 ice report prices each), 8 rival skips with real signature-shot AI parameters, 3 broom rigs. */
 
+// iceSpeed/curlFactor mirror the F3 ice report at End 1 (friction x0.92
+// Đà Lạt fast, x1.10/+20% curl Huế frost, Hội An straight 0.82); the
+// live per-end drift + Hội An late-end slowdown live in
+// ice-report-hall-weather.js and physics reads them from there.
 export const HALLS = [
   { id: 'cuu-long', name: 'Cửu Long Ice Hall', iceSpeed: 1.00, curlFactor: 1.00, accent: '#C9A227', character: 'Classic balanced lacquer ice' },
-  { id: 'ha-noi', name: 'Hà Nội Red Pavilion', iceSpeed: 1.08, curlFactor: 0.94, accent: '#D7263D', character: 'Fast keen ice, late-breaking curl' },
-  { id: 'da-lat', name: 'Đà Lạt Pine Sheet', iceSpeed: 0.92, curlFactor: 1.04, accent: '#2E7D5B', character: 'Heavy frost drag, rewards strong sweeping' },
-  { id: 'hue', name: 'Huế Imperial Rink', iceSpeed: 1.02, curlFactor: 1.16, accent: '#7A3E9D', character: 'Swingy double-curl ice, dramatic come-arounds' },
+  { id: 'ha-noi', name: 'Hà Nội Red Pavilion', iceSpeed: 1.00, curlFactor: 1.00, accent: '#D7263D', character: 'Normal ice, true curl' },
+  { id: 'da-lat', name: 'Đà Lạt Pine Sheet', iceSpeed: 1.087, curlFactor: 1.00, accent: '#2E7D5B', character: 'Cold fast glossy ice, -8% friction' },
+  { id: 'hue', name: 'Huế Imperial Rink', iceSpeed: 0.909, curlFactor: 1.20, accent: '#7A3E9D', character: 'Humid heavy frost, +10% friction, +20% curl' },
+  { id: 'hoi-an', name: 'Hội An Lantern Sheet', iceSpeed: 0.971, curlFactor: 0.82, accent: '#E8B33C', character: 'Warm straight ice, slows late in the end' },
 ];
 
 // Signature shots are real AI parameter sets, consumed by
@@ -29,7 +34,7 @@ export const RIVAL_SKIPS = [
     signature: { name: 'Pearl Tick', kind: 'tick', aimBias: 0.34, weightBias: 0.05, spin: 0, commit: 14, sweepFrom: null } },
   { id: 'hung', name: 'Hùng', role: 'Drum Double', hall: 'hue', stop: 'Huế', accuracy: 0.86, aggression: 0.88, guardBias: 0.24, sweepPower: 0.92, laneRide: 0.44, style: 'double', jacket: '#E65100', hair: 'cap', skin: '#DFA878',
     signature: { name: 'Drum Double', kind: 'double', aimBias: 0, weightBias: 0.20, spin: 0, commit: 12, sweepFrom: null } },
-  { id: 'son', name: 'Sơn', role: 'Lacquer Corner', hall: 'hue', stop: 'Hội An', accuracy: 0.95, aggression: 0.58, guardBias: 0.52, sweepPower: 0.88, laneRide: 0.97, style: 'corner', jacket: '#8A6A12', hair: 'long', skin: '#E8B98F',
+  { id: 'son', name: 'Sơn', role: 'Lacquer Corner', hall: 'hoi-an', stop: 'Hội An', accuracy: 0.95, aggression: 0.58, guardBias: 0.52, sweepPower: 0.88, laneRide: 0.97, style: 'corner', jacket: '#8A6A12', hair: 'long', skin: '#E8B98F',
     signature: { name: 'Lacquer Corner', kind: 'corner', aimBias: 0.95, weightBias: 0.05, spin: -1, commit: 16, sweepFrom: 0.8 } },
 ];
 

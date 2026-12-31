@@ -4,6 +4,7 @@
 // side-effect imports pull the 3D feature modules in at their outline slot,
 // the 2D fallback renderer and layout-log come last.
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
 import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
 import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
 import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
@@ -61,6 +62,8 @@ export const SON_MAI_SYSTEMS = {
   tickWeightMeter,
   skipAbilities: SKIP_ABILITIES,
   abilityForSkip,
+  iceReportFor,
+  iceReportForState,
 };
 
 export function bootSonMai(canvas) {
@@ -503,7 +506,7 @@ export function startTrial(state, index) {
   next.trialKnots = findLacquerKnots(next.lanes);
   next.trialBefore = snapshotStones(next.stones);
   next.message = `Trial ${trial.n}/12 · ${trial.name}: ${trial.goal} (${next.trialThrowsLeft} throw${next.trialThrowsLeft > 1 ? 's' : ''}).`;
-  setActiveHall(next.hall, next.end);
+  setActiveHall(next.hall, next.end, next.stonesThrown || 0);
   refreshTactics(next);
   return next;
 }
@@ -545,7 +548,7 @@ export function cycleHall(state) {
   const index = HALLS.findIndex((hall) => hall.id === state.hallId);
   const hall = HALLS[(Math.max(0, index) + 1) % HALLS.length];
   setHall(state, hall.id);
-  state.message = `${hall.name} — ${hall.character}.`;
+  state.message = `${hall.name} — ${hall.character}. ICE ${state.iceReport.chipText}.`;
   refreshTactics(state);
   return hall;
 }
@@ -629,10 +632,11 @@ function ensureV61State(state) {
   state.houseCam = HOUSE_CAM;
   state.houseCamLabel = houseCamLabel(state);
   state.knotZoneR = KNOT_ZONE_R;
-  const activeKey = `${state.hallId}|${state.end || 1}`;
+  state.iceReport = iceReportForState(state);
+  const activeKey = `${state.hallId}|${state.end || 1}|${state.stonesThrown || 0}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;
-    setActiveHall(state.hall, state.end || 1);
+    setActiveHall(state.hall, state.end || 1, state.stonesThrown || 0);
   }
   if (!state._v61Ready) {
     state._v61Ready = true;
@@ -881,7 +885,7 @@ function closeEnd(state) {
     if (state.hammer !== hammerBefore) playSafe(() => playDrumHit(1));
     state.lanes = ageLacquerLanes(keptLanes);
     state.shotClock = 90;
-    setActiveHall(state.hall, state.end);
+    setActiveHall(state.hall, state.end, state.stonesThrown || 0);
     refreshTactics(state);
     if (!humanTurn(state)) {
       state.aiTimer = 0.35;
@@ -949,7 +953,7 @@ function beginCupMatch(state) {
   const skip = selectAiPersonality(next.personality);
   const round = cup.roundNames[Math.min(cup.roundNames.length - 1, cup.match)];
   next.message = `${round} · ${skip.name} · ${next.hall.name}`;
-  setActiveHall(next.hall, next.end);
+  setActiveHall(next.hall, next.end, next.stonesThrown || 0);
   refreshTactics(next);
   return next;
 }
@@ -970,7 +974,7 @@ function startMatch(prev, mode, personality) {
   }
   next.shotClock = 90;
   next.message = modeMessage(next);
-  setActiveHall(next.hall, next.end);
+  setActiveHall(next.hall, next.end, next.stonesThrown || 0);
   refreshTactics(next);
   return next;
 }
@@ -1008,10 +1012,11 @@ function setBroomStyle(state, id) {
 function setHall(state, id) {
   state.hallId = hallById(id).id;
   state.hall = hallById(state.hallId);
-  const activeKey = `${state.hallId}|${state.end || 1}`;
+  state.iceReport = iceReportForState(state);
+  const activeKey = `${state.hallId}|${state.end || 1}|${state.stonesThrown || 0}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;
-    setActiveHall(state.hall, state.end || 1);
+    setActiveHall(state.hall, state.end || 1, state.stonesThrown || 0);
   }
 }
 

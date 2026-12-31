@@ -14,7 +14,7 @@ export const TOUR_STOPS = [
   { id: 'ha-noi', name: 'Hà Nội', hallId: 'ha-noi', x: 0.62, y: 0.14, skips: ['khoi', 'ngoc'], blurb: 'Red Pavilion' },
   { id: 'da-lat', name: 'Đà Lạt', hallId: 'da-lat', x: 0.52, y: 0.74, skips: ['tung'], blurb: 'Pine Sheet' },
   { id: 'hue', name: 'Huế', hallId: 'hue', x: 0.66, y: 0.44, skips: ['lan', 'hung'], blurb: 'Imperial Rink' },
-  { id: 'hoi-an', name: 'Hội An', hallId: 'hue', x: 0.72, y: 0.55, skips: ['son'], blurb: 'TẾT CUP FINAL', final: true },
+  { id: 'hoi-an', name: 'Hội An', hallId: 'hoi-an', x: 0.72, y: 0.55, skips: ['son'], blurb: 'TẾT CUP FINAL', final: true },
 ];
 
 export const TOUR_ROUTE = TOUR_STOPS.map((stop) => stop.name);

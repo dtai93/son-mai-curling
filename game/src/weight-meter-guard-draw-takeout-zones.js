@@ -23,8 +23,12 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
 /** The four zones in power order (bottom of the meter to the top). */
-export function weightZones() {
-  const bounds = weightZoneBounds();
+export function weightZones(state) {
+  // F3: zones price the state's hall ice (drift + late-end included);
+  // no state = the active hall the match loop last set.
+  const bounds = state && (state.hallId || state.hall || state.end)
+    ? weightZoneBounds(state.hallId || state.hall, state.end, state.stonesThrown)
+    : weightZoneBounds();
   const draw = clamp(bounds.draw, WEIGHT_MIN + 0.05, 0.6);
   const take = clamp(bounds.take, draw + 0.03, 0.8);
   const peel = clamp(Math.max(take + 0.2, 0.85), take + 0.08, WEIGHT_MAX - 0.04);
@@ -66,7 +70,7 @@ export function beginWeightHold(state) {
   const needle = clamp(num(state.weight, 0.39), WEIGHT_MIN, WEIGHT_MAX);
   state.weightNeedle = needle;
   state.weightNeedleDir = needle < 0.52 ? 1 : -1;
-  state.weightZone = zoneForWeight(needle).id;
+  state.weightZone = zoneForWeight(needle, weightZones(state)).id;
   return needle;
 }
 
@@ -86,7 +90,7 @@ export function tickWeightMeter(state, dt) {
   state.weightNeedle = needle;
   state.weightNeedleDir = dir;
   state.weight = needle;
-  state.weightZone = zoneForWeight(needle).id;
+  state.weightZone = zoneForWeight(needle, weightZones(state)).id;
   return needle;
 }
 
@@ -95,7 +99,7 @@ export function syncWeightNeedle(state) {
   if (!state) return null;
   const needle = clamp(num(state.weight, 0.39), WEIGHT_MIN, WEIGHT_MAX);
   state.weightNeedle = needle;
-  state.weightZone = zoneForWeight(needle).id;
+  state.weightZone = zoneForWeight(needle, weightZones(state)).id;
   return needle;
 }
 
@@ -110,7 +114,10 @@ export function predictedStopX(state) {
       sweep: 0,
       lanes: state && state.lanes,
       seed: state && state.seed,
+      hall: state && (state.hallId || state.hall),
+      hallId: state && state.hallId,
       end: state && state.end,
+      stonesThrown: state && state.stonesThrown,
     }) || [];
     const last = pts[pts.length - 1];
     if (last && Number.isFinite(last.x)) return clamp(last.x, SHEET.hogX, SHEET.backBoard);
@@ -120,7 +127,7 @@ export function predictedStopX(state) {
 
 /** Ice bands matching the meter zones (peel shares the takeout band). */
 export function weightBandSpans(state) {
-  const zone = zoneForWeight(state && state.weight);
+  const zone = zoneForWeight(state && state.weight, weightZones(state));
   const front = SHEET.teeX - SHEET.houseR;
   return [
     { id: 'guard', label: 'GUARD', color: '#2E7FE8', x0: SHEET.hogX, x1: front },
@@ -216,7 +223,7 @@ export function updateWeightZoneBands3D(group, state) {
     const active = !!activeById.get(band.id);
     band.mesh.material.opacity = band.edge ? (active ? 1 : 0.55) : (active ? 0.55 : 0.2);
   }
-  const zone = zoneForWeight(state.weight);
+  const zone = zoneForWeight(state.weight, weightZones(state));
   const stopX = predictedStopX(state);
   const stopLine = group.userData.stopLine;
   if (stopLine) {
@@ -246,7 +253,7 @@ export function updateWeightZoneBands3D(group, state) {
  */
 export function drawWeightMeter(g, state, record) {
   const rect = { ...WEIGHT_METER_RECT };
-  const zones = weightZones();
+  const zones = weightZones(state);
   const needle = clamp(
     num(state && state.weightNeedle, num(state && state.weight, 0.39)),
     WEIGHT_MIN, WEIGHT_MAX,
