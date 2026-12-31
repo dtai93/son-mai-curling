@@ -2484,6 +2484,41 @@ function checkLayout3d(shot, layout, fails) {
     if (!teams.has('hong') || !teams.has('bach')) fails.push('1-cover 3d-teams-missing');
   }
   checkPeople3d(shot, layout, fails);
+  checkM3(shot, layout, fails);
+}
+/** M3 gates: cameras per shot, House Cam PiP cm, knot centre+riding, paths diverge. */
+function checkM3(shot, layout, fails) {
+  const wantCam = { cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[shot.kind];
+  if (wantCam && layout.cameraId !== wantCam) fails.push(`${shot.id} 3d-camera-id ${layout.cameraId} want ${wantCam}`);
+  if (shot.kind === 'cover' || shot.kind === 'replay') {
+    const pip = layout.pip;
+    if (!pip || !pip.rect || pip.rect.w !== 300 || pip.rect.h !== 200) fails.push(`${shot.id} 3d-pip-missing`);
+    else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length}`);
+    else {
+      for (const m of pip.measures.slice(0, 2)) {
+        const st = (layout.stones || []).find((x) => x.id === m.id);
+        if (!st) { fails.push(`${shot.id} 3d-pip-measure-stone ${m.id} not in layout`); continue; }
+        const cm = Math.round((Math.hypot(st.x - 36.02, st.y) - 0.292) * 100);
+        if (cm !== m.cm) fails.push(`${shot.id} 3d-pip-cm ${m.cm} want ${cm}`);
+      }
+    }
+  }
+  if (shot.kind === 'cover') {
+    const knots = layout.knots || [];
+    if (!knots.length) fails.push('1-cover 3d-knot-missing');
+    else {
+      const k = knots[0].screen;
+      if (!k || k.x < 320 || k.x > 960 || k.y < 200 || k.y > 600) fails.push(`1-cover 3d-knot-centre ${k && Math.round(k.x)},${k && Math.round(k.y)} outside central 50%`);
+      const moving = (layout.stones || []).reduce((a, b) => (b.x > 29 && b.x < 33 ? b : a), null);
+      if (moving && Math.hypot(moving.x - knots[0].x, moving.y - knots[0].z) > 1.2) fails.push('1-cover 3d-stone-not-riding-knot');
+    }
+    const teams = new Set((layout.lanes || []).map((l) => l.team));
+    if (!teams.has('hong') || !teams.has('bach')) fails.push('1-cover 3d-lanes-teams');
+    const pa = layout.paths || {};
+    if (!pa.swept || !pa.unswept) fails.push(`1-cover 3d-paths swept=${pa.swept} unswept=${pa.unswept}`);
+    else if (pa.sweptEnd && pa.unsweptEnd && Math.hypot(pa.sweptEnd.x - pa.unsweptEnd.x, pa.sweptEnd.y - pa.unsweptEnd.y) < 20) fails.push('1-cover 3d-paths-not-diverging');
+    if ((layout.tags || []).length > 3) fails.push(`1-cover 3d-tags ${(layout.tags || []).length} > 3`);
+  }
 }
 
 /**

@@ -15,6 +15,7 @@ import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js'
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
+import { nextCameraId } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
 import { SHEET, TEAMS, otherTeam } from './config.js';
@@ -106,6 +107,8 @@ export function bootSonMai(canvas) {
       cycleHall(state);
     } else if (event.code === 'KeyG') {
       state = cycleMode(state);
+    } else if (event.code === 'KeyC') {
+      state.cameraId = nextCameraId(state.cameraId || 'broadcast');
     } else if (event.code === 'KeyT') {
       state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     }
