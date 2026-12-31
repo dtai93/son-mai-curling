@@ -1,17 +1,18 @@
 /** Lacquer Arena 3D scene entry: WebGL renderer, bright hall lighting with soft shadows, per-frame stone sync and a clean HUD overlay and four hall atmospheres. */
 
 import * as THREE from '../vendor/three.module.min.js';
-import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
+import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H, THROWER_PIP_RECT } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
 import { buildLacquerLanes3D, updateLacquerLanes3D, knotWorldPositions } from './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
 import { predictShotTrajectory } from './physics-sim.js';
 import { SHEET } from './config.js';
-import { buildArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
+import { buildArenaSheet, updateArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hints.js';
-import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
+import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES, updateArenaDetail } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
+import { inlayTilesForState } from './lacquer-inlay-ice.js';
 import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cup-aim-effects-3d.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
@@ -81,7 +82,7 @@ function initContext(canvas) {
   const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
+  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -210,18 +211,28 @@ function layoutPeople(camera, people) {
 /** 3D-only cover staging: lanes cross under the moving stone (spec M3). */
 function stagedLanes(s) {
   const d = s.delivery;
-  if (s.shotName !== 'cover' || !d) return { lanes: s.lanes || [], knots: s.knots || [] };
+  const inlayTiles = inlayTilesForState(s);
+  if (s.shotName !== 'cover' || !d) return { lanes: s.lanes || [], knots: s.knots || [], inlayTiles };
   const cx = d.x + 0.25; const cy = d.y;
   const mk = (team, sign, age, strength) => ({ ownerId: team === 'hong' ? 31 : 32, team, age, strength,
     points: Array.from({length: 9}, (_, i) => { const t = i / 8;
       return { x: cx - 3.2 + 6.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
-  return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }] };
+  return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
 }
 function pathData(s) {
   const trail = (s.activeTrail && s.activeTrail.points) || [];
   let swept = trail.slice();
   let unswept = [];
-  if (s.shotName === 'cover' || s.shotName === 'aim' || s.delivery) {
+  if (s.shotName === 'aim') {
+    // One exact forecast line under the Monte Carlo fan; no swept/unswept
+    // pair before the stone is thrown.
+    try {
+      swept = predictShotTrajectory({ x: SHEET.hackX, y: 0,
+        aimY: s.aimY == null ? -1.3 : s.aimY,
+        weight: s.weight == null ? 0.39 : s.weight,
+        spin: s.spin == null ? 1 : s.spin, sweep: 0 }) || [];
+    } catch (e) { swept = []; }
+  } else if (s.shotName === 'cover' || s.delivery) {
     const base = { x: SHEET.hackX, y: 0, aimY: s.aimY == null ? 1.1 : s.aimY,
       weight: s.weight == null ? 0.27 : s.weight, spin: s.spin == null ? -1 : s.spin };
     try { unswept = predictShotTrajectory({ ...base, sweep: 0 }) || []; } catch (e) { unswept = []; }
@@ -233,30 +244,46 @@ function pathData(s) {
   }
   const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
-  return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush };
+  return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
+    forecast: s.shotName === 'aim' ? (s.landingForecast || null) : null,
+    labelPaths: s.shotName === 'cover' };
 }
-function drawTags(g, s, camera, knots) {
-  if (!g || s.shotName !== 'cover') return [];
-  const tags = [];
-  const tag = (text, x, y, lx, ly) => {
-    g.font = 'bold 16px system-ui, sans-serif';
-    const w = g.measureText(text).width + 20;
-    g.strokeStyle = '#C9A227'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x + w / 2, y + 30); g.lineTo(lx, ly); g.stroke();
-    g.fillStyle = 'rgba(122,23,18,0.92)';
-    g.beginPath(); g.roundRect(x, y, w, 30, 8); g.fill();
-    g.strokeStyle = '#C9A227'; g.stroke();
-    g.fillStyle = '#F2D16B'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(text, x + w / 2, y + 16);
-    tags.push({ text, x, y, w, h: 30 });
-  };
-  if (knots.length) {
-    const k = projectToScreen(camera, knots[0].x, 0.02, knots[0].z);
-    tag('LACQUER LANE: +GLIDE', Math.max(16, k.x - 260), Math.max(70, k.y - 130), k.x, k.y);
-    tag('SWEPT', Math.max(16, k.x - 330), Math.min(700, k.y + 60), k.x - 60, k.y + 24);
-    tag('UNSWEPT', Math.max(16, k.x - 180), Math.min(730, k.y + 105), k.x - 30, k.y + 45);
+/**
+ * Honest actual-ice fraction (3D FIX1 B2/D): share of frame samples whose
+ * camera ray hits the ice plane within X -2..42, Z -2.5..2.5, excluding
+ * samples inside UI rectangles. Unlike the old uiFreeFraction this does not
+ * count lacquer border, walkway, stands or second sheet as ice.
+ */
+function actualIceFraction(camera, uiRects) {
+  camera.updateMatrixWorld(true);
+  const e = camera.matrixWorld.elements;
+  const right = [e[0], e[1], e[2]];
+  const up = [e[4], e[5], e[6]];
+  const fwd = [-e[8], -e[9], -e[10]];
+  const pos = camera.position;
+  const tanHalf = Math.tan(((camera.fov || 44) * Math.PI) / 360);
+  const aspect = FRAME_W / FRAME_H;
+  const NX = 160;
+  const NY = 100;
+  let hit = 0;
+  for (let iy = 0; iy < NY; iy++) {
+    const py = ((iy + 0.5) / NY) * FRAME_H;
+    const ndcy = 1 - 2 * ((iy + 0.5) / NY);
+    for (let ix = 0; ix < NX; ix++) {
+      const px = ((ix + 0.5) / NX) * FRAME_W;
+      if (uiRects.some((r) => r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h)) continue;
+      const ndcx = 2 * ((ix + 0.5) / NX) - 1;
+      const dx = fwd[0] + right[0] * ndcx * tanHalf * aspect + up[0] * ndcy * tanHalf;
+      const dy = fwd[1] + right[1] * ndcx * tanHalf * aspect + up[1] * ndcy * tanHalf;
+      const dz = fwd[2] + right[2] * ndcx * tanHalf * aspect + up[2] * ndcy * tanHalf;
+      if (dy >= -1e-9) continue;
+      const t = -pos.y / dy;
+      const x = pos.x + t * dx;
+      const z = pos.z + t * dz;
+      if (x >= -2 && x <= 42 && z >= -2.5 && z <= 2.5) hit++;
+    }
   }
-  return tags;
+  return hit / (NX * NY);
 }
 
 /** Render one 3D frame: arena, stones synced from state, scoreboard overlay, layout record. */
@@ -265,7 +292,11 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const s = state || {};
   const ctx = contexts.get(canvas) || initContext(canvas);
   const { renderer, scene, stonesGroup, peopleGroup, lanesGroup, pathsGroup } = ctx;
-  const shotId = s.cameraId || ({ cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[s.shotName] || 'broadcast');
+  // Aim screenshot uses the close house rig ('aim'); live aiming (cameraId
+  // 'aim' with no shot staging) keeps the interactive hack rig ('aim-live').
+  const shotId = s.shotName
+    ? ({ cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[s.shotName] || s.cameraId || 'broadcast')
+    : (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast'));
   if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: s.delivery });
   const rig = ctx.rigs[shotId];
   if (rig.update && s.delivery) rig.update(s.delivery);
@@ -278,7 +309,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
   const paths = pathData(s);
-  updateSweptVsUnsweptPaths3D(pathsGroup, paths);
+  updateSweptVsUnsweptPaths3D(pathsGroup, paths,
+    s.shotName === 'aim' ? { swept: { glow: false, widthM: 0.07 } } : {});
   const people = syncCurlers3D(peopleGroup, s) || [];
 
   // Frozen shot staging (M5): replay flakes/ghosts/streak, cup trophy/
@@ -293,64 +325,122 @@ function renderFrame3D(canvas, hudCanvas, state) {
     ctx.stagingKey = stagingKey;
   }
 
-  renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, FRAME_W, FRAME_H);
-  renderer.render(scene, rig.camera);
-  let pip = null;
-  const showPip = s.shotName === 'cover' || s.shotName === 'replay' || !s.shotName;
-  if (showPip) {
-    if (!ctx.rigs.house) ctx.rigs.house = cameraRigFor('house');
-    const r = HOUSE_PIP_RECT;
-    renderer.setScissorTest(true);
-    renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
-    renderer.setViewport(r.x, FRAME_H - r.y - r.h, r.w, r.h);
-    renderer.render(scene, ctx.rigs.house.camera);
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, FRAME_W, FRAME_H);
-  }
+  // Hall + arena detail before the first render (was after, forcing a
+  // second render). Jumbotron score comes from this same state.
   const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[s.shotName]) || s.hallId || 'da-lat';
-  if (ctx.hallId !== hallId) {
+  const jumboScore = {
+    hong: s.totals && Number.isFinite(s.totals.hong) ? s.totals.hong : null,
+    bach: s.totals && Number.isFinite(s.totals.bach) ? s.totals.bach : null,
+    end: Number.isFinite(s.end) ? s.end : null,
+    thrower: s.thrower || null,
+  };
+  const hallKey = hallId + '|' + JSON.stringify(jumboScore);
+  if (ctx.hallKey !== hallKey) {
     if (ctx.hallGroup) ctx.scene.remove(ctx.hallGroup);
-    ctx.hallGroup = buildHallAtmosphere(hallId);
+    ctx.hallGroup = buildHallAtmosphere(hallId, jumboScore);
     ctx.scene.add(ctx.hallGroup);
     applyHallAtmosphere(ctx.scene, ctx.lights, hallId);
     ctx.hallId = hallId;
-    renderer.render(scene, rig.camera);
-    if (showPip) { const r = HOUSE_PIP_RECT; renderer.setScissorTest(true);
+    ctx.hallKey = hallKey;
+  }
+  // Deterministic capture clock for staged shots; live play uses the
+  // match clock. Celebrate (confetti) only on the cup shot.
+  const bobT = s.shotName ? 1.7
+    : (Number.isFinite(s.clock) ? s.clock : performance.now() / 1000);
+  updateArenaSheet(ctx.arena, bobT);
+  if (ctx.hallGroup) {
+    updateArenaDetail(ctx.hallGroup, bobT, { celebrate: s.shotName === 'cup' });
+  }
+
+  let pip = null;
+  const showPip = s.shotName === 'cover' || s.shotName === 'replay' || !s.shotName;
+  const showThrowerPip = s.shotName === 'aim';
+  const renderPips = () => {
+    if (showPip) {
+      if (!ctx.rigs.house) ctx.rigs.house = cameraRigFor('house');
+      const r = HOUSE_PIP_RECT;
+      renderer.setScissorTest(true);
       renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
       renderer.setViewport(r.x, FRAME_H - r.y - r.h, r.w, r.h);
       renderer.render(scene, ctx.rigs.house.camera);
-      renderer.setScissorTest(false); renderer.setViewport(0, 0, FRAME_W, FRAME_H); }
-  }
+    }
+    if (showThrowerPip) {
+      if (!ctx.rigs.thrower) ctx.rigs.thrower = cameraRigFor('thrower');
+      const r = THROWER_PIP_RECT;
+      renderer.setScissorTest(true);
+      renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
+      renderer.setViewport(r.x, FRAME_H - r.y - r.h, r.w, r.h);
+      renderer.render(scene, ctx.rigs.thrower.camera);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, FRAME_W, FRAME_H);
+  };
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, FRAME_W, FRAME_H);
+  renderer.render(scene, rig.camera);
+  renderPips();
   const hudCtx = hudCanvas && hudCanvas.getContext ? hudCanvas.getContext('2d') : null;
   if (hudCtx) hudCtx.clearRect(0, 0, FRAME_W, FRAME_H);
+  const sheet = layoutSheet(rig.camera);
+  const peopleLayout = layoutPeople(rig.camera, people);
+  const knots = knotWorldPositions(staged);
+  const stoneR0 = SHEET.stoneR * SHEET.stoneScale;
+  const stoneLayout = stones.map((stone) => ({
+    id: stone.id, team: stone.team, x: stone.x, y: stone.y,
+    screen: projectToScreen(rig.camera, stone.x, 0.06, stone.y),
+    bbox: projectBox(rig.camera, {
+      min: [stone.x - stoneR0, 0, stone.y - stoneR0],
+      max: [stone.x + stoneR0, 0.115, stone.y + stoneR0],
+    }),
+  }));
+  // UI must not cover house ring, stones in/near the house, the moving
+  // stone, the knot or people: HUD legend/bubble/tags place around these.
+  const avoidRects = [sheet.house.bbox]
+    .concat(stoneLayout.filter((st) => st.bbox
+      && (Math.hypot(st.x - SHEET.teeX, st.y) <= SHEET.houseR + stoneR0
+        || (s.delivery && st.id === s.delivery.id))).map((st) => st.bbox))
+    .concat(knots.map((k) => projectBox(rig.camera,
+      { min: [k.x - 0.55, 0, k.z - 0.55], max: [k.x + 0.55, 0.02, k.z + 0.55] })))
+    .concat(peopleLayout.filter((person) => !person.offFrame && person.bbox)
+      .map((person) => person.bbox))
+    .filter(Boolean);
+  const coverTags = (s.shotName === 'cover' && knots.length)
+    ? [{ text: 'LACQUER LANE: +GLIDE',
+        anchor: projectToScreen(rig.camera, knots[0].x, 0.02, knots[0].z),
+        prefer: 'above' }]
+    : [];
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
-    pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null });
+    pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
+    avoidRects, coverTags, inlays: staged.inlayTiles.length > 0 });
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
-  const knots = knotWorldPositions(staged);
-  const tags = drawTags(hudCtx, s, rig.camera, knots);
+  const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
+    .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));
   const stagingHud = drawShotStagingHud(hudCtx, s,
     (x, y, z) => projectToScreen(rig.camera, x, y, z));
+  if (showThrowerPip && hudCtx) {
+    const r = THROWER_PIP_RECT;
+    hudCtx.strokeStyle = '#C9A227';
+    hudCtx.lineWidth = 3;
+    hudCtx.strokeRect(r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3);
+    hudCtx.fillStyle = 'rgba(122,23,18,0.92)';
+    hudCtx.fillRect(r.x, r.y + r.h - 26, r.w, 26);
+    hudCtx.fillStyle = '#F2D16B';
+    hudCtx.font = 'bold 15px system-ui, sans-serif';
+    hudCtx.textAlign = 'center';
+    hudCtx.textBaseline = 'middle';
+    hudCtx.fillText('THROWER · HACK', r.x + r.w / 2, r.y + r.h - 12);
+  }
 
-  const sheet = layoutSheet(rig.camera);
-  const stoneR = SHEET.stoneR * SHEET.stoneScale;
+  const throwerRect = showThrowerPip
+    ? { name: 'thrower-pip', ...THROWER_PIP_RECT, opaque: 1 } : null;
+  const allUi = hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
   s.layout = {
     camera: { pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
     ice: sheet.ice,
     house: sheet.house,
-    stones: stones.map((stone) => ({
-      id: stone.id,
-      team: stone.team,
-      x: stone.x,
-      y: stone.y,
-      screen: projectToScreen(rig.camera, stone.x, 0.06, stone.y),
-      bbox: projectBox(rig.camera, {
-        min: [stone.x - stoneR, 0, stone.y - stoneR],
-        max: [stone.x + stoneR, 0.115, stone.y + stoneR],
-      }),
-    })),
-    people: layoutPeople(rig.camera, people),
+    stones: stoneLayout,
+    people: peopleLayout,
     pip,
     knots: knots.map((k) => ({
       x: k.x, z: k.z,
@@ -367,10 +457,21 @@ function renderFrame3D(canvas, hudCanvas, state) {
       unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null },
     tags: tags.concat(stagingHud.tags),
     staging: ctx.stagingInfo,
-    ui: hud.uiRects.concat(stagingHud.rects),
+    throwerPip: showThrowerPip ? { ...THROWER_PIP_RECT } : null,
+    houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
+    ui: allUi,
     // Weighted union of every UI rect (staging panels overlap the call
     // card on cup), matching the shots-check recomputation exactly.
-    iceFraction: Math.max(0, 1 - coveredArea(hud.uiRects.concat(stagingHud.rects)) / (FRAME_W * FRAME_H)),
+    // Legacy name kept for existing checks: this is the UI-free fraction,
+    // NOT actual ice. actualIceFraction is the honest B2/D measure.
+    iceFraction: Math.max(0, 1 - coveredArea(allUi) / (FRAME_W * FRAME_H)),
+    uiFreeFraction: Math.max(0, 1 - coveredArea(allUi) / (FRAME_W * FRAME_H)),
+    actualIceFraction: actualIceFraction(rig.camera, allUi),
+    propTypes: (ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [],
+    texts: (hud.texts || []).concat(stagingHud.texts || []),
+    forecast: pathsGroup.userData.forecast || null,
+    inlays: lanesGroup.userData.inlays || [],
+    jumbotronScore: jumboScore,
     hall: hallId,
     cameraId: shotId,
     shot: s.shotName || 'play',

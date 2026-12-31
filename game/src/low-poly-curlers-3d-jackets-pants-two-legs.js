@@ -20,12 +20,12 @@ export { syncCurlers3D, createCurler3D };
 //   0.26 x 0.10 x 0.07 black with a gold sole (grey-white slider sole
 //   on the delivery sliding foot), broom handle r 0.014 length 1.40
 //   wood #3A2616, brush head 0.26 x 0.10 x 0.05 coloured by broom
-//   style. Teams: hong jacket #D7263D, bach jacket #1FA88B, gold trim.
+//   style. Teams: hong jacket #E8112D, bach jacket #00A67E (saturated, slight emissive), gold trim, shoulder pads, thicker sleeves, palm+fingers+thumb hands.
 
 const TEE_X = 36.02;
 const HOUSE_R = 1.829;
 const HACK_X = 1.22;
-const TEAM_JACKET = { hong: 0xd7263d, bach: 0x1fa88b };
+const TEAM_JACKET = { hong: 0xe8112d, bach: 0x00a67e }; // saturated red / jade
 const BRUSH_COLOUR = { 'gold-leaf': 0xf2c14e, bamboo: 0xd2a679, jade: 0x2cc4a4 };
 const GOLD = 0xe7b53c;
 const PANTS = 0x1c1a2a;
@@ -45,12 +45,21 @@ function geometry(key, build) {
   return geometryCache.get(key);
 }
 
-function material(colour, roughness) {
-  const key = colour + '/' + roughness;
+function material(colour, roughness, emissiveIntensity = 0) {
+  const key = colour + '/' + roughness + '/' + emissiveIntensity;
   if (!materialCache.has(key)) {
-    materialCache.set(key, new THREE.MeshStandardMaterial({ color: colour, roughness, metalness: 0.05 }));
+    materialCache.set(key, new THREE.MeshStandardMaterial({
+      color: colour, roughness, metalness: 0.05,
+      emissive: colour, emissiveIntensity,
+    }));
   }
   return materialCache.get(key);
+}
+
+/** Jacket material: saturated team colour with a slight self-glow so
+ * the figure reads as an athlete at broadcast / 0.6 scale. */
+function jacketMaterial(team) {
+  return material(TEAM_JACKET[team], 0.45, 0.22);
 }
 
 function mesh(parent, geo, mat, name) {
@@ -123,7 +132,7 @@ function swirlMaterial() {
 function buildTorso(team) {
   const group = new THREE.Group();
   group.name = 'torso';
-  const jacket = material(TEAM_JACKET[team], 0.55);
+  const jacket = jacketMaterial(team);
   const gold = material(GOLD, 0.55);
   // Jacket as a lathe: profile radius is half the width (shoulder
   // 0.40, waist 0.34, hem 0.37), squashed in X to chest depth 0.22.
@@ -150,9 +159,24 @@ function buildTorso(team) {
   collar.scale.set(0.8, 1, 1);
   const neck = mesh(group, geometry('neck', () => new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8)), material(SKIN, 0.55), 'neck');
   neck.position.y = 0.585;
+  // Shoulder pads: clear athlete shoulder line at small size, gold
+  // cap stripe on each pad. Torso-local: shoulders at Y 0.47, Z +-0.20.
+  for (const side of [-1, 1]) {
+    const pad = mesh(group, geometry('shoulder-pad', () => new THREE.SphereGeometry(0.082, 10, 8)), jacket, 'shoulder-pad');
+    pad.position.set(0, 0.475, side * 0.195);
+    pad.scale.set(0.85, 0.72, 1.05);
+    const stripe = mesh(group, geometry('shoulder-stripe', () => new THREE.TorusGeometry(0.078, 0.012, 6, 14)), gold, 'shoulder-stripe');
+    stripe.position.set(0, 0.475, side * 0.21);
+    stripe.rotation.y = Math.PI / 2;
+    stripe.scale.set(1, 0.78, 1);
+  }
+  // Gold chest stripe down the front (+X face) so facing reads instantly.
+  const chest = mesh(group, geometry('chest-stripe', () => new THREE.BoxGeometry(0.02, 0.4, 0.045)), gold, 'chest-stripe');
+  chest.position.set(0.104, 0.28, 0);
+  chest.rotation.z = -0.06;
   // Two gold cloud-swirl decals on the back (-X face of the jacket).
   for (const side of [-1, 1]) {
-    const swirl = mesh(group, geometry('swirl-plane', () => new THREE.PlaneGeometry(0.12, 0.12)), swirlMaterial(), 'back-swirl');
+    const swirl = mesh(group, geometry('swirl-plane', () => new THREE.PlaneGeometry(0.14, 0.14)), swirlMaterial(), 'back-swirl');
     swirl.position.set(-0.108, 0.36, side * 0.078);
     swirl.rotation.y = -Math.PI / 2;
   }
@@ -184,13 +208,26 @@ function buildHead() {
 function buildArm(team, sideName) {
   const group = new THREE.Group();
   group.name = sideName + 'Arm';
-  const jacket = material(TEAM_JACKET[team], 0.55);
-  const upper = capsule(group, 0.045, 0.28, jacket, 'upper-arm');
-  const fore = capsule(group, 0.04, 0.26, jacket, 'forearm');
-  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.047, 0.047, 0.04, 10)), material(GOLD, 0.55), 'gold-cuff');
-  cuff.userData.nominal = 0.04;
-  const hand = mesh(group, geometry('hand', () => new THREE.SphereGeometry(0.042, 10, 8)), material(SKIN, 0.55), 'hand');
-  return { group, upper, fore, cuff, hand };
+  const jacket = jacketMaterial(team);
+  // Thicker sleeves so arms read at small size (upper r 0.056, fore r 0.049).
+  const upper = capsule(group, 0.056, 0.28, jacket, 'upper-arm');
+  const fore = capsule(group, 0.049, 0.26, jacket, 'forearm');
+  const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.052, 10, 8)), jacket, 'elbow');
+  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.056, 0.056, 0.045, 10)), material(GOLD, 0.55), 'gold-cuff');
+  cuff.userData.nominal = 0.045;
+  // Hand as a group: flattened palm, finger block and thumb, skin tone
+  // against the saturated sleeve and gold cuff.
+  const hand = new THREE.Group();
+  hand.name = 'hand';
+  const skin = material(SKIN, 0.5, 0.08);
+  const palm = mesh(hand, geometry('palm', () => new THREE.SphereGeometry(0.052, 10, 8)), skin, 'palm');
+  palm.scale.set(1.15, 0.78, 0.92);
+  const fingers = mesh(hand, geometry('fingers', () => new THREE.BoxGeometry(0.055, 0.032, 0.07)), skin, 'fingers');
+  fingers.position.set(0.045, -0.008, 0);
+  const thumb = mesh(hand, geometry('thumb', () => new THREE.SphereGeometry(0.02, 8, 6)), skin, 'thumb');
+  thumb.position.set(0.02, 0.01, sideName === 'left' ? 0.045 : -0.045);
+  group.add(hand);
+  return { group, upper, fore, elbowPad, cuff, hand };
 }
 
 function buildLeg(sideName) {
@@ -247,7 +284,7 @@ function createCurler3D(team, role, broomStyleId) {
   figure.userData.team = safeTeam;
   figure.userData.role = role || 'idle';
   figure.userData.parts = { torso, head, leftArm, rightArm, leftLeg, rightLeg, broom };
-  const pose = role === 'sweeper' ? 'sweeping' : role === 'skip' ? 'pointing' : role === 'thrower' ? 'delivery' : 'idle';
+  const pose = role === 'sweeper' ? 'sweeping' : role === 'skip' ? 'pointing' : role === 'thrower' ? 'delivery' : role === 'celebrating' ? 'celebrating' : 'idle';
   applyPose(figure, pose, 0, broomStyleId);
   return figure;
 }
@@ -310,14 +347,30 @@ function skeleton(pose, phaseAngle) {
     return {
       hip: v(0, 0.92, 0), pitch: 4, twist: -6, headTwist: 0,
       legs: {
-        left: { hip: v(0, 0.88, 0.087), knee: v(0.01, 0.48, 0.087), ankle: v(0, 0.08, 0.087), footAngle: 0, footPitch: 0, slider: false },
-        right: { hip: v(0, 0.88, -0.087), knee: v(-0.04, 0.5, -0.1), ankle: v(-0.14, 0.08, -0.11), footAngle: 0.25, footPitch: 0, slider: false },
+        left: { hip: v(0, 0.93, 0.087), knee: v(0.01, 0.5, 0.087), ankle: v(0, 0.07, 0.087), footAngle: 0, footPitch: 0, slider: false },
+        right: { hip: v(0, 0.93, -0.087), knee: v(-0.04, 0.52, -0.1), ankle: v(-0.14, 0.07, -0.11), footAngle: 0.25, footPitch: 0, slider: false },
       },
       arms: {
         left: { hand: brush.clone().addScaledVector(dir, 0.92) },
         right: { elbow: v(0.3, 1.3, -0.19), hand: v(0.56, 1.16, -0.2) },
       },
       broom: { brush, dir },
+    };
+  }
+  if (pose === 'celebrating') {
+    // Cup celebration: both arms raised in a V, slight bounce pitch,
+    // broom planted in the left hand is dropped (no broom).
+    return {
+      hip: v(0, 0.94, 0), pitch: -4, twist: 0, headTwist: 0,
+      legs: {
+        left: { hip: v(0, 0.93, 0.1), knee: v(0.02, 0.5, 0.12), ankle: v(0.04, 0.07, 0.14), footAngle: 0.2, footPitch: 0, slider: false },
+        right: { hip: v(0, 0.93, -0.1), knee: v(-0.02, 0.5, -0.12), ankle: v(-0.04, 0.07, -0.14), footAngle: -0.2, footPitch: 0, slider: false },
+      },
+      arms: {
+        left: { elbow: v(0.06, 1.6, 0.34), hand: v(0.1, 1.88, 0.44) },
+        right: { elbow: v(0.06, 1.6, -0.34), hand: v(0.1, 1.88, -0.44) },
+      },
+      broom: null,
     };
   }
   // Idle standing: arms relaxed, broom held upright beside the body.
@@ -372,6 +425,7 @@ function applyPose(figure, pose, phaseAngle, broomStyleId) {
       .add(v(-0.04, -0.1, side === 'left' ? 0.09 : -0.09));
     setSegment(arm.upper, shoulder, elbow);
     setSegment(arm.fore, elbow, spec.hand);
+    if (arm.elbowPad) arm.elbowPad.position.copy(elbow);
     // Gold cuff just behind the wrist, hand sphere on the grip point.
     const wrist = spec.hand.clone().addScaledVector(tmpDir.subVectors(spec.hand, elbow).normalize(), -0.045);
     arm.cuff.position.copy(wrist);
@@ -451,9 +505,9 @@ function desiredCast(state) {
   const stones = aliveStones(state);
   const cast = [];
   const skipZ = state.delivery ? Math.max(-0.62, Math.min(0.62, state.delivery.y * 0.5)) : 0;
-  const addSkip = (z) => cast.push({
+  const addSkip = (z, x) => cast.push({
     key: 'skip:' + throwerTeam + ':0', role: 'skip', team: throwerTeam, pose: 'pointing',
-    x: TEE_X + HOUSE_R + 0.5, z: z == null ? skipZ : z, yaw: Math.PI, phaseAngle: 0,
+    x: x == null ? TEE_X + HOUSE_R + 0.5 : x, z: z == null ? skipZ : z, yaw: Math.PI, phaseAngle: 0,
   });
 
   const sliding = (shot === 'cover' || shot === 'replay' || phase === 'slide' || phase === 'replay') && state.delivery;
@@ -475,9 +529,9 @@ function desiredCast(state) {
       // sits nearer the house, which shrank this figure under the
       // 110 px cover gate; back toward the broadcast camera restores
       // its screen height without touching the camera rig.
-      const candidates = shot === 'cover' && sign < 0
-        ? [[1.15, 0.72], [0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]]
-        : [[0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]];
+      // Offset well to the sides (>=0.95 m out) so neither sweeper
+      // covers the knot centre / moving stone on the knot.
+      const candidates = [[1.2, 1.05], [0.95, 1.15], [1.35, 1.15], [0.75, 1.25], [0.55, 1.3]];
       let best = null;
       for (const [back, out] of candidates) {
         const x = stone.x - fwd.x * back + side.x * out * sign;
@@ -493,8 +547,8 @@ function desiredCast(state) {
       }
       if (!best) {
         best = {
-          x: stone.x - fwd.x * 0.4 + side.x * 0.78 * sign,
-          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.4 + side.z * 0.78 * sign)),
+          x: stone.x - fwd.x * 0.4 + side.x * 0.98 * sign,
+          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.4 + side.z * 0.98 * sign)),
         };
       }
       cast.push({
@@ -502,9 +556,10 @@ function desiredCast(state) {
         x: best.x, z: best.z, yaw: -angle, phaseAngle,
       });
     });
-    // Cover: skip stands far-side behind the house (z -1.6) so the
-    // House Cam PiP (x 960..1260) never occludes the torso (M5 gate).
-    addSkip(shot === 'cover' ? -1.6 : undefined);
+    // Skip near-side behind the house so the House Cam PiP never
+    // occludes the torso in the close broadcast/replay cameras.
+    addSkip(shot === 'cover' || shot === 'replay' ? 1.35 : undefined,
+      shot === 'cover' || shot === 'replay' ? 37.4 : undefined);
     return cast;
   }
 
@@ -523,6 +578,32 @@ function desiredCast(state) {
     return cast;
   }
 
+  if (shot === 'cup') {
+    // Three celebrating winners behind/beside the house, clear of
+    // resting stones, plus one idle rival. Never over the house ring
+    // centre from the cup camera (far side, x beyond the tee).
+    const spots = [
+      [TEE_X + HOUSE_R + 0.85, -1.25],
+      [TEE_X + HOUSE_R + 1.05, 0.05],
+      [TEE_X + HOUSE_R + 0.85, 1.35],
+    ];
+    spots.forEach(([x, z], i) => {
+      let zz = z;
+      while (clearOfStones(x, zz, stones, null, 0.7) < 0 && Math.abs(zz) < 2.1) {
+        zz += zz >= 0 ? 0.35 : -0.35;
+      }
+      cast.push({
+        key: 'celebrating:' + throwerTeam + ':' + i, role: 'celebrating',
+        team: throwerTeam, pose: 'celebrating',
+        x, z: zz, yaw: Math.PI, phaseAngle: 0,
+      });
+    });
+    cast.push({
+      key: 'idle:' + otherTeam + ':0', role: 'idle', team: otherTeam, pose: 'idle',
+      x: TEE_X + HOUSE_R + 0.5, z: -2.0, yaw: Math.PI, phaseAngle: 0,
+    });
+    return cast;
+  }
   addSkip(0.62);
   cast.push({
     key: 'idle:' + otherTeam + ':0', role: 'idle', team: otherTeam, pose: 'idle',

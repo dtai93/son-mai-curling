@@ -3285,8 +3285,8 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'replay') {
     const pip = layout.pip;
-    if (!pip || !pip.rect || pip.rect.x !== 960 || pip.rect.y !== 64 || pip.rect.w !== 300 || pip.rect.h !== 200)
-      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 960,64 300x200`);
+    if (!pip || !pip.rect || pip.rect.x !== 984 || pip.rect.y !== 64 || pip.rect.w !== 280 || pip.rect.h !== 180)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 984,64 280x180`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
       // cm labels must equal the computed distance for every recorded
@@ -3311,7 +3311,7 @@ function checkM3(shot, layout, fails) {
           || m.to.y < pip.rect.y || m.to.y > pip.rect.y + pip.rect.h)
           fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
-      REPORT.push(`${shot.id} pip 300x200 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+      REPORT.push(`${shot.id} pip 280x180 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
     }
     // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
     // projected from the recorded camera, not from a recorded bbox.
@@ -3322,6 +3322,30 @@ function checkM3(shot, layout, fails) {
       if (house.x0 < 0 || house.y0 < 0 || house.x1 > FRAME_W || house.y1 > FRAME_H)
         fails.push(`${shot.id} 3d-house-out-of-frame bbox ${Math.round(house.x0)},${Math.round(house.y0)}..${Math.round(house.x1)},${Math.round(house.y1)}`);
     }
+  }
+  {
+    const houseAll = projectHouseBbox(layout.camera);
+    const wantW = { cover: 360, aim: 280, replay: 320, cup: 320 }[shot.kind] || 0;
+    if (!houseAll) fails.push(`${shot.id} 3d-house-projection camera unusable`);
+    else {
+      const hw = houseAll.x1 - houseAll.x0;
+      REPORT.push(`${shot.id} house width ${hw.toFixed(1)} px (want >=${wantW}) bbox x ${Math.round(houseAll.x0)}..${Math.round(houseAll.x1)} y ${Math.round(houseAll.y0)}..${Math.round(houseAll.y1)}`);
+      if (hw < wantW) fails.push(`${shot.id} 3d-house-width ${hw.toFixed(1)} < ${wantW}`);
+      if (houseAll.x0 < 0 || houseAll.y0 < 0 || houseAll.x1 > FRAME_W || houseAll.y1 > FRAME_H)
+        fails.push(`${shot.id} 3d-house-out-of-frame bbox ${Math.round(houseAll.x0)},${Math.round(houseAll.y0)}..${Math.round(houseAll.x1)},${Math.round(houseAll.y1)}`);
+    }
+  }
+  if (shot.kind === 'aim') {
+    const r = layout.throwerPip || {};
+    if (r.x !== 12 || r.y !== 64 || r.w !== 260 || r.h !== 170)
+      fails.push(`${shot.id} 3d-thrower-pip ${JSON.stringify(r)} want 12,64 260x170`);
+    const fc = layout.forecast || {};
+    if (!(fc.sampleCount > 0)) fails.push(`${shot.id} 3d-forecast-fan sampleCount ${fc.sampleCount} want >0 (Monte Carlo fan)`);
+    else REPORT.push(`${shot.id} forecast fan samples ${fc.sampleCount} contours ${(fc.contourLevels || []).join('/')}`);
+  }
+  if (shot.kind === 'replay') {
+    const badTags = (layout.tags || []).filter((t) => t.text === 'BEFORE' || t.text === 'AFTER');
+    if (badTags.length) fails.push(`${shot.id} 3d-before-after-tags ${badTags.length} individual labels, want single legend only`);
   }
   if (shot.kind === 'cover') {
     const knots = layout.knots || [];
@@ -3483,7 +3507,68 @@ function checkPeople3d(shot, layout, fails) {
   });
 }
 
-/** M4 gates: clean HUD rects, ice/play fraction >= 0.70, hall per shot.
+/** Ray-sampled actual ice fraction from a recorded camera (B2/D). */
+function actualIceFractionCheck(camera, ui) {
+  if (!camera || !Array.isArray(camera.pos) || !Array.isArray(camera.target)
+    || !Number.isFinite(camera.fov)) return null;
+  const pos = camera.pos; const tgt = camera.target;
+  let f = [tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2]];
+  const fl = Math.hypot(...f); if (!(fl > 0)) return null;
+  f = f.map((v) => v / fl);
+  let r = [-f[2], 0, f[0]];
+  const rl = Math.hypot(...r); if (!(rl > 0)) return null;
+  r = r.map((v) => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const th = Math.tan((camera.fov * Math.PI / 180) / 2);
+  const aspect = FRAME_W / FRAME_H;
+  const NX = 160; const NY = 100; let hit = 0;
+  for (let iy = 0; iy < NY; iy++) {
+    const py = ((iy + 0.5) / NY) * FRAME_H;
+    const ndcy = 1 - 2 * ((iy + 0.5) / NY);
+    for (let ix = 0; ix < NX; ix++) {
+      const px = ((ix + 0.5) / NX) * FRAME_W;
+      if (ui.some((rect) => px >= rect.x && px < rect.x + rect.w && py >= rect.y && py < rect.y + rect.h)) continue;
+      const ndcx = 2 * ((ix + 0.5) / NX) - 1;
+      const dx = f[0] + r[0] * ndcx * th * aspect + u[0] * ndcy * th;
+      const dy = f[1] + r[1] * ndcx * th * aspect + u[1] * ndcy * th;
+      const dz = f[2] + r[2] * ndcx * th * aspect + u[2] * ndcy * th;
+      if (dy >= -1e-9) continue;
+      const t = -pos[1] / dy;
+      const x = pos[0] + t * dx; const z = pos[2] + t * dz;
+      if (x >= -2 && x <= 42 && z >= -2.5 && z <= 2.5) hit++;
+    }
+  }
+  return hit / (NX * NY);
+}
+
+function pointInPolygon(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]; const b = poly[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function rectOverlapsPolygon(rect, poly) {
+  const inRect = (x, y) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+  if (poly.some((pt) => inRect(pt.x, pt.y))) return true;
+  const corners = [[rect.x, rect.y], [rect.x + rect.w, rect.y],
+    [rect.x + rect.w, rect.y + rect.h], [rect.x, rect.y + rect.h]];
+  if (corners.some(([x, y]) => pointInPolygon(x, y, poly))) return true;
+  const segInt = (a, b, c, d) => {
+    const o = (p, q, r2) => (q[0] - p[0]) * (r2[1] - p[1]) - (q[1] - p[1]) * (r2[0] - p[0]);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  for (let i = 0; i < poly.length; i++) {
+    const a = [poly[i].x, poly[i].y];
+    const b = [poly[(i + 1) % poly.length].x, poly[(i + 1) % poly.length].y];
+    for (let k = 0; k < 4; k++) if (segInt(a, b, corners[k], corners[(k + 1) % 4])) return true;
+  }
+  return false;
+}
+
+/** M4 gates: clean HUD rects, honest actual-ice gates, hall per shot.
  * The fraction is recomputed here from the recorded UI rects (per-pixel
  * max alpha coverage subtracted from the frame, spec section 9: "UI
  * opaque rects subtracted") and must match the recorded iceFraction;
@@ -3511,19 +3596,75 @@ function checkM4(shot, layout, fails) {
   let covered = 0;
   for (let i = 0; i < cover.length; i++) covered += cover[i];
   const playFraction = 1 - covered / (FRAME_W * FRAME_H);
-  REPORT.push(`${shot.id} ice/play fraction ${playFraction.toFixed(3)} (recomputed, UI rects subtracted; recorded ${layout.iceFraction})`);
-  if (playFraction < 0.70) fails.push(`${shot.id} 3d-ice-fraction ${playFraction.toFixed(3)} < 0.70`);
+  REPORT.push(`${shot.id} uiFreeFraction ${playFraction.toFixed(3)} (recomputed, UI rects subtracted; recorded ${layout.uiFreeFraction})`);
+  if (!Number.isFinite(layout.uiFreeFraction) || Math.abs(layout.uiFreeFraction - playFraction) > 0.005)
+    fails.push(`${shot.id} 3d-uifree-recorded ${layout.uiFreeFraction} != recomputed ${playFraction.toFixed(3)}`);
   if (!Number.isFinite(layout.iceFraction) || Math.abs(layout.iceFraction - playFraction) > 0.005)
-    fails.push(`${shot.id} 3d-ice-fraction-recorded ${layout.iceFraction} != recomputed ${playFraction.toFixed(3)}`);
+    fails.push(`${shot.id} 3d-ice-fraction-recorded ${layout.iceFraction} != uiFree ${playFraction.toFixed(3)}`);
+  // Honest actual ice (B2/D): ray-sampled ice plane X -2..42 Z -2.5..2.5
+  // excluding UI, recomputed here from the recorded camera.
+  const actualIce = actualIceFractionCheck(layout.camera, ui);
+  const wantIce = { cover: 0.50, aim: 0.45, replay: 0.50, cup: 0.40 }[shot.kind] || 0;
+  REPORT.push(`${shot.id} actualIceFraction ${actualIce == null ? 'n/a' : actualIce.toFixed(3)} (want >=${wantIce}; recorded ${layout.actualIceFraction})`);
+  if (actualIce == null) fails.push(`${shot.id} 3d-actual-ice camera unusable`);
+  else {
+    if (actualIce < wantIce) fails.push(`${shot.id} 3d-actual-ice ${actualIce.toFixed(3)} < ${wantIce}`);
+    if (!Number.isFinite(layout.actualIceFraction) || Math.abs(layout.actualIceFraction - actualIce) > 0.01)
+      fails.push(`${shot.id} 3d-actual-ice-recorded ${layout.actualIceFraction} != recomputed ${actualIce.toFixed(3)}`);
+  }
   const names = new Set(ui.map((r) => r.name));
-  for (const n of ['scoreboard', 'call-card', 'legend', 'hint-bar'])
+  for (const n of ['scoreboard', 'hint-bar'])
     if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+  if (shot.kind !== 'cup' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
+  if ((shot.kind === 'cover' || shot.kind === 'aim') && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
+  if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
-  if (shot.kind === 'cup' && !names.has('vietnam-tour-map')) fails.push('4-cup 3d-ui-missing vietnam-tour-map');
+  if (shot.kind === 'cup') {
+    if (!names.has('vietnam-tour-map')) fails.push('4-cup 3d-ui-missing vietnam-tour-map');
+    for (const n of ['call-card', 'legend', 'replay-legend'])
+      if (names.has(n)) fails.push(`4-cup 3d-cup-gameplay-ui ${n} present, want celebratory footer only`);
+    const sb = ui.find((r) => r.name === 'final-scoreboard');
+    if (!sb) fails.push('4-cup 3d-ui-missing final-scoreboard');
+    else if (sb.w < 600) fails.push(`4-cup 3d-final-scoreboard-width ${sb.w} < 600 (right column not moved)`);
+  }
   const card = ui.find((r) => r.name === 'call-card');
-  if (card && card.w > 238) fails.push(`${shot.id} 3d-call-card-width ${card.w} > 238`);
-  if (card && (shot.kind === 'cover' || shot.kind === 'replay') && card.y < 276)
-    fails.push(`${shot.id} 3d-call-card-y ${card.y} < 276 under PiP`);
+  if (card && (card.x !== 8 || card.w !== 1264 || card.h > 88 || card.y + card.h > 756))
+    fails.push(`${shot.id} 3d-call-card-strip ${card.x},${card.y} ${card.w}x${card.h} want x8 w1264 h<=88 above hint bar`);
+  // No second right-hand column below the House Cam on gameplay shots.
+  if (shot.kind !== 'cup') {
+    for (const r of ui) {
+      if (r.x >= 960 && r.w <= 320 && r.y >= 252)
+        fails.push(`${shot.id} 3d-right-column ${r.name} ${r.x},${r.y} ${r.w}x${r.h} below House Cam`);
+    }
+  }
+  // Prop types (B3): at least 8 distinct in the sidecar.
+  const props = Array.isArray(layout.propTypes) ? [...new Set(layout.propTypes)] : [];
+  REPORT.push(`${shot.id} propTypes ${props.length} distinct`);
+  if (props.length < 8) fails.push(`${shot.id} 3d-prop-types ${props.length} < 8`);
+  // No truncated HUD text: recorded texts, no ellipsis, inside frame.
+  const texts = Array.isArray(layout.texts) ? layout.texts : [];
+  if (!texts.length) fails.push(`${shot.id} 3d-texts-missing no HUD texts recorded`);
+  for (const t of texts) {
+    const str = String(t.text || '');
+    if (str.endsWith('…') || str.endsWith('...'))
+      fails.push(`${shot.id} 3d-text-ellipsis "${str}"`);
+    const w = Number.isFinite(t.w) ? t.w : 0;
+    const x0 = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
+    if (x0 < -1 || x0 + w > FRAME_W + 1 || t.y < 0 || t.y > FRAME_H)
+      fails.push(`${shot.id} 3d-text-outside "${str}" x ${x0.toFixed(0)}..${(x0 + w).toFixed(0)} y ${t.y}`);
+  }
+  // UI must not overlap the house polygon or stones inside the house.
+  const housePoly = (layout.house && layout.house.polygon) || [];
+  for (const r of ui) {
+    if (housePoly.length >= 3 && rectOverlapsPolygon(r, housePoly))
+      fails.push(`${shot.id} 3d-ui-over-house ${r.name} ${r.x},${r.y} ${r.w}x${r.h}`);
+    for (const st of layout.stones || []) {
+      if (!st.bbox || Math.hypot(st.x - 36.02, st.y) > 1.829) continue;
+      const b = st.bbox;
+      if (r.x < b.x + b.w && b.x < r.x + r.w && r.y < b.y + b.h && b.y < r.y + r.h)
+        fails.push(`${shot.id} 3d-ui-over-stone ${r.name} covers stone ${st.id} in house`);
+    }
+  }
 }
 
 /**
@@ -3567,7 +3708,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
     return { n, total, frac: total ? n / total : 0 };
   };
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
-  const opaqueRects = ui.filter((r) => r.opaque >= 1 && r.name !== 'house-cam-pip');
+  const opaqueRects = ui.filter((r) => r.opaque >= 1 && r.name !== 'house-cam-pip' && r.name !== 'thrower-pip');
   const occludingRects = ui.filter((r) => r.opaque >= 0.5);
   const underOpaqueUi = (x, y) => occludingRects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 
@@ -3576,7 +3717,13 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // checkM4); this line keeps the true ice coverage visible so the two
   // are never confused.
   const icePx = countIn({ x0: 0, y0: 0, x1: FRAME_W, y1: FRAME_H }, isIce);
-  REPORT.push(`${shot.id} pale-ice pixels ${(icePx.frac).toFixed(3)} of frame (info; gated number is ice/play fraction above)`);
+  REPORT.push(`${shot.id} pale-ice pixels ${(icePx.frac).toFixed(3)} of frame (info; gated number is actualIceFraction above)`);
+  // Empty wood/floor <= 5% (B2): tan wood predicate, lacquer red excluded.
+  const isWood = (c) => c[0] >= 145 && c[0] <= 215 && c[1] >= 105 && c[1] <= 165
+    && c[2] >= 60 && c[2] <= 115 && c[0] - c[2] >= 50 && c[0] - c[1] >= 25;
+  const woodPx = countIn({ x0: 0, y0: 0, x1: FRAME_W, y1: FRAME_H }, isWood);
+  REPORT.push(`${shot.id} wood pixels ${(woodPx.frac).toFixed(3)} of frame (want <=0.050)`);
+  if (woodPx.frac > 0.05) fails.push(`${shot.id} 3d-wood-fraction ${woodPx.frac.toFixed(3)} > 0.050`);
 
   // Opaque UI must not be ice-coloured (it really covers the play view).
   for (const rect of opaqueRects) {
@@ -3590,7 +3737,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // punctuation pull the median down, panel/graph strokes are excluded
   // by the w/h caps). Scoreboard cap >= 16, banner title >= 15,
   // call-card/legend/hint labels >= 14.
-  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'hint-bar': 14 };
+  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14 };
   for (const rect of ui) {
     const want = textWant[rect.name];
     if (!want) continue;

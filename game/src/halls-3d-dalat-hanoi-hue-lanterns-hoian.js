@@ -1,7 +1,8 @@
 /** Four hall atmospheres: curved canvas-painted backdrops (Đà Lạt pines and mist, Hà Nội red pillars and tiled roofs, Huế indigo night with glowing lantern strings, Hội An/Cửu Long sunset over a river band) plus matching sky, fog and light colours that keep the ice bright. */
 import * as THREE from '../vendor/three.module.min.js';
+import { buildArenaDetail, updateArenaDetail, setArenaCelebration, ARENA_PROP_TYPES } from './arena-detail-props-lights-crowd-faces.js';
 
-export { HALL_ATMOSPHERES, buildHallAtmosphere, applyHallAtmosphere };
+export { HALL_ATMOSPHERES, buildHallAtmosphere, applyHallAtmosphere, updateArenaDetail, setArenaCelebration, ARENA_PROP_TYPES };
 
 /**
  * Per-hall atmosphere table. `sky` is the scene background colour, `skyTop` /
@@ -482,7 +483,7 @@ function buildHaNoiPillars() {
 
 // ------------------------------------------------------------------ public API
 /** Build the backdrop + hall dressing group for `hallId` (unknown ids fall back to Đà Lạt). */
-function buildHallAtmosphere(hallId) {
+function buildHallAtmosphere(hallId, score) {
   const hall = hallFor(hallId);
   const g = new THREE.Group();
   g.name = `hall-atmosphere-${hall.id}`;
@@ -491,6 +492,11 @@ function buildHallAtmosphere(hallId) {
   else if (hall.id === 'ha-noi') g.add(buildHaNoiPillars());
   else if (hall.id === 'hue') g.add(buildLanterns(0.16));
   else if (hall.id === 'cuu-long') g.add(buildLanterns(0.14));
+  // B2 crowd + B3 arena detail (faces, truss/spots, LED, jumbotron, props).
+  const detail = buildArenaDetail(hall.id, score);
+  g.add(detail);
+  g.userData.arenaDetail = detail;
+  g.userData.propTypes = detail.userData.propTypes;
   return g;
 }
 

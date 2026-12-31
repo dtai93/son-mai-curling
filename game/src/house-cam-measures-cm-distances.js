@@ -5,13 +5,14 @@ import { SHEET, PALETTE } from './config.js';
 export { measureStoneCm, measureHouseStones, drawHouseCamOverlay };
 
 /** House Cam picture-in-picture rectangle in 1280x800 frame pixels (spec M3). */
-export const HOUSE_PIP_RECT = Object.freeze({ x: 960, y: 64, w: 300, h: 200 });
+export const HOUSE_PIP_RECT = Object.freeze({ x: 984, y: 64, w: 280, h: 180 });
 
 /**
  * Orthographic house frustum half-height in metres (spec section 5: 2.6 m).
- * The half-width is derived from the 300x200 PiP aspect (2.6 * 1.5 = 3.9 m)
+ * The half-width is derived from the 280x180 PiP aspect (2.6 * 14/9 m)
  * instead of the square 2.6 m in the spec table, so rendering into the
- * 300x200 viewport does not stretch the house rings 1.5x horizontally.
+ * 280x180 viewport does not stretch the house rings horizontally.
+ * PiP is the spec maximum 280x180, top-right, clear of the call strip.
  * One uniform pixels-per-metre scale then serves both axes, and the
  * projection helpers below line up exactly with the rendered PiP.
  */
@@ -130,6 +131,17 @@ function roundedRectPath(g, x, y, w, h, r) {
   g.closePath();
 }
 
+/** Largest font size <= size at which the whole string fits maxW (no truncation). */
+function fitFont(g, str, size, maxW) {
+  let fitted = size;
+  g.font = `bold ${fitted}px system-ui, sans-serif`;
+  while (fitted > 12 && g.measureText(str).width > maxW) {
+    fitted -= 0.5;
+    g.font = `bold ${fitted}px system-ui, sans-serif`;
+  }
+  return fitted;
+}
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -138,7 +150,7 @@ function clamp(v, lo, hi) {
  * Draw the House Cam HUD overlay on a 2D canvas context: rounded lacquer
  * frame with gold border, "HOUSE CAM" title, measure lines from the button
  * to the two nearest stones with team-coloured rings, rank chips, and the
- * cm summary pill. The PiP scene itself is rendered underneath (WebGL
+ * cm summary pill (whole line, shrink-to-fit). The PiP scene itself is rendered underneath (WebGL
  * viewport or render target); this only draws on top and never clears.
  * Returns layout data for the sidecar: rect, summary and per-stone measures
  * with pixel endpoints. All text is bold 16px or larger.
@@ -220,7 +232,7 @@ function drawHouseCamOverlay(g, stones, options = {}) {
 
   // Title pill, top-left inside the frame.
   if (title) {
-    g.font = 'bold 17px system-ui, sans-serif';
+    fitFont(g, title, 17, rect.w - 40);
     const w = g.measureText(title).width + 24;
     roundedRectPath(g, rect.x + 8, rect.y + 8, w, 26, 13);
     g.fillStyle = 'rgba(122,23,18,0.9)';
@@ -233,8 +245,9 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.fillText(title, rect.x + 20, rect.y + 22);
   }
 
-  // Cm summary pill along the bottom inside the frame.
-  g.font = 'bold 18px system-ui, sans-serif';
+  // Cm summary pill along the bottom inside the frame; the whole
+  // measure line always fits by shrinking, never by truncating.
+  fitFont(g, summary, 18, rect.w - 36);
   roundedRectPath(g, rect.x + 8, rect.y + rect.h - 34, rect.w - 16, 26, 13);
   g.fillStyle = 'rgba(122,23,18,0.9)';
   g.fill();

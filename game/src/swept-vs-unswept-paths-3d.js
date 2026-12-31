@@ -1,4 +1,4 @@
-/** Swept vs unswept paths in 3D: solid gold ribbon where sweeping carried the stone, white dashes where it would have died. */
+/** Swept vs unswept paths in 3D: solid gold ribbon where sweeping carried the stone, white dashes where it would have died, on-ice path tags with leader lines, and the v7 Monte-Carlo landing forecast fan (contours, samples, mean) for the aim shot. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { mulberry32 } from './random.js';
@@ -9,6 +9,7 @@ export {
   buildBrushFrostSwath3D,
   buildSweptVsUnsweptPaths3D,
   updateSweptVsUnsweptPaths3D,
+  buildForecastFan3D,
   buildPathLabelSprite,
   SWEPT_WIDTH_M,
   UNSWEPT_WIDTH_M,
@@ -89,11 +90,7 @@ function buildSweptPath3D(points, opts = {}) {
   group.add(ribbon);
   addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
 
-  if (opts.label) {
-    const label = buildPathLabelSprite('SWEPT', '#8A5E00', '#FFF3CF');
-    label.position.set(pts[pts.length - 1].x, 0.32, pts[pts.length - 1].y + 0.45);
-    group.add(label);
-  }
+  if (opts.label) addIceTag(group, pts, 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);
   return group;
 }
 
@@ -159,11 +156,7 @@ function buildUnsweptPath3D(points, opts = {}) {
     addEndCaps(group, dash, (opts.widthM || UNSWEPT_WIDTH_M) / 2, material, mesh.position.y, 8);
   }
 
-  if (opts.label) {
-    const label = buildPathLabelSprite('UNSWEPT', '#1F5FBF', '#FFFFFF');
-    label.position.set(pts[pts.length - 1].x, 0.32, pts[pts.length - 1].y - 0.45);
-    group.add(label);
-  }
+  if (opts.label) addIceTag(group, pts, 'UNSWEPT', '#1F5FBF', '#FFFFFF', opts.labelSide || -1);
   return group;
 }
 
@@ -258,7 +251,12 @@ function buildPathLabelSprite(text, ink = '#2B1B12', paper = '#FFF8EC') {
         g.fill();
         g.stroke();
         g.fillStyle = ink;
-        g.font = 'bold 34px system-ui, sans-serif';
+        let fontPx = 34;
+        g.font = `bold ${fontPx}px system-ui, sans-serif`;
+        while (fontPx > 13 && g.measureText(String(text)).width > 232) {
+          fontPx -= 1;
+          g.font = `bold ${fontPx}px system-ui, sans-serif`;
+        }
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText(String(text), 128, 34);
@@ -270,9 +268,10 @@ function buildPathLabelSprite(text, ink = '#2B1B12', paper = '#FFF8EC') {
     tex = null;
   }
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: tex || undefined,
+    ...(tex ? { map: tex } : {}),
     transparent: true,
     depthWrite: false,
+    depthTest: true,
   }));
   sprite.name = `path-label-${String(text).toLowerCase()}`;
   sprite.scale.set(1.5, 0.375, 1);
@@ -280,14 +279,197 @@ function buildPathLabelSprite(text, ink = '#2B1B12', paper = '#FFF8EC') {
   return sprite;
 }
 
+/**
+ * Landing forecast fan in 3D from Monte Carlo data (the exact object
+ * simulateLandingForecast returns, also stamped as state.landingForecast
+ * and plan.forecast): translucent 80%/50% contour ellipses on the ice,
+ * one dot per stop sample, a mean ring, and faint fan rays converging
+ * back toward the hack so the spread reads as a fan entering the house.
+ * opts: { origin:{x,y} (default hack 1.22,0), rayLengthM (default 8),
+ * label } — label adds an on-ice tag with the forecast label text.
+ * Empty group (userData.sampleCount 0) when no MC data is supplied;
+ * nothing is invented here.
+ */
+function buildForecastFan3D(forecast, opts = {}) {
+  const group = new THREE.Group();
+  group.name = 'landing-forecast-fan';
+  const samples = normalizePoints(forecast && forecast.samples);
+  const contours = ((forecast && forecast.contours) || [])
+    .map((c) => ({ level: c.level, points: normalizePoints(c.points) }))
+    .filter((c) => c.points.length >= 3);
+  const mean = forecast && forecast.mean && Number.isFinite(forecast.mean.x)
+    ? { x: forecast.mean.x, y: forecast.mean.y }
+    : samples.length
+      ? {
+        x: samples.reduce((a, p) => a + p.x, 0) / samples.length,
+        y: samples.reduce((a, p) => a + p.y, 0) / samples.length,
+      }
+      : null;
+  group.userData = {
+    kind: 'landing-forecast-fan',
+    sampleCount: samples.length,
+    contourLevels: contours.map((c) => c.level),
+    mean,
+    inHousePct: forecast && forecast.inHousePct != null ? forecast.inHousePct : null,
+    shotRockPct: forecast && forecast.shotRockPct != null ? forecast.shotRockPct : null,
+    label: (forecast && forecast.label) || '',
+  };
+  if (!samples.length && !contours.length) return group;
+
+  const origin = opts.origin && Number.isFinite(opts.origin.x)
+    ? { x: opts.origin.x, y: opts.origin.y || 0 }
+    : { x: 1.22, y: 0 };
+  const rayLen = opts.rayLengthM || 8;
+
+  // Fan rays: last rayLengthM of each origin->sample line, every 3rd sample.
+  const rayMat = new THREE.MeshBasicMaterial({
+    color: '#F2C14E', transparent: true, opacity: 0.30,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+  samples.forEach((sample, i) => {
+    if (i % 3 !== 0) return;
+    const dx = origin.x - sample.x;
+    const dy = origin.y - sample.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const back = Math.min(rayLen, len);
+    const start = { x: sample.x + (dx / len) * back, y: sample.y + (dy / len) * back };
+    const ray = new THREE.Mesh(ribbonGeometry([start, sample], 0.035), rayMat);
+    ray.name = 'forecast-fan-ray';
+    ray.position.y = 0.0064;
+    ray.renderOrder = 7;
+    group.add(ray);
+  });
+
+  // Contour fills (80% pale, 50% stronger) plus crisp outlines.
+  for (const contour of contours) {
+    const strong = contour.level <= 50;
+    const shape = new THREE.Shape(contour.points.map((pt) => new THREE.Vector2(pt.x, pt.y)));
+    const fill = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape),
+      new THREE.MeshBasicMaterial({
+        color: strong ? '#F2C14E' : '#FFE9A8',
+        transparent: true, opacity: strong ? 0.34 : 0.20,
+        depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    fill.name = `forecast-contour-${contour.level}`;
+    fill.rotation.x = Math.PI / 2;
+    fill.position.y = strong ? 0.0066 : 0.0065;
+    fill.renderOrder = 7;
+    group.add(fill);
+    const outline = new THREE.Mesh(
+      ribbonGeometry([...contour.points, contour.points[0]], strong ? 0.05 : 0.035),
+      new THREE.MeshBasicMaterial({
+        color: strong ? '#B3261E' : '#C9A227',
+        transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    outline.name = `forecast-contour-${contour.level}-outline`;
+    outline.position.y = 0.0072;
+    outline.renderOrder = 8;
+    group.add(outline);
+  }
+
+  // Sample dots and the mean ring.
+  const dotMat = new THREE.MeshBasicMaterial({
+    color: '#B3261E', transparent: true, opacity: 0.85,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+  for (const sample of samples) {
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.055, 14), dotMat);
+    dot.name = 'forecast-sample';
+    dot.rotation.x = -Math.PI / 2;
+    dot.position.set(sample.x, 0.0074, sample.y);
+    dot.renderOrder = 8;
+    group.add(dot);
+  }
+  if (mean) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.30, 0.38, 36),
+      new THREE.MeshBasicMaterial({
+        color: '#B3261E', transparent: true, opacity: 0.95,
+        depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    ring.name = 'forecast-mean-ring';
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(mean.x, 0.0076, mean.y);
+    ring.renderOrder = 8;
+    group.add(ring);
+  }
+
+  if (opts.label && group.userData.label && mean) {
+    const tag = buildPathLabelSprite(group.userData.label, '#8A5E00', '#FFF3CF');
+    tag.scale.set(2.4, 0.6, 1);
+    tag.position.set(mean.x, 0.16, mean.y + (mean.y >= 0 ? 1.15 : -1.15));
+    group.add(tag);
+  }
+  return group;
+}
+
+/**
+ * On-ice path tag: label sprite low over the ice beside the path at
+ * ~72% of its length, offset perpendicular to the outer side, with a
+ * flat leader ribbon from the tag to the path point it names. Depth
+ * testing stays on, so people/stones occlude the tag instead of the
+ * tag painting over them.
+ */
+function addIceTag(group, pts, text, ink, paper, sideSign) {
+  let total = 0;
+  const arcs = pts.map((pt, i) => {
+    if (i > 0) total += Math.hypot(pt.x - pts[i - 1].x, pt.y - pts[i - 1].y);
+    return total;
+  });
+  const target = total * 0.72;
+  let idx = arcs.findIndex((a) => a >= target);
+  if (idx < 1) idx = pts.length - 1;
+  const anchor = pts[idx];
+  const prev = pts[Math.max(0, idx - 1)];
+  const next = pts[Math.min(pts.length - 1, idx + 1)];
+  let tx = next.x - prev.x;
+  let tz = next.y - prev.y;
+  const len = Math.hypot(tx, tz) || 1;
+  tx /= len;
+  tz /= len;
+  const side = sideSign < 0 ? -1 : 1;
+  const tagPos = {
+    x: anchor.x + (-tz) * 0.85 * side,
+    y: Math.max(-2.15, Math.min(2.15, anchor.y + tx * 0.85 * side)),
+  };
+  const leader = new THREE.Mesh(
+    ribbonGeometry([tagPos, anchor], 0.035),
+    new THREE.MeshBasicMaterial({
+      color: ink, transparent: true, opacity: 0.9,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  leader.name = `path-tag-leader-${text.toLowerCase()}`;
+  leader.position.y = 0.008;
+  leader.renderOrder = 9;
+  group.add(leader);
+  const label = buildPathLabelSprite(text, ink, paper);
+  label.scale.set(1.15, 0.29, 1);
+  label.position.set(tagPos.x, 0.14, tagPos.y);
+  label.userData = { kind: 'path-tag', text, anchor: { ...anchor }, sheet: { ...tagPos } };
+  group.add(label);
+}
+
 // ------------------------------------------------------------------ bundle
 
 function rebuildBundle(group, data, opts) {
   clearChildren(group);
-  const swept = buildSweptPath3D(data.sweptPoints || [], opts.swept || {});
-  const unswept = buildUnsweptPath3D(data.unsweptPoints || [], opts.unswept || {});
+  const swept = buildSweptPath3D(data.sweptPoints || [],
+    { label: !!data.labelPaths, ...(opts.swept || {}) });
+  const unswept = buildUnsweptPath3D(data.unsweptPoints || [],
+    { label: !!data.labelPaths, ...(opts.unswept || {}) });
   const swath = buildBrushFrostSwath3D(data.brushPoints || [], opts.brush || {});
-  group.add(swath, unswept, swept);
+  // Aim forecast fan from the same Monte Carlo data the cards price:
+  // data.forecast / data.landingForecast = simulateLandingForecast()
+  // result {samples, contours, mean, inHousePct, label}.
+  const forecast = buildForecastFan3D(
+    data.forecast || data.landingForecast || null, opts.forecast || {},
+  );
+  group.add(swath, unswept, swept, forecast);
   const sweptEnd = swept.userData.end;
   const unsweptEnd = unswept.userData.end;
   group.userData = {
@@ -295,6 +477,7 @@ function rebuildBundle(group, data, opts) {
     swept: swept.userData,
     unswept: unswept.userData,
     brush: swath.userData,
+    forecast: forecast.userData,
     endSeparationM: sweptEnd && unsweptEnd
       ? Math.hypot(
         sweptEnd.sheet.x - unsweptEnd.sheet.x,
@@ -308,7 +491,15 @@ function bundleSignature(data) {
   const sig = (value) => normalizeSegments(value)
     .map((pts) => pts.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';'))
     .join('|');
-  return [sig(data.sweptPoints), sig(data.unsweptPoints), sig(data.brushPoints)].join('\n');
+  const fc = data.forecast || data.landingForecast;
+  const fcSig = fc ? [
+    sig(fc.samples || []),
+    (fc.contours || []).map((c) => `${c.level}:${sig(c.points || [])}`).join('|'),
+    fc.mean ? `${fc.mean.x},${fc.mean.y}` : '',
+    fc.label || '',
+  ].join(';') : '';
+  return [sig(data.sweptPoints), sig(data.unsweptPoints), sig(data.brushPoints),
+    data.labelPaths ? 'labels' : '', fcSig].join('\n');
 }
 
 // ---------------------------------------------------------------- geometry

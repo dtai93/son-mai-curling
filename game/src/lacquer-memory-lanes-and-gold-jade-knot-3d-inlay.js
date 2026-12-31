@@ -1,10 +1,12 @@
-/** Gold-Jade Knot: glowing 3D lacquer inlay where gold and jade memory lanes cross; the fastest ice on the sheet. */
+/** Gold-Jade Knot: glowing 3D lacquer inlay where gold and jade memory lanes cross; the fastest ice on the sheet. Also renders the v7 lacquer inlay ice patches (mother-of-pearl +glide, eggshell +curl) from the actual game state tiles. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
+import { inlayTilesForState, INLAY_LEGEND } from './lacquer-inlay-ice.js';
 import { mulberry32 } from './random.js';
 
 export {
+  INLAY_LEGEND,
   buildLacquerLanes3D,
   updateLacquerLanes3D,
   knotWorldPositions,
@@ -23,6 +25,12 @@ const KNOT_DISC_R_M = 0.7;
 const KNOT_GLOW_R_M = 1.0;
 const KNOT_GLOW_Y = 0.0055;
 const KNOT_DISC_Y = 0.0065;
+// Inlay patches sit over lanes/house discs, under paths (0.0068+) and knot.
+const INLAY_Y = 0.0058;
+const INLAY_STYLE = {
+  pearl: { color: '#F6D9E8', emissive: '#E8A9C8', rim: '#C9A227', seed: 0x9ea1 },
+  eggshell: { color: '#FFF3D6', emissive: '#E8D9B0', rim: '#B3261E', seed: 0xe665 },
+};
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
 const LANE_STYLE = {
@@ -106,6 +114,21 @@ function disposeLacquerLanes3D(group) {
   group.userData.knots = [];
   group.userData.lanes = [];
   group.userData.pulse = [];
+  group.userData.inlays = [];
+}
+
+/** Inlay tiles from state: preset inlayTiles/inlays win, else derive
+ * from seed/end/wear exactly as physics does (inlayTilesForState).
+ * A bare lane array or a staged {lanes,knots} object without tiles,
+ * seed or end yields no patches rather than invented ones: callers
+ * staging lanes must pass inlayTiles through (see report hook). */
+function inlayTilesOf(stateOrLanes) {
+  if (!stateOrLanes || Array.isArray(stateOrLanes)) return [];
+  const preset = Array.isArray(stateOrLanes.inlayTiles) ? stateOrLanes.inlayTiles
+    : Array.isArray(stateOrLanes.inlays) ? stateOrLanes.inlays : null;
+  const tiles = preset || inlayTilesForState(stateOrLanes);
+  return (tiles || []).filter((t) => t && Number.isFinite(t.x) && Number.isFinite(t.y)
+    && t.rx > 0 && t.ry > 0 && INLAY_STYLE[t.kind]);
 }
 
 // ------------------------------------------------------------------ build
@@ -168,6 +191,62 @@ function rebuild(group, stateOrLanes) {
       cap.name = `${ribbon.name}-cap`;
       group.add(cap);
     }
+  });
+
+  // v7 inlay patches: elliptical pearl/eggshell tiles on the ice,
+  // sized/rotated exactly as the physics tiles, with a coloured rim
+  // so each patch reads at broadcast distance. Legend is HUD-side:
+  // INLAY_LEGEND ("XÀ CỪ +GLIDE · VỎ TRỨNG +CURL").
+  const inlayTiles = inlayTilesOf(stateOrLanes);
+  inlayTiles.forEach((tile, index) => {
+    const style = INLAY_STYLE[tile.kind];
+    const material = new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      emissive: '#FFFFFF',
+      emissiveIntensity: 0.32,
+      roughness: tile.kind === 'pearl' ? 0.15 : 0.5,
+      metalness: tile.kind === 'pearl' ? 0.35 : 0.05,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+      side: THREE.DoubleSide,
+    });
+    const tex = inlayTexture(tile.kind);
+    if (tex) {
+      material.map = tex;
+      material.emissiveMap = tex;
+    } else {
+      material.color.set(style.color);
+      material.emissive.set(style.emissive);
+    }
+    const patch = new THREE.Mesh(new THREE.CircleGeometry(1, 40), material);
+    patch.name = `inlay-${tile.kind}-${tile.id || index}`;
+    patch.rotation.set(-Math.PI / 2, 0, -(tile.angle || 0));
+    patch.scale.set(tile.rx, tile.ry, 1);
+    patch.position.set(tile.x, INLAY_Y, tile.y);
+    patch.renderOrder = 4;
+    patch.receiveShadow = true;
+    patch.userData = {
+      kind: 'lacquer-inlay', inlayKind: tile.kind, id: tile.id,
+      x: tile.x, y: tile.y, rx: tile.rx, ry: tile.ry, angle: tile.angle || 0,
+    };
+    group.add(patch);
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(0.94, 1, 40),
+      new THREE.MeshBasicMaterial({
+        color: style.rim, transparent: true, opacity: 0.9,
+        depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    rim.name = `${patch.name}-rim`;
+    rim.rotation.copy(patch.rotation);
+    rim.scale.copy(patch.scale);
+    rim.position.set(tile.x, INLAY_Y + 0.0004, tile.y);
+    rim.renderOrder = 4;
+    group.add(rim);
   });
 
   knots.forEach((knot, index) => {
@@ -244,6 +323,21 @@ function rebuild(group, stateOrLanes) {
     rim.renderOrder = 6;
     knotGroup.add(rim);
 
+    // Bright outer ring so the knot centre reads even with the stone
+    // sitting on it and sweepers offset to the sides.
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(KNOT_DISC_R_M + 0.04, KNOT_DISC_R_M + 0.13, 56),
+      new THREE.MeshBasicMaterial({
+        color: '#FFF8EC', transparent: true, opacity: 0.85,
+        depthWrite: false, side: THREE.DoubleSide,
+      }),
+    );
+    halo.name = `gold-jade-knot-halo-${index}`;
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = KNOT_DISC_Y + 0.002;
+    halo.renderOrder = 6;
+    knotGroup.add(halo);
+
     group.add(knotGroup);
     pulseRefs.push({ braidMaterial, glowMaterial, glow });
   });
@@ -259,6 +353,10 @@ function rebuild(group, stateOrLanes) {
     points: lane.points.map((p) => ({ x: p.x, y: p.y })),
   }));
   group.userData.pulse = pulseRefs;
+  group.userData.inlays = inlayTiles.map((t) => ({
+    id: t.id, kind: t.kind, x: t.x, y: t.y, rx: t.rx, ry: t.ry, angle: t.angle || 0,
+  }));
+  group.userData.inlayLegend = inlayTiles.length ? INLAY_LEGEND : null;
 }
 
 /** Deterministic pulse: period 2.4 s, phase purely from timeSec. */
@@ -452,6 +550,54 @@ function braidTexture() {
   });
 }
 
+/** Pearl: iridescent pink/cream/gold flecks. Eggshell: cream crackle. */
+function inlayTexture(kind) {
+  const style = INLAY_STYLE[kind];
+  return canvasTexture(`inlay-${kind}`, 256, 256, (g, w, h) => {
+    const rand = mulberry32(style.seed);
+    g.fillStyle = style.color;
+    g.beginPath();
+    g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+    g.fill();
+    g.save();
+    g.beginPath();
+    g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+    g.clip();
+    if (kind === 'pearl') {
+      const hues = ['rgba(255,183,213,0.55)', 'rgba(183,240,255,0.5)',
+        'rgba(255,240,190,0.6)', 'rgba(220,200,255,0.45)', 'rgba(255,255,255,0.7)'];
+      for (let i = 0; i < 260; i++) {
+        g.fillStyle = hues[Math.floor(rand() * hues.length)];
+        g.beginPath();
+        g.ellipse(rand() * w, rand() * h, 4 + rand() * 16, 2 + rand() * 7,
+          rand() * Math.PI, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else {
+      // Crackle: pale shell shards separated by thin dark veins.
+      for (let i = 0; i < 90; i++) {
+        g.fillStyle = rand() < 0.5 ? 'rgba(255,251,238,0.8)' : 'rgba(240,222,182,0.8)';
+        const cx = rand() * w;
+        const cy = rand() * h;
+        const r = 8 + rand() * 22;
+        g.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + rand() * 0.5;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.fill();
+        g.strokeStyle = 'rgba(122,90,50,0.55)';
+        g.lineWidth = 1.4;
+        g.stroke();
+      }
+    }
+    g.restore();
+  });
+}
+
 /** Soft radial falloff for the additive glow disc. */
 function glowTexture() {
   return canvasTexture('knot-glow', 128, 128, (g, w, h) => {
@@ -491,6 +637,9 @@ function signatureOf(stateOrLanes) {
       .join(';');
     return `${lane.team}|${lane.ownerId}|${lane.age || 0}|${strengthOf(lane).toFixed(3)}|${pts}`;
   });
+  for (const t of inlayTilesOf(stateOrLanes)) {
+    parts.push(`inlay:${t.kind}:${t.x},${t.y},${t.rx},${t.ry},${t.angle || 0}`);
+  }
   // Staged-knot fallback must also invalidate the cached build.
   if (stateOrLanes && !Array.isArray(stateOrLanes) && Array.isArray(stateOrLanes.knots)) {
     parts.push(`knots:${stateOrLanes.knots.map((k) => `${k.x},${k.y}`).join(';')}`);

@@ -23,21 +23,30 @@ export { HOUSE_PIP_RECT };
 export const CAMERA_CYCLE_ORDER = Object.freeze(['broadcast', 'aim', 'house', 'replay']);
 
 /** Live-follow target clamp and per-frame lerp factor (spec section 5). */
-export const LIVE_FOLLOW = Object.freeze({ minTargetX: 14, maxTargetX: 33, lerp: 0.04 });
+export const LIVE_FOLLOW = Object.freeze({ minTargetX: 12, maxTargetX: 34, lerp: 0.04, stoneLeadX: 2 });
+
+/** Aim-screenshot thrower picture-in-picture (3D FIX1 B): hack delivery pose. */
+export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
 
 /**
- * Rig definitions, metres, Y up. Aim, replay and cup are the spec section 5
- * table values. Broadcast keeps the tuned M1/M2 cover values already in the
- * scene (pos 18.5,11,14, fov 35) instead of the table's starting values, so
- * the verified cover framing does not regress. House is the orthographic
- * top-down PiP camera; see house-cam-measures-cm-distances.js for why its
- * half-width is 3.9 m (300x200 aspect) rather than a square 2.6 m.
+ * Rig definitions, metres, Y up (3D FIX1 B/B2: closer, lower, sheet mostly
+ * left-to-right). Ray-sampled on the 1280x800 frame (ice plane X -2..42,
+ * Z -2.5..2.5, before UI exclusion): broadcast ice ~57%, house ~437 px wide,
+ * centre ~(873,371), far/near ice edges ~11/17 degrees from horizontal;
+ * aim-shot ice ~57%, house ~445 px, forecast path enters from the left edge;
+ * replay ice ~58%, house ~464 px; cup ice ~53%, house ~421 px. The old
+ * distant diagonal rigs (ice 14-23%) are gone. `aim` is the aim-screenshot
+ * house rig; live aiming keeps the interactive hack rig as `aim-live`.
+ * House is the orthographic top-down PiP camera; see
+ * house-cam-measures-cm-distances.js for its half-width.
  */
 export const CAMERA_RIGS = Object.freeze({
-  broadcast: Object.freeze({ type: 'perspective', pos: [18.5, 11, 14], target: [30, 0, 0], fov: 35 }),
-  aim: Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }), // tuned M5: thrower fully in frame at hack, house far end; spec table rig cropped the thrower,
-  replay: Object.freeze({ type: 'perspective', pos: [44.5, 9.0, 10.5], target: [33.5, 0.0, 0.0], fov: 40 }),
-  cup: Object.freeze({ type: 'perspective', pos: [19.0, 17.0, 21.0], target: [24.0, 0.0, -1.0], fov: 40 }),
+  broadcast: Object.freeze({ type: 'perspective', pos: [33.2, 6.75, 5.65], target: [34, 0.45, -0.1], fov: 40.5 }),
+  aim: Object.freeze({ type: 'perspective', pos: [33.7, 6.4, 5.7], target: [35, 0.3, -0.3], fov: 39 }),
+  'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
+  thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
+  replay: Object.freeze({ type: 'perspective', pos: [34, 6.85, 5.55], target: [34.8, 0.4, -0.1], fov: 39.5 }),
+  cup: Object.freeze({ type: 'perspective', pos: [33.5, 6.5, 6], target: [35, 0.3, -0.2], fov: 42 }),
   house: Object.freeze({
     type: 'orthographic',
     pos: [SHEET.teeX, 12, 0.001],
@@ -51,11 +60,21 @@ export const CAMERA_RIGS = Object.freeze({
   }),
 });
 
+/** Broadcast pos-minus-target offset; live follow keeps this exact offset. */
+export const BROADCAST_OFFSET = Object.freeze([
+  CAMERA_RIGS.broadcast.pos[0] - CAMERA_RIGS.broadcast.target[0],
+  CAMERA_RIGS.broadcast.pos[1] - CAMERA_RIGS.broadcast.target[1],
+  CAMERA_RIGS.broadcast.pos[2] - CAMERA_RIGS.broadcast.target[2],
+]);
+
 /** Shot name / alias -> rig id. Unknown names fall back to broadcast. */
 const RIG_ALIASES = {
   cover: 'broadcast',
   broadcast: 'broadcast',
   aim: 'aim',
+  'aim-shot': 'aim',
+  'aim-live': 'aim-live',
+  thrower: 'thrower',
   replay: 'replay',
   cup: 'cup',
   house: 'house',
@@ -78,13 +97,13 @@ function nextCameraId(current) {
   return CAMERA_CYCLE_ORDER[(i + 1) % CAMERA_CYCLE_ORDER.length];
 }
 
-function perspectiveRig(id, existingCamera) {
+function perspectiveRig(id, existingCamera, aspect = FRAME_W / FRAME_H) {
   const def = CAMERA_RIGS[id];
   const camera = existingCamera && existingCamera.isPerspectiveCamera
     ? existingCamera
-    : new THREE.PerspectiveCamera(def.fov, FRAME_W / FRAME_H, 0.1, 200);
+    : new THREE.PerspectiveCamera(def.fov, aspect, 0.1, 200);
   camera.fov = def.fov;
-  camera.aspect = FRAME_W / FRAME_H;
+  camera.aspect = aspect;
   camera.near = 0.1;
   camera.far = 200;
   camera.up.set(0, 1, 0);
@@ -108,17 +127,33 @@ export function broadcastCameraRig(existingCamera) {
   return perspectiveRig('broadcast', existingCamera);
 }
 
-/** Aim camera behind the hack, looking down the sheet to the house (spec section 5). */
+/** Aim-screenshot camera: whole house + landing-forecast fan entering left. */
 export function aimCameraRig(existingCamera) {
   return perspectiveRig('aim', existingCamera);
 }
 
-/** Replay camera behind the house looking back toward the hack (spec section 5). */
+/** Live-aiming camera behind the hack (interactive mouse aim, thrower visible). */
+export function aimLiveCameraRig(existingCamera) {
+  return perspectiveRig('aim-live', existingCamera);
+}
+
+/**
+ * Thrower PiP camera for the aim screenshot: hack delivery pose framed for
+ * THROWER_PIP_RECT (260x170 at x 12, y 64). Render with that viewport/scissor
+ * (WebGL y from bottom: FRAME_H - rect.y - rect.h); rig.pipRect carries it.
+ */
+export function throwerCameraRig(existingCamera) {
+  const rig = perspectiveRig('thrower', existingCamera, THROWER_PIP_RECT.w / THROWER_PIP_RECT.h);
+  rig.pipRect = { ...THROWER_PIP_RECT };
+  return rig;
+}
+
+/** Replay camera beside the house, sheet left-to-right, collision centred. */
 export function replayCameraRig(existingCamera) {
   return perspectiveRig('replay', existingCamera);
 }
 
-/** Cup arena-wide camera with stands and banner (spec section 5). */
+/** Cup camera beside the house; trophy/players staged on or beside the ice. */
 export function cupCameraRig(existingCamera) {
   return perspectiveRig('cup', existingCamera);
 }
@@ -169,13 +204,12 @@ function clampFollowX(x) {
 }
 
 /**
- * One live-follow step: broadcast camera whose target X lerps toward the
- * moving stone's X clamped to [14, 33] with factor 0.04 per frame (spec
- * section 5). Pass the previous rig (or its target X) to continue the lerp;
- * with no previous state the target starts at the broadcast target. Camera
- * position stays at the broadcast position, only the target pans.
- * The returned rig carries update(stone) for per-frame reuse without
- * reallocating the camera.
+ * One live-follow step (3D FIX1 B): the camera keeps the broadcast rig's
+ * exact offset from its target while the target X lerps (0.04/frame) toward
+ * stone X + lead, clamped to [12, 34] so the house stays in frame at the end
+ * of the delivery (house centre ~x 873 px at the clamp). Pass the previous
+ * rig (or its target X) to continue the lerp. Mouse picking raycasts through
+ * rig.camera, which is re-aimed every update, so picking follows the pan.
  */
 export function liveFollowCameraRig(stone, previous) {
   const prevTargetX = previous && Array.isArray(previous.target)
@@ -184,7 +218,12 @@ export function liveFollowCameraRig(stone, previous) {
   const rig = perspectiveRig('broadcast', previous && previous.camera);
   rig.id = 'live-follow';
   rig.name = 'live-follow';
-  rig.target = [prevTargetX, 0, 0];
+  rig.target = [prevTargetX, 0, CAMERA_RIGS.broadcast.target[2]];
+  rig.pos = [
+    rig.target[0] + BROADCAST_OFFSET[0],
+    BROADCAST_OFFSET[1],
+    rig.target[2] + BROADCAST_OFFSET[2],
+  ];
   rig.update = (nextStone) => updateLiveFollowRig(rig, nextStone);
   return updateLiveFollowRig(rig, stone);
 }
@@ -193,8 +232,13 @@ export function liveFollowCameraRig(stone, previous) {
 export function updateLiveFollowRig(rig, stone) {
   const x = stoneXOf(stone);
   if (x != null) {
-    rig.target[0] += (clampFollowX(x) - rig.target[0]) * LIVE_FOLLOW.lerp;
+    rig.target[0] += (clampFollowX(x + LIVE_FOLLOW.stoneLeadX) - rig.target[0]) * LIVE_FOLLOW.lerp;
   }
+  rig.pos = [
+    rig.target[0] + BROADCAST_OFFSET[0],
+    BROADCAST_OFFSET[1],
+    rig.target[2] + BROADCAST_OFFSET[2],
+  ];
   rig.camera.position.set(rig.pos[0], rig.pos[1], rig.pos[2]);
   rig.camera.lookAt(rig.target[0], rig.target[1], rig.target[2]);
   rig.camera.updateMatrixWorld(true);
@@ -202,8 +246,9 @@ export function updateLiveFollowRig(rig, stone) {
 }
 
 /**
- * Rig by name for shots and live play: 'cover'/'broadcast', 'aim', 'replay',
- * 'cup', 'house' (aliases 'house-top', 'house-ortho', 'pip') and
+ * Rig by name for shots and live play: 'cover'/'broadcast', 'aim' (screenshot
+ * house rig; 'aim-live' for interactive aiming), 'thrower' (aim PiP),
+ * 'replay', 'cup', 'house' (aliases 'house-top', 'house-ortho', 'pip') and
  * 'live-follow' (options: { stone, previous }). An existing camera of the
  * matching type is reused when passed as options.camera.
  */
@@ -211,6 +256,7 @@ function cameraRigFor(name, options = {}) {
   const id = resolveCameraId(name);
   if (id === 'live-follow') return liveFollowCameraRig(options.stone, options.previous);
   if (id === 'house') return houseOrthoCameraRig(options.camera);
+  if (id === 'thrower') return throwerCameraRig(options.camera);
   return perspectiveRig(id, options.camera);
 }
 

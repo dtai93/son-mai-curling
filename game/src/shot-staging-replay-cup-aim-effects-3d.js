@@ -207,14 +207,15 @@ function buildCup(state) {
   const ladder = (state.cup && state.cup.ladder) || [];
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0 };
 
-  // Podium by the near boards, foreground centre of the arena-wide shot.
-  const px = 25.5; const pz = 3.9;
+  // Podium beside the house on the near lacquer border, clear of stones
+  // and of the celebrating players behind the house (cup camera is close).
+  const px = 33.35; const pz = 2.5;
   const lacquerMat = std('#B3261E', 0.4, 0.08);
   const goldMat = std(GOLD, 0.22, 0.85, { emissive: GOLD_DEEP, emissiveIntensity: 0.28 });
-  group.add(box(3.4, 0.28, 2.2, lacquerMat, px, 0.14, pz));
-  group.add(box(2.6, 0.28, 1.7, std(LACQUER, 0.4, 0.08), px, 0.42, pz));
-  group.add(box(1.8, 0.3, 1.25, lacquerMat, px, 0.71, pz));
-  group.add(box(3.44, 0.07, 2.24, goldMat, px, 0.3, pz));
+  group.add(box(2.2, 0.22, 1.4, lacquerMat, px, 0.11, pz));
+  group.add(box(1.7, 0.22, 1.1, std(LACQUER, 0.4, 0.08), px, 0.33, pz));
+  group.add(box(1.2, 0.24, 0.8, lacquerMat, px, 0.56, pz));
+  group.add(box(2.24, 0.06, 1.44, goldMat, px, 0.24, pz));
 
   // Procedural gold trophy: lathe cup, stem, foot, twin handles, red gems.
   const trophy = new THREE.Group();
@@ -242,17 +243,17 @@ function buildCup(state) {
   const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), goldMat);
   star.position.y = 1.62;
   trophy.add(star);
-  trophy.scale.setScalar(1.35);
-  trophy.position.set(px, 0.86, pz);
+  trophy.scale.setScalar(0.68);
+  trophy.position.set(px, 0.68, pz);
   group.add(trophy);
-  const yawToCamera = Math.atan2(19 - px, 21 - pz);
-  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 2.7, 0.74, px - 0.35, 0.48, pz + 1.2, yawToCamera));
+  const yawToCamera = Math.atan2(34 - px, 6 - pz);
+  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.9, 0.52, px - 0.2, 0.36, pz + 0.78, yawToCamera));
 
   // Eight skip name plates along the far boards, facing the camera.
   ladder.slice(0, 8).forEach((entry, i) => {
-    const x = 7.5 + i * 4.55;
-    group.add(box(3.9, 0.78, 0.1, std(LACQUER, 0.45, 0.05), x, 0.95, -2.86));
-    group.add(plate([entry.name, entry.result], 3.8, 0.7, x, 0.95, -2.79));
+    const x = 27.6 + i * 1.78;
+    group.add(box(1.68, 0.52, 0.1, std(LACQUER, 0.45, 0.05), x, 0.62, -2.86));
+    group.add(plate([entry.name, entry.result], 1.6, 0.46, x, 0.62, -2.79));
     info.skipPlates += 1;
   });
 
@@ -305,46 +306,10 @@ function buildCup(state) {
 /* -------------------------------- aim --------------------------------- */
 
 function buildAim(state) {
-  const group = new THREE.Group();
-  group.name = 'shot-staging-aim';
-  const info = { forecastPoints: 0, arrowheads: 0 };
-  let points = [];
-  try {
-    points = predictShotTrajectory({
-      x: SHEET.hackX, y: 0,
-      aimY: state.aimY == null ? -1.3 : state.aimY,
-      weight: state.weight == null ? 0.39 : state.weight,
-      spin: state.spin == null ? 1 : state.spin,
-      sweep: 0,
-    }) || [];
-  } catch (e) { points = []; }
-  if (points.length > 2) {
-    group.add(ribbon(points, 0.34, 0.03, basic(GOLD, 0.32)));
-    group.add(ribbon(points, 0.17, 0.045, std(GOLD, 0.3, 0.2, { emissive: GOLD_DEEP, emissiveIntensity: 0.7 })));
-    group.add(ribbon(points, 0.07, 0.06, basic(CREAM, 0.95), { period: 6, on: 3 }));
-    info.forecastPoints = points.length;
-    // Arrowheads marching down the forecast line.
-    for (let i = 0; i < 7; i++) {
-      const at = points[Math.floor(((i + 1) / 8) * (points.length - 1))];
-      const next = points[Math.min(points.length - 1, Math.floor(((i + 1) / 8) * (points.length - 1)) + 2)];
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.17, 0.5, 4),
-        std('#D7263D', 0.35, 0.1, { emissive: '#D7263D', emissiveIntensity: 0.35 }),
-      );
-      cone.rotation.x = Math.PI / 2;
-      cone.rotation.z = Math.atan2(next.y - at.y, next.x - at.x) - Math.PI / 2;
-      cone.scale.y = 1;
-      cone.position.set(at.x, 0.07, at.y);
-      group.add(cone);
-      info.arrowheads += 1;
-    }
-    // Target ring where the forecast stops.
-    const end = points[points.length - 1];
-    group.add(flatRing(0.5, 0.04, basic('#D7263D', 0.95), end.x, 0.04, end.y));
-    group.add(flatRing(0.72, 0.02, basic(GOLD, 0.9), end.x, 0.035, end.y));
-    info.forecastEnd = { x: end.x, y: end.y };
-  }
-  return { group, info };
+  // Landing forecast fan + exact line are drawn by swept-vs-unswept-paths
+  // from state.landingForecast; a second ribbon here only cluttered it.
+  void state;
+  return { group: new THREE.Group(), info: { forecastPoints: 0, arrowheads: 0 } };
 }
 
 /** Build the frozen staging group for a shot scene (empty for cover/live). */
@@ -363,8 +328,11 @@ function panel(g, x, y, w, h, alpha = 0.94) {
   g.beginPath(); g.roundRect(x, y, w, h, 12); g.fill();
   g.strokeStyle = GOLD_DEEP; g.lineWidth = 2.5; g.stroke();
 }
+let drawnTexts = [];
 function text(g, value, x, y, size, color = '#F2D16B', align = 'center', weight = 'bold') {
   g.font = `${weight} ${size}px system-ui, sans-serif`;
+  drawnTexts.push({ text: String(value), x, y, size,
+    w: g.measureText(String(value)).width, align });
   g.fillStyle = color;
   g.textAlign = align;
   g.textBaseline = 'middle';
@@ -456,7 +424,7 @@ function drawVietnamTourMap(g, addRect, out) {
  * Returns layout rects, tags and extra opaque area (px^2) for ice fraction.
  */
 function drawShotStagingHud(g, state, project) {
-  const out = { rects: [], tags: [], opaqueArea: 0 };
+  const out = { rects: [], tags: [], opaqueArea: 0, texts: drawnTexts = [] };
   if (!g || !state) return out;
   const addRect = (name, x, y, w, h, countsArea = true) => {
     out.rects.push({ name, x, y, w, h, opaque: 1 });
@@ -474,26 +442,7 @@ function drawShotStagingHud(g, state, project) {
       535, 122, 16, CREAM);
     addRect('grade-toast', 300, 64, 470, 72);
     out.tags.push({ text: grade, x: 300, y: 64, w: 470, h: 72 });
-    if (project) {
-      const tagAt = (label, wx, wz, dy) => {
-        const p = project(wx, 0.1, wz);
-        if (!p || p.behind) return;
-        g.font = 'bold 15px system-ui, sans-serif';
-        const w = g.measureText(label).width + 18;
-        const x = Math.max(8, Math.min(1272 - w, p.x - w / 2));
-        const y = Math.max(58, Math.min(712, p.y + dy));
-        g.fillStyle = 'rgba(122,23,18,0.92)';
-        g.beginPath(); g.roundRect(x, y, w, 26, 7); g.fill();
-        g.strokeStyle = GOLD_DEEP; g.lineWidth = 2; g.stroke();
-        text(g, label, x + w / 2, y + 14, 15);
-        out.tags.push({ text: label, x, y, w, h: 26 });
-      };
-      for (const pose of (state.analysis && state.analysis.beforeGhosts) || []) {
-        tagAt('BEFORE', pose.x, pose.y, 26);
-        const now = (state.stones || []).find((s) => s.id === pose.id);
-        if (now) tagAt('AFTER', now.x, now.y, 26);
-      }
-    }
+    void project; // single BEFORE/AFTER legend lives in the HUD
   }
 
   if (state.shotName === 'cup') {
@@ -507,18 +456,19 @@ function drawShotStagingHud(g, state, project) {
     addRect('final-banner', 360, 60, 540, 62);
     out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 360, y: 60, w: 540, h: 62 });
 
-    // Final scoreboard panel replaces the live call card (same rect).
-    panel(g, 1030, 64, 238, 342, 1);
-    text(g, 'FINAL SCORE', 1149, 92, 24);
-    text(g, `${totals.hong} – ${totals.bach}`, 1149, 128, 40, CREAM);
-    text(g, 'HỒNG HẠC · BẠCH NGỌC', 1149, 158, 18, CREAM);
+    // Final scoreboard as a horizontal strip above the footer (no
+    // right-hand column covering the house in the close cup camera).
+    panel(g, 176, 652, 1092, 92, 1);
+    text(g, 'FINAL SCORE', 196, 682, 20, '#F2D16B', 'left');
+    text(g, `${totals.hong} – ${totals.bach}`, 196, 718, 38, CREAM, 'left');
+    text(g, 'HỒNG · BẠCH', 330, 682, 18, CREAM, 'left');
+    text(g, 'TẾT CUP 2027', 330, 714, 20, '#F2D16B', 'left');
     (state.endScores || []).slice(0, 8).forEach((end, i) => {
-      const y = 188 + i * 23;
-      text(g, `END ${i + 1}`, 1062, y, 19, CREAM, 'left');
-      text(g, `${end.hong} – ${end.bach}`, 1236, y, 19, '#F2D16B', 'right');
+      const cx = 590 + i * 84;
+      text(g, `END ${i + 1}`, cx, 682, 16, CREAM);
+      text(g, `${end.hong} – ${end.bach}`, cx, 716, 24, '#F2D16B');
     });
-    text(g, 'TẾT CUP 2027', 1149, 384, 19);
-    addRect('final-scoreboard', 1030, 64, 238, 342, false);
+    addRect('final-scoreboard', 176, 652, 1092, 92);
 
     // Eight-skip roster strip as the single celebratory footer,
     // inside the hint-bar band: the cup shot needs no gameplay

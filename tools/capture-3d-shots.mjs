@@ -210,7 +210,10 @@ function validateLayout(shot, layout) {
   }
   if (!Array.isArray(layout.stones) || !layout.stones.length) bad('stones');
   for (const stone of layout.stones) {
-    if (!stone.team || !stone.screen || !stone.bbox) bad(`stone ${stone.id} team/screen/bbox`);
+    if (!stone.team || !stone.screen) bad(`stone ${stone.id} team/screen`);
+    const offFrame = stone.screen.behind || stone.screen.x < 0 || stone.screen.x > FRAME_W
+      || stone.screen.y < 0 || stone.screen.y > FRAME_H;
+    if (!stone.bbox && !offFrame) bad(`stone ${stone.id} bbox`);
   }
   if (!Array.isArray(layout.people) || !layout.people.length) bad('people');
   for (const person of layout.people) {
@@ -231,13 +234,24 @@ function validateLayout(shot, layout) {
   if (!Array.isArray(paths.sweptPoints) || !Array.isArray(paths.unsweptPoints)) bad('paths swept/unswept points');
   if ((shot === 'cover' || shot === 'replay')) {
     const rect = layout.pip && layout.pip.rect;
-    if (!rect || rect.w !== 300 || rect.h !== 200) bad('pip rect 300x200');
+    if (!rect || rect.x !== 984 || rect.y !== 64 || rect.w !== 280 || rect.h !== 180) bad('pip rect 984,64 280x180');
   } else if (!('pip' in layout)) bad('pip');
+  if (shot === 'aim') {
+    const r = layout.throwerPip || {};
+    if (r.x !== 12 || r.y !== 64 || r.w !== 260 || r.h !== 170) bad('thrower pip 12,64 260x170');
+  }
   const uiNames = (layout.ui || []).map((rect) => rect.name);
-  for (const name of ['scoreboard', 'call-card', 'hint-bar', 'legend']) {
+  for (const name of ['scoreboard', 'hint-bar']) {
     if (!uiNames.includes(name)) bad(`ui ${name}`);
   }
+  if (shot !== 'cup' && !uiNames.includes('call-card')) bad('ui call-card');
+  if ((shot === 'cover' || shot === 'aim') && !uiNames.includes('legend')) bad('ui legend');
+  if (shot === 'replay' && !uiNames.includes('replay-legend')) bad('ui replay-legend');
   if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
+  if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');
+  if (!Array.isArray(layout.propTypes) || new Set(layout.propTypes).size < 8) bad('propTypes >=8');
+  if (!Number.isFinite(layout.actualIceFraction)) bad('actualIceFraction');
+  if (!Array.isArray(layout.texts) || !layout.texts.length) bad('texts');
   if (!Array.isArray(layout.tags)) bad('tags');
   if (typeof layout.hall !== 'string' || !layout.hall) bad('hall id');
 }

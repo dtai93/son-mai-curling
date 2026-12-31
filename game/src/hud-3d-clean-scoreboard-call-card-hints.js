@@ -1,4 +1,4 @@
-/** Clean 3D HUD overlay: lacquer scoreboard bar, cover story banner, right call card with plan win % and rival read, swept-path legend and one-row hint bar, reporting its opaque UI rects and honest ice fraction. */
+/** Clean 3D HUD overlay: lacquer scoreboard bar, cover story banner, horizontal call strip (three plans, KHÓI read, win graph) above the hint bar, swept/inlay or single replay legend, replay commentator bubble and one-row hint bar. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
 export { drawHud3D, coveredArea };
 
@@ -7,9 +7,11 @@ export const HUD_LAYOUT = Object.freeze({
   grid: 8,
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 52 }),
   banner: Object.freeze({ y: 60, h: 40, minW: 440, maxW: 640 }),
-  pip: Object.freeze({ x: 960, y: 64, w: 300, h: 200 }),
-  callCard: Object.freeze({ x: 1030, w: 238, alpha: 0.82, yNoPip: 64, yWithPip: 276 }),
-  legend: Object.freeze({ x: 12, w: 308, wInlays: 380, h: 40, hInlays: 64, bottomGap: 8 }),
+  pip: Object.freeze({ x: 984, y: 64, w: 280, h: 180 }),
+  // Horizontal strip just above the hint bar: x 8..1272, height 88.
+  callCard: Object.freeze({ x: 8, y: 668, w: 1264, h: 80, alpha: 0.94 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 392, wReplay: 472, h: 40, hInlays: 64, bottomGap: 8 }),
+  bubble: Object.freeze({ x: 12, y: 64, w: 284, h: 88 }),
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
@@ -52,21 +54,63 @@ function setFont(g, size, weight = 700) {
   g.font = `${weight} ${size}px ${SANS}`;
 }
 
-/** Truncate with an ellipsis at the current font; never shrink below the readable size. */
-function fit(g, text, maxW) {
-  const s = String(text == null ? '' : text);
-  if (!g || g.measureText(s).width <= maxW) return s;
-  let out = s;
-  while (out.length > 1 && g.measureText(`${out}…`).width > maxW) out = out.slice(0, -1);
-  return `${out.trimEnd()}…`;
+// Every string drawn by drawHud3D, for the no-truncation / overflow gate.
+let drawnTexts = [];
+
+/** Largest size <= size (floor 12) at which the whole string fits maxW. */
+function fitSize(g, s, size, weight, maxW) {
+  let fitted = size;
+  setFont(g, fitted, weight);
+  while (fitted > 12 && g.measureText(s).width > maxW) {
+    fitted -= 0.5;
+    setFont(g, fitted, weight);
+  }
+  return fitted;
 }
 
 function text(g, s, x, y, size, color, align = 'left', weight = 700, maxW = Infinity) {
-  setFont(g, size, weight);
+  const str = String(s == null ? '' : s);
+  const fitted = maxW === Infinity ? size : fitSize(g, str, size, weight, maxW);
+  setFont(g, fitted, weight);
   g.fillStyle = color;
   g.textAlign = align;
   g.textBaseline = 'alphabetic';
-  g.fillText(maxW === Infinity ? String(s) : fit(g, s, maxW), x, y);
+  const w = g.measureText(str).width;
+  drawnTexts.push({ text: str, x, y, size: fitted, w, align });
+  g.fillText(str, x, y);
+  return w;
+}
+
+/** Word-wrap to at most maxLines lines at the given size; last line shrinks to fit. */
+function wrapLines(g, s, size, weight, maxW, maxLines = 2) {
+  const words = String(s == null ? '' : s).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  setFont(g, size, weight);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const trial = line ? `${line} ${word}` : word;
+    if (line && g.measureText(trial).width > maxW && lines.length < maxLines - 1) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = trial;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, maxLines);
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** First candidate rect that clears every avoid rect; else the first candidate. */
+function placeClear(candidates, avoid) {
+  for (const cand of candidates) {
+    if (!avoid.some((r) => rectsOverlap(cand, r))) return cand;
+  }
+  return candidates[0];
 }
 
 /** Per-end rows as [{hong, bach}] from endScores or scoreByEnd in any of their shapes. */
@@ -127,9 +171,9 @@ function hallOf(state, opts) {
 
 function plansOf(state, winPct) {
   const fallback = [
-    { id: 'come', name: 'COME-AROUND', win: winPct, summary: 'curl behind cover · shot rock' },
-    { id: 'takeout', name: 'TAKEOUT', win: clamp(winPct - 9, 1, 99), summary: 'remove the shot rock · open house' },
-    { id: 'freeze', name: 'FREEZE', win: clamp(winPct - 17, 1, 99), summary: 'sit on the shot rock · steal stays' },
+    { id: 'come', name: 'COME-AROUND', win: winPct, summary: 'curl behind cover' },
+    { id: 'takeout', name: 'TAKEOUT', win: clamp(winPct - 9, 1, 99), summary: 'remove the shot rock' },
+    { id: 'freeze', name: 'FREEZE', win: clamp(winPct - 17, 1, 99), summary: 'sit on the shot rock' },
   ];
   const supplied = Array.isArray(state.planOutcomes) ? state.planOutcomes : [];
   const plans = supplied.slice(0, 3).map((p) => {
@@ -141,11 +185,17 @@ function plansOf(state, winPct) {
         ? `removes ${p.removes == null ? 1 : p.removes} · ${p.stopCm} cm from tee`
         : `${p.stopCm} cm from tee · lying ${p.lying == null ? 0 : p.lying}`;
     }
+    const fc = p.forecast && typeof p.forecast === 'object' ? p.forecast : null;
+    const inHouse = p.inHousePct != null ? p.inHousePct
+      : fc && fc.inHousePct != null ? fc.inHousePct : null;
+    const forecast = p.forecastLabel || (inHouse != null
+      ? `${Math.round(inHouse <= 1 ? inHouse * 100 : inHouse)}% IN HOUSE` : '');
     return {
       id,
       name: PLAN_NAMES[id] || String(p.name || id || 'CALL').toUpperCase(),
       win: clamp(Math.round(num(win, winPct)), 0, 100),
       summary: summary || (fallback.find((f) => f.id === id) || {}).summary || '',
+      forecast,
       selected: !!p.selected || id === state.callId || id === state.selectedPlanId,
     };
   });
@@ -216,6 +266,43 @@ function featureChipsOf(state, opts) {
     .filter(Boolean);
 }
 
+/** Commentator line for the replay bubble, from real v7 commentary state. */
+function commentaryTextOf(state, opts) {
+  const raw = opts.commentary || state.commentaryCall || state.commentary;
+  if (typeof raw === 'string' && raw) return raw;
+  if (raw && typeof raw.text === 'string' && raw.text) return raw.text;
+  const removed = (state.analysis && state.analysis.removed) || 0;
+  if (removed >= 2) return 'Ăn trọn! Hai viên một cú! · Clean double!';
+  if (removed === 1) return 'Tiễn viên kia đi! · Takeout nailed!';
+  return '';
+}
+
+/**
+ * Normalise opts.coverTags into [{text, anchor:{x,y}, prefer}] entries.
+ * Accepts an array of {text,label, anchor|point|screen:{x,y}, prefer}
+ * or an object {knot:{x,y}, swept:{x,y}, unswept:{x,y}} of screen
+ * anchors (projected by the caller, who owns the camera). Tags are
+ * placed on the ice beside their anchor with a leader line, clear of
+ * opts.avoidRects (house / stone / knot / people screen rects).
+ */
+function coverTagsOf(opts) {
+  const raw = opts.coverTags;
+  if (!raw) return [];
+  const entries = Array.isArray(raw) ? raw : [
+    raw.knot && { text: 'LACQUER LANE: +GLIDE', anchor: raw.knot, prefer: 'above' },
+    raw.swept && { text: 'SWEPT', anchor: raw.swept, prefer: 'below' },
+    raw.unswept && { text: 'UNSWEPT', anchor: raw.unswept, prefer: 'below' },
+  ].filter(Boolean);
+  return entries.map((e) => {
+    const a = e.anchor || e.point || e.screen || e;
+    return {
+      text: String(e.text || e.label || ''),
+      anchor: { x: num(a.x, 0), y: num(a.y, 0) },
+      prefer: e.prefer || 'above',
+    };
+  }).filter((e) => e.text);
+}
+
 /** Weighted union area of the UI rects (coordinate compression), so overlaps are never double-counted. */
 function coveredArea(rects) {
   const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
@@ -239,10 +326,17 @@ function coveredArea(rects) {
 
 /**
  * Draw the clean HUD on the 2D overlay canvas `g` (1280x800).
- * opts: { cover|shot, hallName, hallId, pip, pipRect, banner, features, shotClock }
- * Returns { uiRects: [{name,x,y,w,h,opaque}], iceFraction, hallId, winPct },
- * where opaque is the coverage weight (call card 0.82, everything else 1)
- * and iceFraction = 1 - weighted covered area / frame area.
+ * Call card is a horizontal strip x 8..1272, h 88, above the hint bar;
+ * nothing sits in a right-hand column below the House Cam PiP.
+ * opts: { cover|shot, hallName, hallId, pip, pipRect, banner, features,
+ * shotClock, avoidRects, coverTags, commentary }.
+ * avoidRects are screen rects UI must not cover (house polygon bbox,
+ * stone, knot, sweepers); legend, bubble and cover tags move to the
+ * first candidate clear of them. coverTags anchors are screen points
+ * projected by the caller (see coverTagsOf).
+ * Returns { uiRects, uiFreeFraction, iceFraction (alias), texts,
+ * hallId, winPct }; uiFreeFraction = 1 - weighted UI area / frame.
+ * True ice fraction needs the camera ray test and is the caller's.
  */
 function drawHud3D(g, state = {}, opts = {}) {
   const C = HUD_LAYOUT.colors;
@@ -259,15 +353,26 @@ function drawHud3D(g, state = {}, opts = {}) {
     50,
   )), 0, 100);
   const plans = plansOf(state, winPct);
-  const isCover = opts.cover != null ? !!opts.cover
-    : opts.shot === 'cover' || state.shot === 'cover' || state.scene === 'cover';
+  const shot = opts.shot || state.shotName || state.shot || state.scene || '';
+  const isCover = opts.cover != null ? !!opts.cover : shot === 'cover';
+  const isReplay = shot === 'replay';
+  const isCup = shot === 'cup';
   const showBanner = isCover && opts.banner !== false;
   const pipRect = opts.pipRect || (opts.pip ? { ...HUD_LAYOUT.pip } : null);
   const chips = featureChipsOf(state, opts);
   const progress = progressTextOf(state);
-  const hasInlays = !!(state.inlays && (!Array.isArray(state.inlays) || state.inlays.length));
-  const showLegend = opts.legend !== false;
-  const showCall = opts.callCard !== false;
+  const hasInlays = !!(
+    (Array.isArray(state.inlayTiles) && state.inlayTiles.length)
+    || (state.inlays && (!Array.isArray(state.inlays) || state.inlays.length))
+    || opts.inlays
+  );
+  // Cup keeps one celebratory footer (staging roster): no gameplay
+  // call strip, sweep legend or control hints from this HUD.
+  const showLegend = opts.legend !== false && !isCup;
+  const showCall = opts.callCard !== false && !isCup;
+  const avoid = Array.isArray(opts.avoidRects) ? opts.avoidRects.filter(Boolean) : [];
+  const commentary = isReplay && opts.commentary !== false
+    ? commentaryTextOf(state, opts) : '';
 
   // --- Geometry first, so the returned rects are exactly what is drawn. ---
   const uiRects = [{ name: 'scoreboard', ...HUD_LAYOUT.topBar, opaque: 1 }];
@@ -282,8 +387,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       w = clamp(Math.ceil((g.measureText(label).width + 56) / 8) * 8,
         HUD_LAYOUT.banner.minW, HUD_LAYOUT.banner.maxW);
     }
+    // Top-left, clear of the house (centre/right) and the PiP.
     bannerRect = {
-      name: 'banner', x: Math.round((1280 - w) / 2), y: HUD_LAYOUT.banner.y,
+      name: 'banner', x: 12, y: HUD_LAYOUT.banner.y,
       w, h: HUD_LAYOUT.banner.h, opaque: 1, label,
     };
     uiRects.push(bannerRect);
@@ -297,40 +403,95 @@ function drawHud3D(g, state = {}, opts = {}) {
 
   let callRect = null;
   if (showCall) {
-    const h = 12 + 34
-      + (chips.length ? 36 : 0)
-      + 3 * 52 + 8 + 50 + 8 + 62
-      + (progress ? 8 + 26 : 0)
-      + 12;
-    let y = pipRect
-      ? Math.max(HUD_LAYOUT.callCard.yWithPip, pipRect.y + pipRect.h + 12)
-      : HUD_LAYOUT.callCard.yNoPip;
-    y = Math.min(y, HUD_LAYOUT.hintBar.y - 8 - h);
     callRect = {
-      name: 'call-card', x: HUD_LAYOUT.callCard.x, y,
-      w: HUD_LAYOUT.callCard.w, h, opaque: HUD_LAYOUT.callCard.alpha,
+      name: 'call-card', x: HUD_LAYOUT.callCard.x, y: HUD_LAYOUT.callCard.y,
+      w: HUD_LAYOUT.callCard.w, h: HUD_LAYOUT.callCard.h,
+      opaque: HUD_LAYOUT.callCard.alpha,
     };
     uiRects.push(callRect);
   }
 
+  const stripTop = callRect ? callRect.y : HUD_LAYOUT.hintBar.y;
   let legendRect = null;
   if (showLegend) {
-    const w = hasInlays ? HUD_LAYOUT.legend.wInlays : HUD_LAYOUT.legend.w;
-    const h = hasInlays ? HUD_LAYOUT.legend.hInlays : HUD_LAYOUT.legend.h;
-    legendRect = {
-      name: 'legend', x: HUD_LAYOUT.legend.x,
-      y: HUD_LAYOUT.hintBar.y - HUD_LAYOUT.legend.bottomGap - h,
-      w, h, opaque: 1,
-    };
+    const w = isReplay ? HUD_LAYOUT.legend.wReplay
+      : hasInlays ? HUD_LAYOUT.legend.wInlays : HUD_LAYOUT.legend.w;
+    const h = !isReplay && hasInlays ? HUD_LAYOUT.legend.hInlays : HUD_LAYOUT.legend.h;
+    const y = stripTop - HUD_LAYOUT.legend.bottomGap - h;
+    // Prefer the stands/LED band at the top (non-ice) so the legend does
+    // not eat actual ice; fall back to above the call strip.
+    const topY = isCover ? 108 : isReplay ? 160 : 112;
+    const topX = shot === 'aim' ? 444 : HUD_LAYOUT.legend.x;
+    const placed = placeClear([
+      { x: topX, y: topY, w, h },
+      { x: HUD_LAYOUT.legend.x, y, w, h },
+      { x: 1280 - 12 - w, y, w, h },
+      { x: Math.round((1280 - w) / 2), y, w, h },
+    ], avoid.concat(uiRects.filter((r) => r.name === 'house-cam-pip' || r.name === 'banner')));
+    legendRect = { name: isReplay ? 'replay-legend' : 'legend', ...placed, opaque: 1 };
     uiRects.push(legendRect);
+  }
+
+  let bubbleRect = null;
+  if (commentary) {
+    const { w, h } = HUD_LAYOUT.bubble;
+    const placed = placeClear([
+      { x: 12, y: 64, w, h },
+      { x: 12, y: (legendRect ? legendRect.y : stripTop) - 8 - h, w, h },
+      { x: 1280 - 12 - w, y: (legendRect ? legendRect.y : stripTop) - 8 - h, w, h },
+    ], avoid.concat(uiRects.filter((r) => r.name !== 'scoreboard')));
+    bubbleRect = { name: 'commentator-bubble', ...placed, opaque: 1, label: commentary };
+    uiRects.push(bubbleRect);
+  }
+
+  // Cover tags on the ice: beside their anchor, leader to the anchor,
+  // never over an avoid rect, another UI rect, or the anchor itself.
+  const tagRects = [];
+  for (const tag of coverTagsOf(opts)) {
+    let w = Math.ceil(tag.text.length * 10.5) + 24;
+    if (g) {
+      setFont(g, 17, 800);
+      w = Math.ceil(g.measureText(tag.text).width) + 24;
+    }
+    const h = 32;
+    const a = tag.anchor;
+    const near = tag.prefer === 'below'
+      ? [[-w - 24, 18], [24, 18], [-w / 2, 44], [-w - 24, -h - 18], [24, -h - 18], [-w / 2, -h - 44]]
+      : [[-w - 24, -h - 18], [24, -h - 18], [-w / 2, -h - 44], [-w - 24, 18], [24, 18], [-w / 2, 44]];
+    // Second ring, still a short leader, for anchors hemmed in by
+    // house/people rects so the tag never has to sit over a person.
+    const far = [
+      [-w - 150, -h - 70], [-w - 150, 60], [150, -h - 70], [150, 60],
+      [-w / 2, -h - 130], [-w / 2, 120], [-w - 220, -h / 2], [220, -h / 2],
+    ];
+    const offsets = near.concat(far);
+    const candidates = offsets.map(([dx, dy]) => ({
+      x: clamp(Math.round(a.x + dx), 8, 1280 - 8 - w),
+      y: clamp(Math.round(a.y + dy), 60, HUD_LAYOUT.hintBar.y - 8 - h),
+      w, h,
+    })).filter((cand) => !(a.x >= cand.x && a.x <= cand.x + cand.w
+      && a.y >= cand.y && a.y <= cand.y + cand.h));
+    const placed = placeClear(candidates.length ? candidates : [{
+      x: clamp(Math.round(a.x - w / 2), 8, 1280 - 8 - w),
+      y: clamp(Math.round(a.y - h - 48), 60, HUD_LAYOUT.hintBar.y - 8 - h), w, h,
+    }], avoid.concat(uiRects, tagRects));
+    const rect = {
+      name: `cover-tag-${tag.text.toLowerCase().replace(/[^a-z]+/g, '-')}`,
+      ...placed, opaque: 1, label: tag.text, anchor: a,
+    };
+    tagRects.push(rect);
+    uiRects.push(rect);
   }
 
   uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
 
-  const iceFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
+  const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
+  drawnTexts = [];
   const result = {
-    uiRects: uiRects.map(({ name, x, y, w, h, opaque }) => ({ name, x, y, w, h, opaque })),
-    iceFraction,
+    uiRects: uiRects.map(({ name, x, y, w, h, opaque, label }) => ({ name, x, y, w, h, opaque, ...(label ? { label } : {}) })),
+    uiFreeFraction,
+    iceFraction: uiFreeFraction,
+    texts: drawnTexts,
     hallId: hall.id,
     winPct,
   };
@@ -395,76 +556,64 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 2;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, bannerRect.label, 640, bannerRect.y + 28, 22, C.ivory, 'center', 800, bannerRect.w - 32);
+      text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 28, 22, C.ivory, 'center', 800, bannerRect.w - 32);
     }
 
-    // --- Right call card ---
+    // --- Horizontal call strip: three plans, KHÓI read, win graph ---
     if (callRect) {
-      const { x, y, w } = callRect;
-      const innerX = x + 10;
-      const innerW = w - 20;
-      roundRectPath(g, x, y, w, callRect.h, 10);
+      const { x, y, w, h } = callRect;
+      roundRectPath(g, x, y, w, h, 10);
       g.fillStyle = `rgba(58,16,12,${HUD_LAYOUT.callCard.alpha})`;
       g.fill();
       g.lineWidth = 2;
       g.strokeStyle = C.gold;
       g.stroke();
 
-      let cy = y + 12;
-      text(g, 'THE CALL', innerX, cy + 20, HUD_LAYOUT.fonts.title, C.goldBright, 'left', 800);
-      text(g, `WIN ${winPct}%`, x + w - 12, cy + 22, HUD_LAYOUT.fonts.winPct, C.ivory, 'right', 800);
-      cy += 34;
-
-      if (chips.length) {
-        let chipX = innerX;
-        for (const chip of chips) {
-          setFont(g, 16, 800);
-          const chipW = Math.min(g.measureText(chip).width + 16, innerX + innerW - chipX);
-          if (chipW < 32) break;
-          roundRectPath(g, chipX, cy, chipW, 26, 13);
-          g.fillStyle = 'rgba(201,162,39,0.25)';
-          g.fill();
-          g.lineWidth = 1;
-          g.strokeStyle = C.gold;
-          g.stroke();
-          text(g, chip, chipX + chipW / 2, cy + 19, 16, C.ivory, 'center', 800, chipW - 10);
-          chipX += chipW + 6;
-          if (chipX >= innerX + innerW) break;
-        }
-        cy += 36;
-      }
-
-      for (const plan of plans) {
+      const planW = 240;
+      plans.forEach((plan, i) => {
+        const px = x + 8 + i * (planW + 8);
         if (plan.selected) {
-          roundRectPath(g, x + 6, cy - 2, w - 12, 50, 8);
-          g.fillStyle = 'rgba(201,162,39,0.20)';
+          roundRectPath(g, px, y + 6, planW, h - 12, 8);
+          g.fillStyle = 'rgba(201,162,39,0.22)';
           g.fill();
-          g.fillStyle = C.gold;
-          g.fillRect(x + 6, cy - 2, 4, 50);
+          g.fillStyle = C.goldBright;
+          g.fillRect(px, y + 6, 5, h - 12);
         }
-        text(g, plan.name, innerX + 4, cy + 24, plan.name.length > 9 ? 19 : 20,
-          plan.selected ? C.goldBright : C.ivory, 'left', 800, innerW - 70);
-        text(g, `${plan.win}%`, x + w - 12, cy + 25, HUD_LAYOUT.fonts.winPct,
+        text(g, plan.name, px + 12, y + 32, 20,
+          plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 84);
+        text(g, `${plan.win}%`, px + planW - 10, y + 34, 28,
           plan.selected ? C.goldBright : C.ivory, 'right', 800);
-        if (plan.summary) {
-          text(g, plan.summary, innerX + 4, cy + 47, 18,
-            'rgba(255,248,236,0.82)', 'left', 600, innerW - 8);
-        }
-        cy += 52;
-      }
-      cy += 8;
+        const detail = [plan.summary, plan.forecast].filter(Boolean).join(' · ');
+        wrapLines(g, detail, 16, 600, planW - 22, 2).forEach((line, li) => {
+          text(g, line, px + 12, y + 52 + li * 19, 16,
+            'rgba(255,248,236,0.88)', 'left', 600, planW - 22);
+        });
+      });
+
+      const divider = (dx) => {
+        g.strokeStyle = 'rgba(201,162,39,0.55)';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(dx, y + 10);
+        g.lineTo(dx, y + h - 10);
+        g.stroke();
+      };
+      divider(x + 756);
+      divider(x + 1016);
 
       const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-      text(g, `${rivalName} READS YOU`, innerX, cy + 18, 18, C.goldBright, 'left', 800, innerW);
-      text(g, rivalLineOf(state), innerX, cy + 42, 18, C.ivory, 'left', 600, innerW);
-      cy += 50 + 8;
+      text(g, `${rivalName} READS YOU`, x + 768, y + 30, 18, C.goldBright, 'left', 800, 236);
+      wrapLines(g, rivalLineOf(state), 17, 600, 236, 2).forEach((line, li) => {
+        text(g, line, x + 768, y + 52 + li * 20, 17, C.ivory, 'left', 600, 236);
+      });
 
-      text(g, 'WIN % BY END', innerX, cy + 16, 17, C.goldBright, 'left', 800);
+      text(g, 'WIN % BY END', x + 1028, y + 28, 17, C.goldBright, 'left', 800);
+      text(g, `${winPct}%`, x + w - 12, y + 28, 20, C.goldBright, 'right', 800);
       const values = winSeriesOf(state, rows, winPct);
-      const plotX = innerX + 4;
-      const plotY = cy + 22;
-      const plotW = innerW - 8;
-      const plotH = 32;
+      const plotX = x + 1032;
+      const plotY = y + 34;
+      const plotW = 216;
+      const plotH = 34;
       g.strokeStyle = 'rgba(255,248,236,0.35)';
       g.lineWidth = 1;
       g.beginPath();
@@ -486,16 +635,9 @@ function drawHud3D(g, state = {}, opts = {}) {
         g.fillStyle = i === 7 ? C.goldBright : C.ivory;
         g.fill();
       });
-      text(g, `${winPct}%`, plotX + plotW, plotY + 2, 17, C.goldBright, 'right', 800);
-      cy += 62;
-
-      if (progress) {
-        cy += 8;
-        text(g, progress, innerX, cy + 18, 17, C.ivory, 'left', 800, innerW);
-      }
     }
 
-    // --- Legend chip, bottom-left above the hint bar ---
+    // --- Legend above the strip: swept/inlay, or the single replay legend ---
     if (legendRect) {
       const { x, y, w, h } = legendRect;
       roundRectPath(g, x, y, w, h, 8);
@@ -504,63 +646,154 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 1;
       g.strokeStyle = C.gold;
       g.stroke();
-      const ly = y + 27;
-      g.strokeStyle = C.goldBright;
-      g.lineWidth = 4;
-      g.beginPath();
-      g.moveTo(x + 12, ly - 6);
-      g.lineTo(x + 46, ly - 6);
-      g.stroke();
-      text(g, 'SWEPT', x + 54, ly, 20, C.ivory, 'left', 800);
-      g.strokeStyle = C.ivory;
-      g.lineWidth = 3;
-      g.setLineDash([6, 5]);
-      g.beginPath();
-      g.moveTo(x + 150, ly - 6);
-      g.lineTo(x + 184, ly - 6);
-      g.stroke();
-      g.setLineDash([]);
-      text(g, 'UNSWEPT', x + 192, ly, 20, C.ivory, 'left', 800);
-      if (hasInlays) {
-        text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 12, y + 54, 18, C.goldBright, 'left', 700, w - 24);
+      if (isReplay) {
+        // Faded ghost stone, then solid stone, then the one legend line.
+        g.beginPath();
+        g.arc(x + 22, y + h / 2, 11, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255,248,236,0.35)';
+        g.fill();
+        g.beginPath();
+        g.arc(x + 50, y + h / 2, 11, 0, Math.PI * 2);
+        g.fillStyle = C.ivory;
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = C.gold;
+        g.stroke();
+        text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 70, y + 27, 18,
+          C.ivory, 'left', 700, w - 82);
+      } else {
+        const ly = y + 27;
+        g.strokeStyle = C.goldBright;
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(x + 12, ly - 6);
+        g.lineTo(x + 46, ly - 6);
+        g.stroke();
+        text(g, 'SWEPT', x + 54, ly, 20, C.ivory, 'left', 800);
+        g.strokeStyle = C.ivory;
+        g.lineWidth = 3;
+        g.setLineDash([6, 5]);
+        g.beginPath();
+        g.moveTo(x + 150, ly - 6);
+        g.lineTo(x + 184, ly - 6);
+        g.stroke();
+        g.setLineDash([]);
+        text(g, 'UNSWEPT', x + 192, ly, 20, C.ivory, 'left', 800);
+        if (hasInlays) {
+          // Pearl / eggshell swatches beside the inlay legend line.
+          g.beginPath();
+          g.ellipse(x + 22, y + 50, 11, 6, -0.4, 0, Math.PI * 2);
+          g.fillStyle = '#F6D9E8';
+          g.fill();
+          g.beginPath();
+          g.ellipse(x + 48, y + 50, 11, 6, 0.4, 0, Math.PI * 2);
+          g.fillStyle = '#FFF3D6';
+          g.fill();
+          text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 68, y + 56, 18,
+            C.goldBright, 'left', 700, w - 80);
+        }
       }
     }
 
-    // --- Bottom hint bar: one row ---
+    // --- Replay commentator bubble in a free corner ---
+    if (bubbleRect) {
+      const { x, y, w, h } = bubbleRect;
+      roundRectPath(g, x, y, w, h, 12);
+      g.fillStyle = 'rgba(246,217,168,0.98)';
+      g.fill();
+      g.lineWidth = 2.5;
+      g.strokeStyle = '#B3261E';
+      g.stroke();
+      const ax = x + 30;
+      const ay = y + h / 2;
+      g.beginPath();
+      g.arc(ax, ay, 20, 0, Math.PI * 2);
+      g.fillStyle = '#5A1410';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = C.gold;
+      g.stroke();
+      g.beginPath();
+      g.arc(ax, ay - 3, 9, 0, Math.PI * 2);
+      g.fillStyle = '#F2C49B';
+      g.fill();
+      g.beginPath();
+      g.arc(ax, ay - 6, 10, Math.PI, Math.PI * 2);
+      g.strokeStyle = '#2B1B12';
+      g.lineWidth = 3;
+      g.stroke();
+      g.beginPath();
+      g.ellipse(ax, ay + 16, 13, 8, 0, 0, Math.PI * 2);
+      g.fillStyle = '#B3261E';
+      g.fill();
+      text(g, 'BLV · CASTER', x + 60, y + 22, 14, '#B3261E', 'left', 800);
+      wrapLines(g, bubbleRect.label, 16, 700, w - 72, 3).forEach((line, li) => {
+        text(g, line, x + 60, y + 44 + li * 19, 16, '#2B1B12', 'left', 700, w - 72);
+      });
+    }
+
+    // --- Cover tags on the ice, leader line to each anchor ---
+    for (const tag of tagRects) {
+      const cx = tag.x + tag.w / 2;
+      const cy = tag.y + tag.h / 2;
+      g.strokeStyle = C.goldBright;
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(tag.anchor.x, tag.anchor.y);
+      g.stroke();
+      g.beginPath();
+      g.arc(tag.anchor.x, tag.anchor.y, 4, 0, Math.PI * 2);
+      g.fillStyle = C.goldBright;
+      g.fill();
+      roundRectPath(g, tag.x, tag.y, tag.w, tag.h, 8);
+      g.fillStyle = 'rgba(122,23,18,0.94)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = C.gold;
+      g.stroke();
+      text(g, tag.label, cx, tag.y + 22, 17, C.goldBright, 'center', 800, tag.w - 16);
+    }
+
+    // --- Bottom hint bar: one row (plain footer band on cup) ---
     const hy = HUD_LAYOUT.hintBar.y;
     g.fillStyle = C.lacquerDark;
     g.fillRect(0, hy, 1280, 44);
     g.fillStyle = C.gold;
     g.fillRect(0, hy, 1280, 2);
-    text(g, 'AIM mouse · THROW hold · CURL A/D · SWEEP Space · RESURFACE R',
-      16, hy + 30, 20, C.ivory, 'left', 700, 660);
-
-    const heatRaw = num(state.sweepHeat, 0);
-    const heat = clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
-    text(g, 'SWEEP', 692, hy + 30, 20, C.goldBright, 'left', 800);
-    const meterX = 768;
-    const meterW = 120;
-    roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
-    g.fillStyle = 'rgba(255,248,236,0.18)';
-    g.fill();
-    if (heat > 0) {
-      roundRectPath(g, meterX, hy + 14, Math.max(16, meterW * heat), 16, 8);
-      g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
+    if (!isCup) {
+      text(g, 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
+        16, hy + 30, 19, C.ivory, 'left', 700, 470);
+      const middle = [progress, chips.join(' · ')].filter(Boolean).join(' · ');
+      if (middle) {
+        text(g, middle, 500, hy + 30, 17, C.goldBright, 'left', 700, 300);
+      }
+      const heatRaw = num(state.sweepHeat, 0);
+      const heat = clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
+      text(g, 'SWEEP', 812, hy + 30, 19, C.goldBright, 'left', 800);
+      const meterX = 884;
+      const meterW = 104;
+      roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
+      g.fillStyle = 'rgba(255,248,236,0.18)';
       g.fill();
+      if (heat > 0) {
+        roundRectPath(g, meterX, hy + 14, Math.max(16, meterW * heat), 16, 8);
+        g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
+        g.fill();
+      }
+      text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 30, 19, C.ivory, 'left', 800);
+      const resurfaces = num(
+        state.resurfacesLeft != null ? state.resurfacesLeft
+          : state.resurfaceCount != null ? state.resurfaceCount : state.resurfaces,
+        2,
+      );
+      const pillW = 176;
+      roundRectPath(g, 1280 - 16 - pillW, hy + 8, pillW, 28, 8);
+      g.fillStyle = resurfaces > 0 ? C.goldBright : 'rgba(255,248,236,0.25)';
+      g.fill();
+      text(g, `RESURFACE ×${resurfaces}`, 1280 - 16 - pillW / 2, hy + 29, 18,
+        resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
     }
-    text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 10, hy + 30, 20, C.ivory, 'left', 800);
-
-    const resurfaces = num(
-      state.resurfacesLeft != null ? state.resurfacesLeft
-        : state.resurfaceCount != null ? state.resurfaceCount : state.resurfaces,
-      2,
-    );
-    const pillW = 176;
-    roundRectPath(g, 1280 - 16 - pillW, hy + 8, pillW, 28, 8);
-    g.fillStyle = resurfaces > 0 ? C.goldBright : 'rgba(255,248,236,0.25)';
-    g.fill();
-    text(g, `RESURFACE ×${resurfaces}`, 1280 - 16 - pillW / 2, hy + 29, 18,
-      resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
   } finally {
     g.restore();
   }
