@@ -299,8 +299,16 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
     }
   };
   if (!g) {
+    // Headless info path: same mode strip geometry as the drawn panel.
+    const modes = opts.modes || ['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'];
+    const modeY = y + 54 + 3 * (42 + 4) + 2 + 46;
+    const modeW = (w - 24 - (modes.length - 1) * 6) / modes.length;
+    modes.forEach((mode, i) => {
+      buttons.push({ id: `shopMode:${mode}`, x: x + 12 + i * (modeW + 6), y: modeY, w: modeW, h: 26 });
+    });
     return { rect: { ...SHOP_PANEL_RECT }, finalRect: null, buttons, texts,
-      info: { ...summary, daily: opts.daily || null, modes: opts.modes || null } };
+      info: { ...summary, daily: opts.daily || null, modes,
+        activeMode: opts.activeMode || null } };
   }
   // Lacquer panel, gold rim.
   rr(g, x, y, w, h, 12);
@@ -377,8 +385,8 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
     buttons.push({ id: 'daily:claim', x: x + 12, y: dailyY, w: w - 24, h: 40 });
   }
 
-  // Mode strip: existing modes (F7 skins / 2P join this strip later).
-  const modes = opts.modes || ['QUICK', 'CUP', 'TRIAL', '2P'];
+  // Mode strip (F7): QUICK / CUP / TRIAL / SKINS / 2P, real switches.
+  const modes = opts.modes || ['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'];
   const activeMode = opts.activeMode || null;
   const modeY = dailyY + 46;
   const modeW = (w - 24 - (modes.length - 1) * 6) / modes.length;

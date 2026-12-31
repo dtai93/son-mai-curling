@@ -8,6 +8,8 @@ import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-c
 import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
 import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
+import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
+import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
 
 export { drawHud3D, coveredArea };
 
@@ -645,12 +647,12 @@ function coveredArea(rects) {
 }
 
 function shopOpts(state, totals, isCup) {
-  const modeNames = { quick: 'QUICK', cup: 'CUP', trial: 'TRIAL', hotseat: '2P' };
+  const modeNames = { quick: 'QUICK', cup: 'CUP', trial: 'TRIAL', skins: 'SKINS', hotseat: '2P' };
   return {
     totals,
     endScores: isCup || state.phase === 'over' ? state.endScores : null,
     daily: state.dailyChallenge || null,
-    modes: ['QUICK', 'CUP', 'TRIAL', '2P'],
+    modes: ['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'],
     activeMode: isCup ? 'CUP' : modeNames[state.gameMode] || 'QUICK',
   };
 }
@@ -985,6 +987,10 @@ function drawHud3D(g, state = {}, opts = {}) {
     replayMulticam: multicamInfo
       ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
     liXiShop: shopInfo,
+    skins: isSkinsMode(state)
+      ? { ...ensureSkins(state), stake: skinsAtStake(state) } : null,
+    hotseat: isHotseat(state)
+      ? { prompt: hotseatHudPrompt(state), thrower: state.thrower } : null,
     shopButtons: [],
     abilityCards: abilityRects.map((r) => ({
       name: r.name, kind: r.kind, team: r.team, skipId: r.skipId,
@@ -1040,9 +1046,11 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.strokeStyle = C.gold;
     roundRectPath(g, 400, bugY, 480, bugH, 8);
     g.stroke();
+    // F7 skins: bug digits are skins won, points move to the right.
+    const skinsBug = isSkinsMode(state) ? ensureSkins(state) : null;
     text(g, 'HỒNG HẠC', 416, bugY + 28, 23, C.goldBright, 'left', 800, 140);
-    text(g, String(totals.hong), 624, bugY + 30, 32, '#FFFFFF', 'right', 800);
-    text(g, String(totals.bach), 656, bugY + 30, 32, '#FFFFFF', 'left', 800);
+    text(g, String(skinsBug ? skinsBug.hong : totals.hong), 624, bugY + 30, 32, '#FFFFFF', 'right', 800);
+    text(g, String(skinsBug ? skinsBug.bach : totals.bach), 656, bugY + 30, 32, '#FFFFFF', 'left', 800);
     text(g, 'BẠCH NGỌC', 864, bugY + 28, 23, C.goldBright, 'right', 800, 140);
     g.beginPath();
     g.arc(hammerBach ? 852 : 428, bugY + 10, 5, 0, Math.PI * 2);
@@ -1057,11 +1065,13 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.lineWidth = 1.5;
     g.strokeStyle = C.gold;
     g.stroke();
-    text(g, `END ${end}`, 940, 30, 20, C.goldBright, 'center', 800, 88);
+    text(g, skinsBug ? `SKIN ×${skinsAtStake(state)}` : `END ${end}`, 940, 30, 20, C.goldBright, 'center', 800, 88);
 
     const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
     text(g, `HAMMER: ${hammerName}`, 1264, 19, 19, C.goldBright, 'right', 800);
-    text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
+    text(g, skinsBug
+      ? `END ${end} · PTS ${totals.hong}–${totals.bach}`
+      : `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
     // FIX2 F4 momentum bar (inside the bug, under the digits).
     if (momentumInfo) drawMomentumBar(g, momentum);
     }
@@ -1359,9 +1369,13 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.fillStyle = C.gold;
     g.fillRect(0, hy, 1280, 2);
     if (!isCup) {
-      text(g, isAimDecision
-        ? (abilityRects.length ? 'HOLD throw' : 'HOLD throw · 1–8 call')
-        : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
+      text(g, isHotseat(state)
+        ? hotseatHudPrompt(state)
+        : isSkinsMode(state) && isAimDecision
+          ? `SKIN ×${skinsAtStake(state)} · HOLD throw`
+          : isAimDecision
+            ? (abilityRects.length ? 'HOLD throw' : 'HOLD throw · 1–8 call')
+            : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
         16, hy + 30, 19, C.ivory, 'left', 700, 470);
       const middle = isAimDecision
         ? '' : [progress, chips.join(' · ')].filter(Boolean).join(' · ');

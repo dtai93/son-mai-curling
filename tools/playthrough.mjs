@@ -55,6 +55,15 @@ import {
   claimDailyReward, dailyChallengeForDate, ensureDaily, recordDailyShot,
 } from '../game/src/daily-challenge-seeded.js';
 import { broomById } from '../game/src/data-skips.js';
+import { drawLiXiShopPanel } from '../game/src/li-xi-shop-cosmetics.js';
+import {
+  awardSkinForEnd, ensureSkins, skinOutcome, skinsAtStake, skinsEndMessage,
+  skinsLabel, skinsMatchOver, skinsWinner,
+} from '../game/src/skins-mode-carryover.js';
+import {
+  aiEnabled, ensureHotseat, hotseatHudPrompt, hotseatTurnPrompt,
+  isHotseat, isHumanTurn, noteHotseatThrow,
+} from '../game/src/local-two-player-hotseat.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
@@ -67,6 +76,7 @@ assertIceReportHallWeather();
 assertMomentumCrowdRoar();
 assertReplayMulticamSlowmo();
 assertLiXiShopDaily();
+assertSkinsHotseat();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -683,6 +693,89 @@ function assertLiXiShopDaily() {
 }
 
 /**
+ * FIX2 F7: skins carry-over + local two-player hotseat. Hammer needs
+ * 2, a steal takes the skin, blank / hammer-1 carry the stake on;
+ * hotseat is both-human with P1/P2 prompts and the AI off; the cup
+ * mode strip carries SKINS and 2P inside the one shop panel.
+ */
+function assertSkinsHotseat() {
+  // Pure ruling matrix.
+  const blank = skinOutcome({ team: null, points: 0, blank: true }, 'hong', 0);
+  const hammerOne = skinOutcome({ team: 'hong', points: 1, blank: false }, 'hong', 1);
+  const hammerTwo = skinOutcome({ team: 'hong', points: 2, blank: false }, 'hong', 2);
+  const steal = skinOutcome({ team: 'bach', points: 1, blank: false }, 'hong', 2);
+  if (blank.winner || blank.carry !== 1 || hammerOne.winner || hammerOne.carry !== 2
+    || hammerTwo.winner !== 'hong' || hammerTwo.amount !== 3 || hammerTwo.carry !== 0
+    || steal.winner !== 'bach' || steal.amount !== 3 || steal.reason !== 'steal')
+    throw new Error('skin outcomes ' + JSON.stringify({ blank, hammerOne, hammerTwo, steal }));
+  // Ledger over ends: blank, hammer-1 (carry x3), steal takes 3,
+  // hammer-2 takes 1. Awarding an end twice pays once.
+  const state = { gameMode: 'skins', mode: 'ai', human: 'hong', hammer: 'hong', end: 1, totals: { hong: 0, bach: 0 } };
+  ensureSkins(state);
+  if (skinsAtStake(state) !== 1) throw new Error('opening stake ' + skinsAtStake(state));
+  awardSkinForEnd(state, { team: null, points: 0, blank: true }, 'hong', 1);
+  awardSkinForEnd(state, { team: 'hong', points: 1, blank: false }, 'hong', 2);
+  if (state.skins.carry !== 2 || skinsAtStake(state) !== 3)
+    throw new Error('carry after blank+hammer1 ' + JSON.stringify(state.skins));
+  const stealRow = awardSkinForEnd(state, { team: 'bach', points: 1, blank: false }, 'hong', 3);
+  const again = awardSkinForEnd(state, { team: 'bach', points: 1, blank: false }, 'hong', 3);
+  if (stealRow.amount !== 3 || again !== stealRow || state.skins.bach !== 3 || state.skins.carry !== 0)
+    throw new Error('steal award ' + JSON.stringify(state.skins));
+  awardSkinForEnd(state, { team: 'hong', points: 3, blank: false }, 'hong', 4);
+  if (state.skins.hong !== 1 || skinsLabel(state) !== 'SKINS 1\u20133 \u00b7 \u00d71'
+    || !skinsEndMessage(stealRow).includes('takes 3 skins'))
+    throw new Error('skins ledger ' + JSON.stringify(state.skins) + ' ' + skinsLabel(state));
+  // Match end: regulation 8, extra while level or a live carry can
+  // flip it, hard cap 11; points break a skins tie.
+  const over = (hong, bach, carry, played) => skinsMatchOver(
+    { gameMode: 'skins', skins: { hong, bach, carry, history: [] } }, played);
+  if (over(5, 0, 0, 7) || !over(5, 2, 0, 8) || over(4, 4, 0, 8)
+    || over(4, 3, 1, 8) || !over(5, 2, 1, 8) || !over(4, 4, 2, 11))
+    throw new Error('skins match-over rules');
+  if (skinsWinner({ skins: { hong: 3, bach: 3, carry: 0, history: [] } }, { hong: 9, bach: 7 }) !== 'hong'
+    || skinsWinner(state, { hong: 9, bach: 7 }) !== 'bach')
+    throw new Error('skins winner / points tiebreak');
+  // Hotseat: both sides human, AI off, prompts name P1/P2, turns count.
+  const local = { gameMode: 'hotseat', mode: 'local', human: 'hong', thrower: 'bach', phase: 'aim' };
+  ensureHotseat(local);
+  if (!isHotseat(local) || !isHumanTurn(local) || aiEnabled(local)
+    || !hotseatTurnPrompt(local).startsWith('P2')
+    || hotseatHudPrompt(local) !== 'P2 BẠCH THROW')
+    throw new Error('hotseat turn state ' + JSON.stringify(local.hotseat));
+  noteHotseatThrow(local, 'hong');
+  noteHotseatThrow(local, 'bach');
+  local.thrower = 'hong';
+  if (local.hotseat.turns.hong !== 1 || local.hotseat.turns.bach !== 1
+    || !hotseatTurnPrompt(local).startsWith('P1'))
+    throw new Error('hotseat turns ' + JSON.stringify(local.hotseat));
+  if (aiEnabled({ gameMode: 'quick', mode: 'ai', human: 'hong', thrower: 'hong' })
+    || !aiEnabled({ gameMode: 'quick', mode: 'ai', human: 'hong', thrower: 'bach' }))
+    throw new Error('aiEnabled outside hotseat');
+  // Daily counts both hotseat players (F6 wiring, F7 mode).
+  const dailyLocal = { gameMode: 'hotseat', mode: 'local', human: 'hong', dailyDate: '2027-01-01' };
+  const daily = ensureDaily(dailyLocal);
+  const gained = recordDailyShot(dailyLocal,
+    { team: 'bach', removed: 1, bestCm: 5, lying: true, guard: true, freezeGapCm: 1, rodeKnot: true });
+  if (!(gained.gained > 0) || daily.progress <= 0)
+    throw new Error('hotseat daily ignored P2 shot ' + JSON.stringify(daily));
+  // Cup mode strip: five real switches inside the one <=360x300 panel.
+  const cup = buildShotScene('cup', 1);
+  const panel = drawLiXiShopPanel(null, cup, { daily: cup.dailyChallenge });
+  const modes = panel.info.modes;
+  const modeButtons = panel.buttons.filter((b) => b.id.startsWith('shopMode:')).map((b) => b.id);
+  if (JSON.stringify(modes) !== JSON.stringify(['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'])
+    || !modeButtons.includes('shopMode:SKINS') || !modeButtons.includes('shopMode:2P')
+    || panel.rect.w > 360 || panel.rect.h > 300)
+    throw new Error('cup mode strip ' + JSON.stringify({ modes, modeButtons, rect: panel.rect }));
+  console.log('SKINS_HOTSEAT_OK', JSON.stringify({
+    outcomes: [blank.reason, hammerOne.reason, hammerTwo.reason, steal.reason],
+    ledger: state.skins.history.map((row) => `E${row.end}:${row.reason}:${row.winner || 'carry'}x${row.stake}`),
+    skins: { hong: state.skins.hong, bach: state.skins.bach, carry: state.skins.carry },
+    hotseatTurns: local.hotseat.turns, modes,
+  }));
+}
+
+/**
  * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
  * collision wiring, camera shake live-only, earned grade toasts,
  * >= 40 bilingual commentary lines picked from real events, and
@@ -1292,6 +1385,10 @@ async function snap() {
       thrower: s.thrower,
       human: s.human,
       totals: s.totals,
+      gameMode: s.gameMode,
+      skins: s.skins ? { hong: s.skins.hong, bach: s.skins.bach, carry: s.skins.carry } : null,
+      hotseat: s.hotseat ? { turns: s.hotseat.turns } : null,
+      pendingPlan: !!s.pendingPlan,
       message: s.message,
       fault: fault && !fault.hidden ? fault.textContent : '',
     };
@@ -1405,6 +1502,76 @@ try {
   const local = await playUntil((s) => s.mode === 'local' && (s.phase === 'summary' || s.end >= 2), 250);
   console.log('LOCAL_END', JSON.stringify(local));
   if (errors.length) throw new Error(`js error: ${errors[0]}`);
+  // F7 wiring in the real match loop: G cycles quick>cup>trial>skins,
+  // a staged hammer-2 end pays a skin, a blank end carries, then G
+  // lands in hotseat where both players throw and the AI never plans.
+  errors.length = 0;
+  await openGame();
+  await hold(true);
+  await key('Digit1');
+  await hold(true);
+  for (const want of ['cup', 'trial', 'skins']) {
+    await key('KeyG');
+    await pump(2);
+    const cycled = await snap();
+    if (cycled.gameMode !== want)
+      throw new Error(`mode cycle landed ${cycled.gameMode}, want ${want}: ${cycled.message}`);
+  }
+  const stageEnd = async (hammer, stones, weight, aimY) => {
+    await evalJson(`(() => {
+      const s = window.__sonMai();
+      const mk = (id, team, x, y) => ({ id, team, x, y, vx: 0, vy: 0, spin: 1,
+        handle: 0, r: 0.292, alive: true, moving: false, crossedHog: true, out: null });
+      s.hammer = '${hammer}'; s.thrower = 'hong'; s.phase = 'aim';
+      s.stonesThrown = 15; s.stones = ${JSON.stringify(stones)}.map((st) => mk(st[0], st[1], st[2], st[3]));
+      s.nextId = 90; s.delivery = null; s.aiPlan = null; s.pendingPlan = null;
+      s.summary = null; s.weight = ${weight}; s.aimY = ${aimY}; s.spin = 1;
+      return true;
+    })()`);
+    await key('Space');
+    await pump(700);
+    return snap();
+  };
+  const skinEnd = await stageEnd('hong',
+    [[1, 'hong', 36.02, 0], [2, 'hong', 35.6, 0.3], [3, 'bach', 37.7, 0]], 0.06, 0);
+  if (skinEnd.phase !== 'summary' || !skinEnd.message.includes('takes 1 skin'))
+    throw new Error('skins summary ' + JSON.stringify(skinEnd));
+  await key('KeyN');
+  await pump(2);
+  const afterSkin = await snap();
+  if (afterSkin.end !== 2 || !afterSkin.skins || afterSkin.skins.hong !== 1 || afterSkin.skins.carry !== 0)
+    throw new Error('skin not awarded at close ' + JSON.stringify(afterSkin));
+  const blankEnd = await stageEnd('bach', [], 0.98, 1.55);
+  if (blankEnd.phase !== 'summary' || !blankEnd.message.includes('carries'))
+    throw new Error('blank carry summary ' + JSON.stringify(blankEnd));
+  await key('KeyN');
+  await pump(2);
+  const afterBlank = await snap();
+  if (!afterBlank.skins || afterBlank.skins.carry !== 1 || afterBlank.skins.hong !== 1)
+    throw new Error('blank end did not carry ' + JSON.stringify(afterBlank));
+  await key('KeyG');
+  await pump(2);
+  const hotseatStart = await snap();
+  if (hotseatStart.gameMode !== 'hotseat' || hotseatStart.thrower !== 'hong'
+    || !hotseatStart.message.includes('P1'))
+    throw new Error('hotseat start ' + JSON.stringify(hotseatStart));
+  await key('Space');
+  await pump(700);
+  const p2Turn = await snap();
+  if (p2Turn.phase !== 'aim' || p2Turn.thrower !== 'bach' || p2Turn.pendingPlan
+    || !p2Turn.message.includes('P2'))
+    throw new Error('hotseat P2 turn / AI off ' + JSON.stringify(p2Turn));
+  await key('Space');
+  await pump(700);
+  const p1Again = await snap();
+  if (p1Again.thrower !== 'hong' || !p1Again.hotseat
+    || p1Again.hotseat.turns.hong !== 1 || p1Again.hotseat.turns.bach !== 1)
+    throw new Error('hotseat both threw ' + JSON.stringify(p1Again));
+  if (errors.length) throw new Error(`js error: ${errors[0]}`);
+  console.log('SKINS_HOTSEAT_BROWSER_OK', JSON.stringify({
+    afterSkin: afterSkin.skins, afterBlank: afterBlank.skins,
+    hotseatTurns: p1Again.hotseat.turns,
+  }));
   console.log('PLAYTHROUGH_OK');
 } catch (err) {
   console.error('PLAYTHROUGH_FAIL', err && err.message ? err.message : err);

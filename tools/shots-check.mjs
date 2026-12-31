@@ -4098,7 +4098,8 @@ function checkM4(shot, layout, fails) {
     // header (340x52 at 928,64), clear of trophy and map.
     else if (sb.w < 260 || sb.w > 360 || sb.h > 200 || sb.x < 900)
       fails.push(`4-cup 3d-final-scoreboard ${sb.x},${sb.y} ${sb.w}x${sb.h} want compact right card w260..360 h<=200 x>=900`);
-    // FIX2 F6/G/H: ONE shop+daily+mode panel <=360x300, 3 broom heads
+    // FIX2 F6/G/H + F7: ONE shop+daily+mode panel <=360x300 (mode
+    // strip QUICK/CUP/TRIAL/SKINS/2P visible), 3 broom heads
     // + 3 jacket patterns + 3 handle colours, wallet from match
     // rewards, daily seeded goal+reward, equipped cosmetics on models.
     {
@@ -4117,7 +4118,9 @@ function checkM4(shot, layout, fails) {
         || items.length !== 9 || JSON.stringify(kinds) !== '[3,3,3]'
         || !(shop.balance > 0) || !(shop.earned > 0) || !(shop.spent > 0)
         || !daily.goal || !(daily.reward > 0) || !daily.date
-        || modes.length < 4
+        || JSON.stringify(modes) !== JSON.stringify(['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'])
+        || !(layout.texts || []).some((t) => String(t.text) === 'SKINS')
+        || !(layout.texts || []).some((t) => String(t.text) === '2P')
         || !shop.cosmetics || !shop.cosmetics.broom || !shop.cosmetics.jacket
         || !shop.cosmetics.handle
         || celebrating.some((person) => person.jacketPattern !== shop.cosmetics.jacket.id)

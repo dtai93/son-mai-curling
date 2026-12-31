@@ -1,17 +1,21 @@
-/** Match loop: lacquer lanes + inlay ice, Monte-Carlo landing forecast, KHÓI reads your habits, Vietnam tour + Tết Cup, 12 trials, 18 feats, house cam. */
+/** Match loop: weight meter + shot wheel, skip ability cards, ice report per hall, momentum crowd roar, multicam slow-mo replay, lì xì shop + daily challenge, skins carry-over, local two-player hotseat, lacquer lanes + inlay ice, Monte-Carlo landing forecast, KHÓI reads your habits, Vietnam tour + Tết Cup, 12 trials, 18 feats, house cam. */
 
-// Import order is the dossier outline order: v7 gameplay systems first,
-// side-effect imports pull the 3D feature modules in at their outline slot,
-// the 2D fallback renderer and layout-log come last.
+// Import order is the dossier outline order: physics first, then the
+// FIX2 F1-F7 feature files in order (weight meter, shot wheel, skip
+// abilities, ice report, momentum, multicam replay, lì xì shop, daily
+// challenge, skins, hotseat), then v7 gameplay systems, side-effect
+// imports for the 3D feature modules, 2D fallback and layout-log last.
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
+import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
+import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
 import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
 import { applyMomentumToAiPlan, applyShotToMomentum, crowdReactionFor, ensureMomentum, momentumPressureFor, playCrowdRoar, tickMomentum } from './momentum-crowd-roar.js';
 import { MULTICAM_CAMS, beginMulticamRecording, finalizeMulticam, multicamInfoForState, multicamLabel, multicamPlan, noteMulticamImpact } from './replay-multicam-slowmo.js';
 import { SHOP_ITEMS, awardMatchReward, buyOrEquip, cosmeticsForState, ensureShop, loadShop, shopSummary } from './li-xi-shop-cosmetics.js';
 import { claimDailyReward, dailyChallengeForDate, ensureDaily, recordDailyShot } from './daily-challenge-seeded.js';
-import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
-import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
-import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
+import { awardSkinForEnd, ensureSkins, isSkinsMode, skinOutcome, skinsAtStake, skinsEndMessage, skinsLabel, skinsMatchOver, skinsModeMessage, skinsWinner } from './skins-mode-carryover.js';
+import { aiEnabled, ensureHotseat, hotseatModeMessage, hotseatTurnPrompt, hotseatWinnerMessage, isHotseat, isHumanTurn, noteHotseatThrow } from './local-two-player-hotseat.js';
 import './collisions.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
@@ -83,6 +87,14 @@ export const SON_MAI_SYSTEMS = {
   cosmeticsForState,
   dailyChallengeForDate,
   claimDailyReward,
+  ensureSkins,
+  skinOutcome,
+  skinsAtStake,
+  skinsLabel,
+  isSkinsMode,
+  ensureHotseat,
+  isHotseat,
+  hotseatTurnPrompt,
 };
 
 export function bootSonMai(canvas) {
@@ -221,6 +233,8 @@ export function bootSonMai(canvas) {
       thrower: state.thrower,
       message: state.message,
       totals: state.totals,
+      skins: state.skins ? { hong: state.skins.hong, bach: state.skins.bach, carry: state.skins.carry } : null,
+      hotseat: state.hotseat ? { turns: { ...state.hotseat.turns }, prompt: hotseatTurnPrompt(state) } : null,
       fault: fault && !fault.hidden ? fault.textContent : '',
     };
   };
@@ -296,7 +310,7 @@ export function stepMatch(state, dt) {
       if (state.yHog == null) state.yHog = rock.y;
       if (state.sweeping) {
         state.sweepClock = (state.sweepClock || 0) + step;
-        if (rock.team === state.human || state.gameMode === 'hotseat') {
+        if (rock.team === state.human || isHotseat(state)) {
           state.stats.sweepSeconds = (state.stats.sweepSeconds || 0) + step;
         }
       }
@@ -343,7 +357,7 @@ export function stepMatch(state, dt) {
     return;
   }
   state.broomPhase += step * 2;
-  if (state.phase === 'aim' && !humanTurn(state)) {
+  if (state.phase === 'aim' && !humanTurn(state) && aiEnabled(state)) {
     if (!state.pendingPlan) {
       const plan = applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
       state.pendingPlan = plan;
@@ -507,6 +521,14 @@ export function finishDelivery(state) {
     const kind = state.mode === 'local' || result.blank ? 'end' : result.team === state.human ? 'win' : 'loss';
     playSafe(() => playGongChime(kind));
     state.message = result.blank ? 'Blank end.' : `${TEAMS[result.team].name} scores ${result.points}.`;
+    if (isSkinsMode(state)) {
+      // Preview the ruling; closeEnd awards it once via the ledger.
+      const skins = ensureSkins(state);
+      const outcome = skinOutcome(result, state.hammer, skins.carry);
+      state.message += outcome.winner
+        ? ` ${TEAMS[outcome.winner].name} takes ${outcome.amount} skin${outcome.amount === 1 ? '' : 's'}.`
+        : ` No skin: ×${outcome.carry + 1} carries.`;
+    }
     state.message += ` Grade ${state.lastGrade}.`;
     if (state.endObjective.met) state.message += ` Objective met: ${state.endObjective.text}.`;
     if (state.dailyNote) { state.message += state.dailyNote; state.dailyNote = null; }
@@ -523,7 +545,9 @@ export function finishDelivery(state) {
   } else {
     state.aiTimer = 0;
     state.shotClock = 90;
-    state.message = `${TEAMS[state.thrower].name} to throw. Grade ${state.lastGrade}.`;
+    state.message = isHotseat(state)
+      ? `${hotseatTurnPrompt(state)} Grade ${state.lastGrade}.`
+      : `${TEAMS[state.thrower].name} to throw. Grade ${state.lastGrade}.`;
   }
   if (state.dailyNote) { state.message += state.dailyNote; state.dailyNote = null; }
 }
@@ -659,7 +683,7 @@ export function dailyClaim(state) {
 }
 
 function shopModeSwitch(state, mode) {
-  const map = { QUICK: 'quick', CUP: 'cup', TRIAL: 'trial', '2P': 'hotseat' };
+  const map = { QUICK: 'quick', CUP: 'cup', TRIAL: 'trial', SKINS: 'skins', '2P': 'hotseat' };
   const gameMode = map[mode];
   if (!gameMode || gameMode === state.gameMode) return state;
   const next = switchGameMode(state, gameMode);
@@ -730,6 +754,8 @@ function ensureV61State(state) {
   // the sweep rig (ensureShop syncs broomStyleId from the equip).
   ensureShop(state);
   ensureDaily(state);
+  ensureSkins(state); // F7 skins ledger (stake shown in score bug)
+  ensureHotseat(state); // F7 P1/P2 turn ledger, hotseat only
   if (!state.broomStyleId) state.broomStyleId = 'gold-leaf';
   state.broomStyle = broomById(state.broomStyleId);
   state.broom = state.broomStyleId;
@@ -817,6 +843,7 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.shotCallId = aiPlan ? aiPlan.kind : state.callId;
   state.shotWheelCallId = aiPlan ? null : (state.wheelCallId || null);
   state.shotRodeKnot = false;
+  if (!aiPlan && isHotseat(state)) noteHotseatThrow(state, state.thrower);
   if (!aiPlan) trackHabits(state, aimY, spin);
   const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
   const stone = {
@@ -885,7 +912,7 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
 }
 
 function trackHabits(state, aimY, spin) {
-  if (state.gameMode !== 'hotseat' && state.thrower !== state.human) return;
+  if (!isHotseat(state) && state.thrower !== state.human) return;
   const habits = state.habits;
   habits.total += 1;
   if (spin > 0) habits.inTurnCount += 1;
@@ -1007,7 +1034,13 @@ function closeEnd(state) {
   const hong = state.totals.hong + (result.team === 'hong' && !result.blank ? result.points : 0);
   const bach = state.totals.bach + (result.team === 'bach' && !result.blank ? result.points : 0);
   const tied = hong === bach;
-  const mustEnd = (played >= SHEET.ends && !tied) || played >= 11;
+  // F7 skins: award/carry this end's skin against the hammer that
+  // held last stone, before advanceEndAndHammer moves the hammer.
+  const skinRow = isSkinsMode(state)
+    ? awardSkinForEnd(state, result, state.hammer, played) : null;
+  const mustEnd = skinRow
+    ? skinsMatchOver(state, played)
+    : (played >= SHEET.ends && !tied) || played >= 11;
   // Living Lacquer Memory: lanes age one end (strength x0.68, 5-end life)
   // instead of being wiped. Clone first so advanceEndAndHammer's own aging
   // of the live array cannot double-age the lanes we keep.
@@ -1028,8 +1061,12 @@ function closeEnd(state) {
     if (!humanTurn(state)) {
       state.aiTimer = 0.35;
       state.message = `${selectAiPersonality(state.personality).name} is reading the ice.`;
+      if (skinRow) state.message += ` ${skinsEndMessage(skinRow)}`;
+    } else if (isHotseat(state)) {
+      state.message = `${hotseatTurnPrompt(state)} End ${state.end} objective: ${state.endObjective.text}.`;
     } else {
       state.message += ` End ${state.end} objective: ${state.endObjective.text}.`;
+      if (skinRow) state.message += ` ${skinsEndMessage(skinRow)}`;
     }
     collectFeats(state);
     return state;
@@ -1053,12 +1090,23 @@ function closeEnd(state) {
   state.summary = result;
   state.measure = true;
   state.delivery = null;
-  const winner = state.totals.hong === state.totals.bach ? null : state.totals.hong > state.totals.bach ? 'hong' : 'bach';
-  state.message = winner ? `${TEAMS[winner].name} wins the match.` : 'The match is level.';
+  const winner = skinRow
+    ? skinsWinner(state, state.totals)
+    : state.totals.hong === state.totals.bach ? null : state.totals.hong > state.totals.bach ? 'hong' : 'bach';
+  state.message = skinRow
+    ? winner
+      ? `${TEAMS[winner].name} wins the skins match ${state.skins.hong}–${state.skins.bach} skins (points ${state.totals.hong}–${state.totals.bach}).`
+      : `Skins level ${state.skins.hong}–${state.skins.bach}, points level too.`
+    : isHotseat(state)
+      ? hotseatWinnerMessage(winner, state.totals)
+      : winner ? `${TEAMS[winner].name} wins the match.` : 'The match is level.';
+  if (skinRow) state.message += ` ${skinsEndMessage(skinRow)}`;
   // FIX2 F6: match reward in lì xì (before the cup bracket advances,
   // so the stage bonus prices the stage just played).
   {
-    const reward = awardMatchReward(state, { winner, hong: state.totals.hong, bach: state.totals.bach });
+    const reward = awardMatchReward(state, skinRow
+      ? { winner, hong: state.skins.hong, bach: state.skins.bach }
+      : { winner, hong: state.totals.hong, bach: state.totals.bach });
     if (reward) {
       state.message += ` Lì xì +${reward.total} (${reward.label}), balance ${ensureShop(state).balance}. Press S for the shop.`;
     }
@@ -1112,7 +1160,7 @@ function startMatch(prev, mode, personality) {
   const next = freshMatch(prev, gameMode);
   next.phase = 'aim';
   next.personality = normalizeSkipId(personality || prev.personality || 'mai');
-  if (gameMode === 'quick') {
+  if (gameMode === 'quick' || gameMode === 'skins') {
     const profile = skipById(next.personality);
     if (profile) {
       next.hallId = profile.hall;
@@ -1129,13 +1177,13 @@ function startMatch(prev, mode, personality) {
 function cycleMode(state) {
   if (!state || state.frozen) return state;
   ensureV61State(state);
-  const order = ['quick', 'cup', 'trial', 'hotseat'];
+  const order = ['quick', 'cup', 'trial', 'skins', 'hotseat'];
   const current = order.indexOf(state.gameMode);
   return switchGameMode(state, order[(Math.max(0, current) + 1) % order.length]);
 }
 
 function cycleSkip(state) {
-  if (!state || state.frozen || state.gameMode !== 'quick') return state;
+  if (!state || state.frozen || (state.gameMode !== 'quick' && state.gameMode !== 'skins')) return state;
   ensureV61State(state);
   const ids = RIVAL_SKIPS.map((skip) => skip.id);
   const index = Math.max(0, ids.indexOf(normalizeSkipId(state.personality)));
@@ -1168,7 +1216,8 @@ function setHall(state, id) {
 }
 
 function modeMessage(state) {
-  if (state.gameMode === 'hotseat') return 'Hotseat: two players, Hồng Hạc throws first.';
+  if (state.gameMode === 'hotseat') return hotseatModeMessage(state);
+  if (state.gameMode === 'skins') return skinsModeMessage(state);
   if (state.gameMode === 'cup') {
     return `Tết Cup 2027 · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
   }
@@ -1184,7 +1233,7 @@ function aiPlanMessage(plan) {
 }
 
 function normalizeGameMode(mode) {
-  if (mode === 'cup' || mode === 'trial' || mode === 'quick' || mode === 'hotseat') return mode;
+  if (mode === 'cup' || mode === 'trial' || mode === 'quick' || mode === 'skins' || mode === 'hotseat') return mode;
   if (mode === 'local') return 'hotseat';
   return 'quick';
 }
@@ -1245,8 +1294,7 @@ function restoreGuards(state, restored) {
 }
 
 function humanTurn(state) {
-  if (state.mode === 'local' || state.gameMode === 'hotseat' || state.gameMode === 'trial') return true;
-  return state.thrower === state.human;
+  return isHumanTurn(state);
 }
 
 function someoneMoving(stones) {

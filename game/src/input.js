@@ -104,6 +104,7 @@ export function bindKeyboardAndMouse(canvas, api) {
       else if (key === 'Digit2') api.start('ai', 'khoi');
       else if (key === 'Digit3') api.start('ai', 'vang');
       else if (key === 'Digit4' || key === 'KeyL') api.start('local');
+      else if (key === 'Digit5') api.start('skins', 'mai');
       return;
     }
     if (key === 'Space') {
@@ -124,7 +125,7 @@ export function bindKeyboardAndMouse(canvas, api) {
       return;
     }
     if ((key === 'KeyA' || key === 'KeyD') && live.phase === 'aim') {
-      if (live.mode === 'local' || live.thrower === live.human) {
+      if (live.mode === 'local' || live.gameMode === 'hotseat' || live.thrower === live.human) {
         live.spin = key === 'KeyA' ? 1 : -1;
         live.wheelCallId = null;
         adoptNearestCall(live);
@@ -209,7 +210,7 @@ export function syncHumanSweep(state) {
 
 function canHumanSweep(state) {
   if (state.phase !== 'slide' || !state.delivery || !state.delivery.alive) return false;
-  if (state.mode === 'local') return true;
+  if (state.mode === 'local' || state.gameMode === 'hotseat') return true;
   return state.delivery.team === state.human;
 }
 

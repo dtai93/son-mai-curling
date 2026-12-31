@@ -8,7 +8,7 @@
 - **3 broom rigs** — Gold-Leaf Hair, Bamboo Power and Jade Feather, with sweeper stamina and broom heat that reward timed sweep bursts.
 - **12 Tactical Trials, 36★** — from First Draw to the Imperial Last Stone, plus **18 Lacquer Feats** to earn.
 - **Physics-simulated 3-plan forecast** — every plan card is a real simulated delivery on the remembered ice, with live win / blank / steal odds, end objectives and S/A/B/C shot grades.
-- **Real curling underneath** — eight shot calls, hammer and last-stone tactics, the five-rock Free Guard Zone, the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An) and the 5-stage Tết Cup 2027 with lì xì unlocks, hotseat and quick modes.
+- **Real curling underneath** — eight shot calls, hammer and last-stone tactics, the five-rock Free Guard Zone, the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An) and the 5-stage Tết Cup 2027 with lì xì unlocks, skins carry-over, local two-player hotseat and quick modes.
 - **Offline, zero libraries** — synthesized WebAudio granite, broom and gong; no build step, no network.
 
 [![bounty](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/b/best-curling-game-20261228-2125)
@@ -33,7 +33,7 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 - Space, or holding the mouse on the ice, sweeps your stone — watch stamina and broom heat.
 - R resurfaces the ice (2 per match), wiping all lacquer lanes and knots.
 - M measures the house. N, or NEXT END, scores the end and moves the hammer.
-- MODE cycles the Tết Cup, Tactical Trials, quick match and local hotseat. SKIP cycles the 8 rival skips; pick your broom rig and hall before the match.
+- MODE cycles quick match, Tết Cup, Tactical Trials, skins (each end one skin; hammer needs 2, a steal takes it, blank or hammer-1 carries over) and local two-player hotseat (P1 Hồng Hạc vs P2 Bạch Ngọc, AI off). The cup shop panel mode strip switches QUICK / CUP / TRIAL / SKINS / 2P. SKIP cycles the 8 rival skips; pick your broom rig and hall before the match.
 
 ## The halls
 

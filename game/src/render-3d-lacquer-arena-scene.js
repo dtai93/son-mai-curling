@@ -737,6 +737,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     replayMulticam: hud.replayMulticam || null,
     // FIX2 F6: li xi shop panel + daily challenge as drawn (cup/live).
     liXiShop: hud.liXiShop || null,
+    // FIX2 F7: skins ledger / hotseat prompt as drawn (live modes;
+    // cup carries SKINS + 2P in the shop panel mode strip).
+    skins: hud.skins || null,
+    hotseat: hud.hotseat || null,
     dailyChallenge: s.dailyChallenge || null,
     cosmetics: cosmeticsForState(s),
     crowd: {
