@@ -1,8 +1,8 @@
 /** Adaptive rival skip: reads your turn habits, rides remembered lacquer lanes and gold-jade knots, and counters your favourite line. */
 
 import { RIVAL_SKIPS } from './data-skips.js';
-import { findLacquerKnots, laneOwnership } from './lacquer-lanes.js';
-import { laneBiasCached, releaseVelocity, stepWorld, weightZoneBounds } from './physics.js';
+import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
+import { laneBiasCached, releaseVelocity, stepWorld, weightZoneBounds } from './physics-sim.js';
 import { evaluateFreeGuardZone, measureButtonDistances, snapshotStones } from './rules.js';
 import { SHEET, SKIPS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';

@@ -1,6 +1,6 @@
 /** Keyboard and mouse: line, weight, curl, the hack, and the broom. */
 
-import { CALLS, adoptNearestCall, applyForecastCall } from './forecast.js';
+import { CALLS, adoptNearestCall, applyForecastCall } from './landing-forecast-monte-carlo.js';
 
 export function bindKeyboardAndMouse(canvas, api) {
   canvas.tabIndex = 0;

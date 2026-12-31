@@ -3,13 +3,13 @@
 import { winSeries } from './commentary.js';
 import { SHEET } from './config.js';
 import { hallById } from './data-skips.js';
-import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulatePlanOutcomes } from './forecast.js';
-import { seedLane } from './lacquer-lanes.js';
-import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
+import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { seedLane } from './lacquer-lanes-remember-every-path.js';
+import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics-sim.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
-import { analyzePlayerHabits, chooseAiShot } from './skip-ai.js';
-import { createLacquerCup, cupSkipId } from './tournament.js';
+import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
+import { createLacquerCup, cupSkipId } from './vietnam-tour-and-tet-cup.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -229,21 +229,31 @@ function buildSweep(state) {
   state.lastStone = true;
   state.stonesThrown = 15;
   state.callId = 'come';
-  state.weight = 0.27;
-  state.aimY = 1.1;
+  // v7-M0 G2 staging: the delivery freezes RIDING THROUGH the
+  // Gold-Jade Knot on the lacquer lane near frame centre (world
+  // 32.85, screen ~(535, 395) in the G1 cover camera), not in an
+  // empty corner. Weight/aim/sweep searched against the real
+  // physics: swept (0.30 heat) ends 36.18, -0.11 (27 cm from the
+  // tee, inside the 4-ft ring); unswept dies at 33.45, -0.40.
+  // Aim/weight tuned at v7-M0 integration so the dry guard sits
+  // low enough (y -0.39) for both sweepers' brushes and handles
+  // to clear it while the delivery rides the knot.
+  state.weight = 0.32;
+  state.aimY = 1.2;
   state.spin = -1;
   state.personality = 'mai';
-  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
+  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0 });
+  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0.3 });
   // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
-  // (y = yOnPath(previewDry, x) = -0.45 at x 31.60, before the dry stone
-  // would stop at 31.66), so the full dashed dry curve from the hack
-  // terminates smoothly at the guard with no L-hook. The swept line at
-  // the guard's x is y 0.30: 0.75 m (85 px at 113 px/m) above the guard
-  // centre, curving around its upper side into the button (swept end
-  // 36.02, 0.01). Full swept-path screen bow is ~45 px, dry-path sag
-  // ~55 px. House ring stones all clear the swept line by >= 0.92 m;
-  // centres stay at least a stone-diameter apart on screen.
-  const guardX = 31.60;
+  // (y = yOnPath(previewDry, x) = -0.39 at x 33.40, before the dry
+  // stone would stop at 33.45), so the white dashed unswept curve
+  // terminates smoothly at the guard. The swept line at the guard's
+  // x is y 0.17: 0.56 m (61 px at 109 px/m) above the guard centre,
+  // curving around its upper side into the house. The gold swept /
+  // white unswept lines diverge by ~0.46 m at the delivery stone.
+  // House ring stones all clear the swept line; centres stay at
+  // least a stone-diameter apart on screen.
+  const guardX = 33.40;
   const resting = [
     rest(1, 'hong', 37.37, 0, 0.4),
     rest(2, 'bach', 36.923, 1.003, 0.2),
@@ -253,10 +263,10 @@ function buildSweep(state) {
     rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
     rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
-  // Delivery freezes at x 30.82 doing ~1.0 m/s, 0.78 m short of the
-  // guard, so both sweepers bracket it clear of the guard and the house
-  // edge instead of cramming onto the ring or the left ice edge.
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, guardX - 0.78);
+  // Delivery freezes at x 32.85 on the knot (see lanes below),
+  // 0.55 m short of the guard, both sweepers bracketing it clear of
+  // the guard and the house edge.
+  const ride = rideSwept(resting, 1.2, 0.32, -1, 0.3, guardX - 0.55);
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call
@@ -269,7 +279,7 @@ function buildSweep(state) {
   state.particles = [];
   state.impacts = [];
   state.sweeping = true;
-  state.sweepHeat = 0.48;
+  state.sweepHeat = 0.3;
   state.sweepClock = ride.hogSweep;
   state.yHog = ride.yHog;
   state.shotLog = [
@@ -277,19 +287,24 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  // v6.6: living lacquer memory VISIBLE on the cover. One gold hong
-  // lane + one jade bach lane crossing at (32.4, -1.27), inside the
-  // zoomed cover view (x 28.85..38.62), soft ribbons under the
-  // house stones and >= 1 m clear of the delivery path / brush
-  // swath (which run at y >= 0): one Gold-Jade Knot with its glow.
-  // Hong's lane is fresh and strong (laid this end, swept hard),
-  // Bach's is a 4-end-old whisper: lane ownership 74/26 prices into
-  // the plan simulation and makes COME-AROUND the best call.
+  // v7-M0 G2: the signature mechanic IS the focal point. Hong's
+  // fresh lacquer lane follows the real swept trajectory itself
+  // (sampled from previewWet, x 30.0..35.4), so the moving stone is
+  // visibly RIDING the red-gold band; Bach's 4-end-old jade lane
+  // crosses it exactly at the delivery stone (32.85, ~0.30), one
+  // glowing Gold-Jade Knot under the stone near frame centre.
+  // Lane ownership stays 74/26 (strength 1.0 vs 0.35), pricing
+  // into the plan simulation as before.
+  const lanePts = [];
+  for (let lx = 30.0; lx <= 35.41; lx += 0.6) {
+    lanePts.push({ x: +lx.toFixed(2), y: +yOnPath(previewWet, lx).toFixed(3) });
+  }
   state.lanes = [
-    seeded(31, 'hong', bend(29.2, -1.02, 35.6, -1.68, 0.08), 0, 1.0),
-    seeded(32, 'bach', bend(29.2, -1.68, 35.6, -1.02, 0.08), 4, 0.35),
+    seeded(31, 'hong', lanePts, 0, 1.0),
+    seeded(32, 'bach', bend(30.0, 1.22, 35.6, -0.78, 0), 4, 0.35),
   ];
-  state.knots = [{ x: 32.4, y: -1.27, boost: 0.22 }];
+  const knotY = yOnPath(previewWet, guardX - 0.55);
+  state.knots = [{ x: guardX - 0.55, y: +knotY.toFixed(3), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -323,7 +338,7 @@ function buildSweep(state) {
   state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
   state.storyBanner = 'LAST STONE · COME-AROUND FOR THE CUP';
-  state.featureStrip = 'Real curl & sweep physics · 8 skips · 4 halls · 12 trials · Living lacquer memory · Khói reads you';
+  state.featureStrip = '8 SKIPS · 4 HALLS · 12 TRIALS · KHÓI READS YOU';
   // KHÓI READS YOU card: same seeded habit sample as the aim deck,
   // read back through analyzePlayerHabits (72% out-turn, 0.75 conf).
   state.habits = {

@@ -1,6 +1,6 @@
 /** 12 Tactical Trials, 36 stars: seeded houses in sheet metres (tee x=36.02, hog x=29.62). */
 
-import { pathKnotHit } from './lacquer-lanes.js';
+import { pathKnotHit } from './lacquer-lanes-remember-every-path.js';
 
 /**
  * Grade a trial throw. `opts` is optional so existing 3-argument callers keep

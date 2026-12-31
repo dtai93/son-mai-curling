@@ -1,10 +1,15 @@
 /**
  * Broadcast frame: cover, aim deck, replay and the playable match.
- * v6.5 layout (spec A/B): top HUD, full-sheet ribbon under it on
- * cover/aim/replay, cover main view x 12..968 zoomed far-hog to
- * back board (house 415px) with story banner, right panel
- * x 980..1268 (calls / rival read / win graph / progress), feature
- * strip above the bottom HUD. This file owns WHERE every figure
+ * v7-M0 G1/G2 layout: ice first. Top HUD 56px, ribbon 40px, cover
+ * ice x 8..1272 y 104..752 (1264x648 = 80.0% of the 1280x800
+ * frame, house 400px), calls card 224px semi-transparent lacquer
+ * overlaid on the right ice edge (win graph merged in), 4 feature
+ * chips on the bottom ice edge, bottom bar ONE slim 44px row.
+ * G2: the moving stone rides through the Gold-Jade Knot on a
+ * bright glossy red-gold lacquer lane near frame centre, SWEPT
+ * gold 6px solid vs UNSWEPT white dashed 4px diverging, one
+ * "LACQUER LANE: +GLIDE" tag (max 3 on-ice tags with the HURRY
+ * HARD bubble and the speed/bend pill). This file owns WHERE every figure
  * stands; render-players.js owns how a figure looks (shoulder
  * S = 1.8x stoneD) and records tight partBoxes (arms, hands, whole
  * broom handle) that placement scores here.
@@ -27,8 +32,9 @@
 import { pathBend, shotPaths, travelReadout } from './commentary.js';
 import { SHEET } from './config.js';
 import { paintCup } from './cup.js';
-import { COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
-import { paintAnalysis } from './analysis.js';
+import { BOTTOM_BAR, COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
+import { paintAnalysis, paintReplayHouseCam } from './analysis.js';
+import { paintHouseCam } from './house-cam-measures-cm.js';
 import * as players from './render-players.js';
 import { paintIceBed, paintLanes, paintSpray, paintVignette } from './render-sheet.js';
 import { drawStone, paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
@@ -77,6 +83,18 @@ export function renderFrame(ctx, state) {
   // board strip itself are recorded as their own boxes, and figure
   // parts are gated against visible-ice/board, not the main view.
   noteSheet({ l: iceRect.x, t: iceRect.y, r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h });
+  // G1 gate boxes: ice rect (area ratio = w*h / 1280*800) and the
+  // one-row bottom bar, recorded every frame that has an ice view.
+  noteBox('main', {
+    l: iceRect.x, t: iceRect.y,
+    r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h, kind: 'ice-rect',
+  });
+  if (!aim && !replay) {
+    noteBox('main', {
+      l: BOTTOM_BAR.x, t: BOTTOM_BAR.y,
+      r: BOTTOM_BAR.x + BOTTOM_BAR.w, b: BOTTOM_BAR.y + BOTTOM_BAR.h, kind: 'bottom-bar',
+    });
+  }
   noteBox('main', { ...cam.visibleIce, kind: 'visible-ice' });
   noteBox('main', {
     l: cam.visibleIce.r, t: iceRect.y,
@@ -106,12 +124,27 @@ export function renderFrame(ctx, state) {
       r: FEATURE_STRIP.x + FEATURE_STRIP.w, b: FEATURE_STRIP.y + FEATURE_STRIP.h,
       kind: 'feature-strip',
     });
+    // HOUSE CAM PiP top-right ice corner: reserved before placement
+    // so figures/tags never slide under it (gate: figure parts may
+    // not intersect the house-cam box).
+    boxes.push({
+      l: COVER_HOUSE_CAM.x, t: COVER_HOUSE_CAM.y,
+      r: COVER_HOUSE_CAM.x + COVER_HOUSE_CAM.w,
+      b: COVER_HOUSE_CAM.y + COVER_HOUSE_CAM.h,
+      kind: 'house-cam',
+    });
   }
   if (replay) {
     boxes.push({
       l: REPLAY_PANEL.x, t: REPLAY_PANEL.y,
       r: REPLAY_PANEL.x + REPLAY_PANEL.w, b: REPLAY_PANEL.y + REPLAY_PANEL.h,
       kind: 'hud',
+    });
+    boxes.push({
+      l: REPLAY_HOUSE_CAM.x, t: REPLAY_HOUSE_CAM.y,
+      r: REPLAY_HOUSE_CAM.x + REPLAY_HOUSE_CAM.w,
+      b: REPLAY_HOUSE_CAM.y + REPLAY_HOUSE_CAM.h,
+      kind: 'house-cam',
     });
   }
   const paths = shotPaths(state);
@@ -126,7 +159,14 @@ export function renderFrame(ctx, state) {
   const cast = placePlayers(cam, state, kind, paths, boxes);
   // Memory lanes under the stones, only when a lane actually enters
   // the zoomed view (off-view lanes would record off-sheet boxes).
-  if (!replay && lanesInView(cam, state)) paintLanes(ctx, cam, state, boxes, []);
+  if (!replay && lanesInView(cam, state)) {
+    // G2: cover lanes are the signature mechanic, painted here as a
+    // bright glossy red-gold band with gold flecks and a glowing
+    // knot (no knot label: the LACQUER LANE tag is the one callout).
+    // Aim keeps the softer render-sheet lanes.
+    if (aim) paintLanes(ctx, cam, state, boxes, []);
+    else paintCoverLanes(ctx, cam, state, boxes);
+  }
   if (aim) {
     paintDryLine(ctx, cam, state, paths, false);
     paintHackStone(ctx, cam, state);
@@ -139,15 +179,18 @@ export function renderFrame(ctx, state) {
     paintDryTag(ctx, cam, state, paths, boxes);
   } else if (!replay) {
     // Cover keeps the dry curve but NOT its tag (max 3 on-ice tags:
-    // HURRY HARD bubble, speed/bend pill, knot label when in view).
+    // LACQUER LANE callout, HURRY HARD bubble, speed/bend pill).
     state.suppressDryTag = true;
-    paintDryLine(ctx, cam, state, paths, true);
     // cam.v6 selects the broadcast brush-swath / predicted-arc /
     // speed-pill painters in render-stones; the ice bed above is the
     // zoom bed, so the flag is only on for those painters.
     cam.v6 = true;
     paintPaths(ctx, cam, state, paths, boxes);
     cam.v6 = false;
+    // G2 divergence, drawn over the swath/arc so the two lines read
+    // at thumbnail size: SWEPT gold 6px solid, UNSWEPT white
+    // dashed 4px (dark underlay so white reads on pale ice).
+    paintCoverPaths(ctx, cam, state, paths);
   }
   if (replay) paintBeforeGhosts(ctx, cam, state);
   if (replay) {
@@ -175,8 +218,10 @@ export function renderFrame(ctx, state) {
   if (!aim && !replay) {
     if (legend) paintSweptDryLegend(ctx, legend);
     paintStoryBanner(ctx, state, banner);
-    // Cover tags, max 3: knot whisper (lanes, when in view), HURRY
-    // HARD! bubble from the skip, speed/bend pill last.
+    // Cover tags, max 3: LACQUER LANE callout first (the signature
+    // mechanic, G2), HURRY HARD! bubble from the skip, speed/bend
+    // pill last. Each pushes its box so the next routes around it.
+    paintLacquerTag(ctx, cam, state, boxes);
     if (state.sweeping || state.lastStone) paintHurryBubble(ctx, cam, state, cast, boxes, paths);
     const readout = travelReadout(state);
     readout.bend = pathBend(paths.wet, paths.dry);
@@ -187,32 +232,46 @@ export function renderFrame(ctx, state) {
   if (replay) {
     paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
     noteLabel('main', banner);
-    ribbon(ctx, REPLAY_ICE.x + REPLAY_ICE.w / 2, banner.t, headline(state), 18);
+    ribbon(ctx, (banner.l + banner.r) / 2, banner.t, headline(state), 18);
     paintAnalysis(ctx, state, REPLAY_PANEL);
+    // HOUSE CAM PiP top-right of the replay ice (x 532..792,
+    // y 120..290): clear of the analysis panel (x 812..) and of
+    // the banner, which now centres over the left ice.
+    paintReplayHouseCam(ctx, state, REPLAY_HOUSE_CAM);
     paintReplayBar(ctx, state);
   } else if (aim) paintAimPlanDeck(ctx, state);
   else {
     paintCoverPanel(ctx, state);
     paintFeatureStrip(ctx, state);
+    // HOUSE CAM PiP top-right ice corner, above the calls card.
+    paintHouseCam(ctx, state, COVER_HOUSE_CAM);
     paintHud(ctx, state);
   }
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
   state.layout = finishLayout();
 }
 
-// v6.5 broadcast geometry (1280x800). Top HUD 0..56, full-sheet
-// ribbon 60..104 (44px, x 12..1268). Cover: main view x 12..968,
-// y 112..632 (house 415px), right panel x 980..1268 y 112..632,
-// feature strip 638..660, bottom HUD 666..800. Aim: ice x 12..1268
-// y 108..638, plan deck 646..800. Replay: ice x 12..800 y 112..708,
-// analysis/trial panel x 812..1268 y 112..708, scrubber 716..800.
-const ICE = { x: 12, y: 112, w: 956, h: 520 };
-const COVER_VISIBLE = { l: 12, t: 118, r: 962, b: 626 };
+// v7-M0 G1 geometry (1280x800, 8px grid). Top HUD 0..56, ribbon
+// 56..96 (40px). Cover ice x 8..1272, y 104..752: 1264x648 =
+// 819072px = 80.0% of the frame (>= 72% gate). Calls card
+// x 1040..1264, y 290..714 overlaid on the right ice edge below
+// the HOUSE CAM PiP (x 1004..1264, y 112..282), feature chips
+// x 216..704, y 688..720 on the bottom ice edge, bottom bar 756..800
+// (44px, one row). Aim: ice x 12..1268 y 108..638, plan deck
+// 646..800. Replay: ice x 12..800 y 112..708, analysis panel
+// x 812..1268 y 112..708, scrubber 716..800.
+const ICE = { x: 8, y: 104, w: 1264, h: 648 };
+const COVER_VISIBLE = { l: 8, t: 110, r: 1266, b: 746 };
 const AIM_ICE = { x: 12, y: 108, w: 1256, h: 530 };
 const AIM_VISIBLE = { l: 12, t: 114, r: 1234, b: 632 };
 const REPLAY_ICE = { x: 12, y: 112, w: 788, h: 596 };
 const REPLAY_VISIBLE = { l: 12, t: 118, r: 778, b: 702 };
 const REPLAY_PANEL = { x: 812, y: 112, w: 456, h: 596 };
+// HOUSE CAM PiPs (G3, 260x170): cover top-right ice corner above
+// the calls card; replay top-right of the replay ice, left of the
+// analysis panel and right of the shifted banner.
+const COVER_HOUSE_CAM = { x: 1004, y: 112, w: 260, h: 170 };
+const REPLAY_HOUSE_CAM = { x: 532, y: 120, w: 260, h: 170 };
 
 export const SCENE = {
   ribbon: RIBBON,
@@ -225,7 +284,9 @@ export const SCENE = {
   replayIce: REPLAY_ICE,
   replayVisibleIce: REPLAY_VISIBLE,
   replayPanel: REPLAY_PANEL,
-  hud: { x: 0, y: 666, w: 1280, h: 134 },
+  houseCam: COVER_HOUSE_CAM,
+  replayHouseCam: REPLAY_HOUSE_CAM,
+  hud: { x: 0, y: 756, w: 1280, h: 44 },
   aimDeck: { x: 0, y: 646, w: 1280, h: 154 },
 };
 
@@ -271,18 +332,25 @@ function knotCamera(rect, ppm, midY, knots, board, visibleIce) {
   };
 }
 
-/** Cover zoom: just before the far hog line to the back board,
- * house 415px diameter centred (650, 372) in x 12..968. */
+/** Cover zoom (v7-M0 G1/G2): approach opened up so the moving
+ * stone rides the lacquer lane/knot near frame centre (staged
+ * delivery screen ~(523, 406), frame centre (640, 400), inside the
+ * central third), house 400px diameter centred (812, 428) clear of
+ * the calls card at x 1040, back board sliding under the card's
+ * semi-transparent edge. Tee shifted 12px left at v7-M0
+ * integration: with the HOUSE CAM PiP at x 1004..1264, that opens
+ * the skip's clean slot left of the PiP (every part outside the
+ * ring) and moves the guard clear of the lower sweeper's brush. */
 function coverCamera(rect) {
-  const ppm = 415 / (SHEET.houseR * 2);
-  const teeCx = 650;
+  const ppm = 400 / (SHEET.houseR * 2);
+  const teeCx = 812;
   const knots = [
-    [28.85, 12],
-    [SHEET.hogX, 86],
+    [28.7, 120],
+    [SHEET.hogX, 320],
     [SHEET.teeX - SHEET.houseR, teeCx - SHEET.houseR * ppm],
     [SHEET.teeX, teeCx],
     [SHEET.teeX + SHEET.houseR, teeCx + SHEET.houseR * ppm],
-    [SHEET.backBoard, 962],
+    [SHEET.backBoard, 1108],
   ];
   return knotCamera(rect, ppm, rect.y + rect.h / 2, knots, 6, COVER_VISIBLE);
 }
@@ -340,15 +408,285 @@ function lanesInView(cam, state) {
   return false;
 }
 
+// ---------------------------------------------------------------------
+// v7-M0 G2: signature mechanic as cover focal point. The lacquer
+// memory lane is a bright glossy red-gold band with gold flecks, the
+// Gold-Jade Knot glows where the jade lane crosses it, and the
+// moving stone rides through both near frame centre (staging in
+// shots.js buildSweep). One callout tag points at it.
+// ---------------------------------------------------------------------
+
+/** Cover lanes: jade lane thinner underneath, hong lane as a glossy
+ * red-gold band (red body, gold core, white gloss streak, gold
+ * flecks), knot glow at each hong/jade crossing. Recorded
+ * lane-hong / lane-bach / knot boxes; NO knot label (the LACQUER
+ * LANE tag is the single callout, max-3-tags budget). */
+function paintCoverLanes(ctx, cam, state, boxes) {
+  const drawn = [];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Jade first so the red-gold band rides on top at the crossing.
+  const lanes = [...(state.lanes || [])]
+    .sort((a, b) => (a.team === 'bach' ? 0 : 1) - (b.team === 'bach' ? 0 : 1));
+  for (const lane of lanes) {
+    const points = lane.points || [];
+    if (points.length < 2) continue;
+    const team = lane.team === 'bach' ? 'bach' : 'hong';
+    const screen = smoothLine(points.map((point) => cam.toScreen(point.x, point.y)));
+    if (screen.length < 2) continue;
+    drawn.push({ team, screen });
+    const strength = Math.max(0.15, Math.min(1,
+      lane.strength == null ? (lane.heat == null ? 0.9 : lane.heat) : lane.strength));
+    const age = Math.max(0, lane.age || 0);
+    const eff = Math.min(1, strength * Math.pow(0.92, age) + 0.35);
+    const layers = team === 'hong'
+      ? [[34, `rgba(179,38,30,${(0.38 * eff).toFixed(3)})`],
+         [24, `rgba(215,38,61,${(0.72 * eff).toFixed(3)})`],
+         [13, `rgba(230,120,40,${(0.85 * eff).toFixed(3)})`],
+         [7, `rgba(242,209,107,${(0.96 * eff).toFixed(3)})`]]
+      : [[26, `rgba(31,168,139,${(0.30 * eff).toFixed(3)})`],
+         [16, `rgba(22,156,128,${(0.55 * eff).toFixed(3)})`],
+         [7, `rgba(120,238,216,${(0.85 * eff).toFixed(3)})`]];
+    for (const [width, color] of layers) {
+      traceScreenLine(ctx, screen);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    if (team === 'hong') {
+      // Gloss streak offset toward the top edge of the band.
+      ctx.save();
+      ctx.translate(0, -6);
+      traceScreenLine(ctx, screen);
+      ctx.strokeStyle = `rgba(255,248,220,${(0.55 * eff).toFixed(3)})`;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
+      // Gold flecks scattered deterministically in the band.
+      for (let i = 2; i < screen.length - 2; i += 2) {
+        const a = screen[i - 1];
+        const b = screen[i + 1];
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const wobble = Math.sin(i * 12.9898) * 8;
+        const fx = screen[i][0] + (-dy / len) * wobble;
+        const fy = screen[i][1] + (dx / len) * wobble;
+        ctx.fillStyle = `rgba(255,240,180,${(0.9 * eff).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, 4, 2, Math.atan2(dy, dx), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const xs = screen.map((pt) => pt[0]);
+    const ys = screen.map((pt) => pt[1]);
+    const laneBox = {
+      l: Math.min(...xs) - 18, t: Math.min(...ys) - 18,
+      r: Math.max(...xs) + 18, b: Math.max(...ys) + 18, kind: `lane-${team}`,
+    };
+    noteBox('main', laneBox);
+    // Tags painted after the lanes (lacquer callout, hurry bubble,
+    // speed pill) route around the focal red-gold band instead of
+    // covering it. Placement already ran, so figures are unaffected.
+    if (team === 'hong' && boxes) boxes.push({ ...laneBox, kind: 'lane-reserve' });
+  }
+  // Knot glow at hong/jade crossings (the staged crossing sits
+  // under the moving stone, glow ring visible around it).
+  const knots = [];
+  for (const a of drawn.filter((lane) => lane.team === 'hong')) {
+    for (const b of drawn.filter((lane) => lane.team === 'bach')) {
+      for (let i = 1; i < a.screen.length; i++) {
+        for (let j = 1; j < b.screen.length; j++) {
+          const hit = segCrossPoint(a.screen[i - 1], a.screen[i], b.screen[j - 1], b.screen[j]);
+          if (hit && !knots.some((k) => Math.hypot(k[0] - hit[0], k[1] - hit[1]) < 56)) knots.push(hit);
+        }
+      }
+    }
+  }
+  for (const [kx, ky] of knots.slice(0, 4)) {
+    const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, 58);
+    glow.addColorStop(0, 'rgba(255,250,224,0.95)');
+    glow.addColorStop(0.35, 'rgba(242,209,107,0.65)');
+    glow.addColorStop(0.7, 'rgba(95,227,210,0.32)');
+    glow.addColorStop(1, 'rgba(31,168,139,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201,162,39,0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(31,168,139,0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 29, 0.4, 2.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(kx, ky, 29, Math.PI + 0.4, Math.PI + 2.6);
+    ctx.stroke();
+    noteBox('main', { l: kx - 20, t: ky - 20, r: kx + 20, b: ky + 20, kind: 'knot' });
+    noteBox('main', { l: kx - 58, t: ky - 58, r: kx + 58, b: ky + 58, kind: 'knot-glow' });
+  }
+  ctx.restore();
+}
+
+function traceScreenLine(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+}
+
+function segCrossPoint(a, b, c, d) {
+  const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+  const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+/** G2 path divergence on the cover: SWEPT gold 6px solid along the
+ * wet trajectory, UNSWEPT white dashed 4px along the dry curve to
+ * the guard (dark dashed underlay so the white reads on pale ice).
+ * Recorded as the swept / unswept paths, replacing the swath/arc
+ * polylines paintPaths recorded. */
+function paintCoverPaths(ctx, cam, state, paths) {
+  const clipX = (pts) => {
+    const lo = cam.rect.x - 4;
+    const hi = cam.rect.x + cam.rect.w + 4;
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      if (pt[0] < lo || pt[0] > hi) {
+        const prev = pts[i - 1];
+        const next = pts[i + 1];
+        const edge = pt[0] < lo ? lo : hi;
+        const other = prev && prev[0] >= lo && prev[0] <= hi ? prev
+          : next && next[0] >= lo && next[0] <= hi ? next : null;
+        if (other) {
+          const t = (edge - other[0]) / ((pt[0] - other[0]) || 1e-9);
+          out.push([edge, other[1] + (pt[1] - other[1]) * t]);
+        }
+        continue;
+      }
+      out.push(pt);
+    }
+    return out;
+  };
+  const wet = clipX(smoothLine((paths.wet || []).map((pt) => cam.toScreen(pt.x, pt.y))));
+  const dry = clipX(dryScreenPts(cam, state, paths, true));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (dry.length >= 2) {
+    traceScreenLine(ctx, dry);
+    ctx.setLineDash([10, 7]);
+    ctx.strokeStyle = 'rgba(42,52,68,0.85)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    traceScreenLine(ctx, dry);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    notePath('unswept', dry);
+  }
+  if (wet.length >= 2) {
+    traceScreenLine(ctx, wet);
+    ctx.strokeStyle = 'rgba(90,40,10,0.45)';
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    traceScreenLine(ctx, wet);
+    ctx.strokeStyle = '#E6B83A';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    notePath('swept', wet);
+  }
+  ctx.restore();
+}
+
+/** The one G2 callout: "LACQUER LANE: +GLIDE" with a leader line
+ * pointing at the lane/knot under the moving stone. Grid search
+ * near the stone: never over a stone (+6px), figure, panel, banner,
+ * legend, chips or the house circle. Painted before the HURRY
+ * bubble and speed pill so they route around it (max 3 tags). */
+function paintLacquerTag(ctx, cam, state, boxes) {
+  const stone = state.delivery;
+  if (!stone || !stone.alive) return;
+  const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  const label = 'LACQUER LANE: +GLIDE';
+  const w = labelWidth(15, label) + 24;
+  const h = 32;
+  const discs = stoneDiscs(cam, state);
+  const [teeSx, teeSy] = cam.toScreen(SHEET.teeX, 0);
+  const houseR = SHEET.houseR * cam.ppm;
+  let chosen = null;
+  let bestScore = Infinity;
+  for (let x = cam.visibleIce.l + 8; x <= cam.visibleIce.r - 8 - w; x += 8) {
+    for (let y = cam.visibleIce.t + 8; y <= cam.visibleIce.b - 8 - h; y += 8) {
+      const box = { l: x, t: y, r: x + w, b: y + h };
+      const cx = Math.max(box.l, Math.min(teeSx, box.r));
+      const cy = Math.max(box.t, Math.min(teeSy, box.b));
+      if (Math.hypot(cx - teeSx, cy - teeSy) < houseR + 2) continue;
+      if (discs.some((disc) => boxDiscGap(box, disc) < 6)) continue;
+      if (boxes.some((other) => other && boxesOverlap(box, other))) continue;
+      // Prefer below-left of the stone, close enough for a short
+      // leader, clear of the banner band at the top.
+      const score = Math.hypot(x + w / 2 - sx, y + h / 2 - sy)
+        + (y + h / 2 < sy ? 90 : 0)
+        + (x + w / 2 > sx ? 60 : 0);
+      if (score < bestScore) { bestScore = score; chosen = box; }
+    }
+  }
+  if (!chosen) return;
+  // Leader from the tag edge nearest the stone to the lane point
+  // just behind the stone (the knot glow centre).
+  const anchorX = Math.max(chosen.l, Math.min(sx - 18, chosen.r));
+  const anchorY = sy > chosen.b ? chosen.b : chosen.t;
+  ctx.save();
+  ctx.strokeStyle = '#B3261E';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(anchorX, anchorY);
+  ctx.lineTo(sx - 20, sy + 14);
+  ctx.stroke();
+  ctx.fillStyle = '#F2D16B';
+  ctx.beginPath();
+  ctx.arc(sx - 20, sy + 14, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#B3261E';
+  ctx.stroke();
+  ctx.restore();
+  roundRect(ctx, chosen.l, chosen.t, w, h, 8);
+  ctx.fillStyle = 'rgba(179,38,30,0.95)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.stroke();
+  text(ctx, label, chosen.l + 12, chosen.t + 7, 15, '#FFF8EC', 'left');
+  boxes.push(chosen);
+  noteLabel('main', chosen);
+  noteBox('main', { ...chosen, kind: 'lacquer-lane-tag' });
+}
+
 /** Story banner centred at the top of the cover main view, clear of
  * the house (banner bottom 152, house top 164.5). */
 function storyBannerBox(state) {
   const label = storyLabel(state);
-  const w = labelWidth(19, label) + 34;
-  const cx = ICE.x + ICE.w / 2;
-  // v6.6 clutter check: banner height 32px (<= 34), clear of the
-  // house top (164.5) and the ribbon bottom (108).
-  return { l: cx - w / 2, t: 120, r: cx + w / 2, b: 152 };
+  const w = labelWidth(18, label) + 32;
+  // Centred over the approach (cx 512), clear of the skip's
+  // top-right corner and the calls card; height 32px on the grid.
+  return { l: 512 - w / 2, t: 112, r: 512 + w / 2, b: 144 };
 }
 
 function storyLabel(state) {
@@ -364,7 +702,7 @@ function paintStoryBanner(ctx, state, box) {
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = '#F2D16B';
   ctx.stroke();
-  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 6, 19, '#FFF8EC', 'center');
+  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 6, 18, '#FFF8EC', 'center');
 }
 
 /** SWEPT/DRY legend box: bottom-left inside the cover play view,
@@ -372,70 +710,58 @@ function paintStoryBanner(ctx, state, box) {
 function sweptDryLegendBox(cam) {
   return {
     l: cam.rect.x + 8,
-    t: cam.rect.y + cam.rect.h - 70,
-    r: cam.rect.x + 164,
-    b: cam.rect.y + cam.rect.h - 26,
+    t: cam.rect.y + cam.rect.h - 64,
+    r: cam.rect.x + 192,
+    b: cam.rect.y + cam.rect.h - 20,
   };
 }
 
-/** Small ivory legend (no new panel): gold-white ribbed sample =
- * SWEPT brush swath, dark dashed sample = DRY unswept line, the
- * exact two marks painted on the ice. Labels 13px bold. */
+/** Dark lacquer legend chip, bottom-left ice edge: the exact two
+ * G2 marks painted on the ice -- SWEPT gold 6px solid, UNSWEPT
+ * white dashed 4px. Labels 13px bold. */
 function paintSweptDryLegend(ctx, box) {
   noteBox('main', { ...box, kind: 'label-swept-dry-legend' });
   noteLabel('main', box);
   roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 8);
-  ctx.fillStyle = 'rgba(255,248,236,0.94)';
+  ctx.fillStyle = 'rgba(42,14,10,0.86)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#C9A227';
   ctx.stroke();
   const sx0 = box.l + 10;
-  const sx1 = box.l + 54;
-  // SWEPT: gold band, white core, dark ribs (matches the swath).
-  const sweptY = box.t + 13;
+  const sx1 = box.l + 58;
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(230,184,58,0.85)';
-  ctx.lineWidth = 11;
+  // SWEPT: gold 6px solid.
+  const sweptY = box.t + 13;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(sx0, sweptY);
   ctx.lineTo(sx1, sweptY);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,248,220,0.95)';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(sx0, sweptY);
-  ctx.lineTo(sx1, sweptY);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(90,40,10,0.6)';
-  ctx.lineWidth = 2;
-  for (let x = sx0 + 5; x < sx1; x += 8) {
-    ctx.beginPath();
-    ctx.moveTo(x, sweptY - 5);
-    ctx.lineTo(x, sweptY + 5);
-    ctx.stroke();
-  }
-  // DRY: dark dashed line (matches the unswept curve).
+  // UNSWEPT: white dashed 4px.
   const dryY = box.t + 33;
-  ctx.setLineDash([7, 5]);
-  ctx.strokeStyle = 'rgba(42,52,68,0.85)';
-  ctx.lineWidth = 3.5;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(sx0, dryY);
   ctx.lineTo(sx1, dryY);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
-  text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#2A0E0A', 'left');
-  text(ctx, 'DRY', sx1 + 9, box.t + 26, 13, '#2A0E0A', 'left');
+  text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#F2D16B', 'left');
+  text(ctx, 'UNSWEPT', sx1 + 9, box.t + 26, 13, '#FFF8EC', 'left');
 }
 
 function replayBannerBox(ctx, state) {
   const head = headline(state);
   ctx.font = `700 18px ${SANS}`;
   const tw = Math.min(ctx.measureText(head).width + 28, REPLAY_ICE.w - 8);
-  const hx = REPLAY_ICE.x + REPLAY_ICE.w / 2 - tw / 2;
+  // Centred over the ice left of the HOUSE CAM PiP (x 12..524),
+  // not the whole replay ice, so banner and PiP never overlap.
+  const hx = (REPLAY_ICE.x + REPLAY_HOUSE_CAM.x - 8) / 2 - tw / 2;
   return { l: hx, t: 120, r: hx + tw, b: 152 };
 }
 
@@ -1035,7 +1361,7 @@ function pickSweeper(P, stone, sign, phase) {
   // (along -0.75D) with the S-wide body just outside the +-1.2D
   // corridor (lat 2.2D, inner edge ~1.3D off the line). Hard
   // stone/path/ice penalties still decide every candidate.
-  for (let along = -3.0; along <= 1.41; along += P.fast ? 0.44 : 0.2) {
+  for (let along = -3.0; along <= 2.41; along += P.fast ? 0.44 : 0.2) {
     for (let lat = 1.8; lat <= 3.81; lat += P.fast ? 0.3 : 0.15) {
       const x = sx + (ax * along + px * lat * sign) * D;
       const y = sy + (ay * along + py * lat * sign) * D;
@@ -1048,7 +1374,7 @@ function pickSweeper(P, stone, sign, phase) {
       // below still charges the full corridor penalty.
       const corridorGap = P.pathPts.length ? boxPathGap(bodyBox, P.pathPts) : Infinity;
       bodies.push({
-        x, y, angle, side: sign, opts, soft,
+        x, y, angle, side: sign, opts, soft, along,
         approx: soft + scoreBox(bodyBox, P, null)
           + Math.max(0, 1.2 * D + 4 - corridorGap) * 30,
       });
@@ -1064,13 +1390,33 @@ function pickSweeper(P, stone, sign, phase) {
       ];
       const soft = Math.hypot(along - 0.98, (lat - 0.45) * 1.2) * D * 0.55;
       brooms.push({
-        head, broomAngle, soft,
+        head, broomAngle, soft, lat,
         approx: soft + scoreBox(broomHeadBox(head, broomAngle, D, 'sweeper'), P, null),
       });
     }
   }
-  const topBroooms = topBy(brooms, P.fast ? 12 : 72);
-  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 96), () => topBroooms,
+  // Diverse prefilter (v7-M0): when a guard sits just ahead of the
+  // delivery stone, the only clean joint spots can be a body well
+  // ahead of the stone with the brush across the line; a plain
+  // approx top-N is all soft-target bodies/brushes whose exact
+  // handle then crosses the guard. Keep the best of each family.
+  const diverse = (list, n, preds) => {
+    const picked = topBy([...list], n);
+    for (const pred of preds) {
+      for (const item of topBy(list.filter(pred), n)) {
+        if (!picked.includes(item)) picked.push(item);
+      }
+    }
+    return picked;
+  };
+  const topBroooms = P.fast ? topBy(brooms, 12)
+    : diverse(brooms, 48, [(broom) => broom.lat < 0]);
+  const topBodies = P.fast ? topBy(bodies, 24)
+    : diverse(bodies, 48, [
+      (body) => body.along >= 0.6,
+      (body) => body.along >= 1.6,
+    ]);
+  return pickJoint(P, 'sweeper', topBodies, () => topBroooms,
     1.2 * D + 4, 'sweep', phase);
 }
 
@@ -1127,6 +1473,18 @@ function pickSkip(P) {
       for (const x of [P.bounds.r - probe.r, P.bounds.l - probe.l]) {
         if (x >= x0 - 60 && x <= x1 + 60) xs.push(x);
       }
+      if (P.kind === 'cover') {
+        // v7-M0: with the HOUSE CAM PiP owning the top-right ice
+        // corner (x 1004..1264) and the calls card below it, the
+        // skip's only clean cover window is the narrow slot left
+        // of the PiP, above the house ring: anchor x ~951, y ~171
+        // (body x 900..1003, y 117..245, every part outside the
+        // ring and clear of banner/PiP/stones; tee at x 812). The plain grid
+        // steps over it, so add those exact anchors; scoring
+        // still decides.
+        xs.push(951, 952);
+        ys.push(171);
+      }
     }
     for (const x of xs) {
       for (const y of ys) {
@@ -1144,9 +1502,18 @@ function pickSkip(P) {
           + (P.kind === 'replay' ? (cy < P.tee[1] ? 70 : 0) : (cy > P.tee[1] ? 40000 : 0))
           + (cx < P.tee[0] ? 90000 + (P.tee[0] - cx) * 200 : 0); // body centre behind the tee (gated)
         if (centreDist <= minCentre) soft += 90000 + (minCentre - centreDist) * 400;
+        // Approx must carry the ring rule (jointGatePenalty charges
+        // 400k per part inside the ring): without it the prefilter
+        // fills with cheap top-strip bodies whose exact score then
+        // blows up, and the one clean slot ranks out (v7-M0 PiP).
+        const ringPx = Math.max(bodyBox.l, Math.min(P.tee[0], bodyBox.r));
+        const ringPy = Math.max(bodyBox.t, Math.min(P.tee[1], bodyBox.b));
+        const ringDist = Math.hypot(ringPx - P.tee[0], ringPy - P.tee[1]);
+        const ringApprox = P.kind === 'cover' && ringDist < P.houseR + 2
+          ? 400000 + (P.houseR + 2 - ringDist) * 6000 : 0;
         bodies.push({
           x, y, angle, side, opts, soft,
-          approx: soft + scoreBox(bodyBox, P, 0.6 * D + 4),
+          approx: soft + ringApprox + scoreBox(bodyBox, P, 0.6 * D + 4),
           extra: (exactBox) => {
             const ex = (exactBox.l + exactBox.r) / 2;
             const ey = (exactBox.t + exactBox.b) / 2;
@@ -1282,6 +1649,10 @@ function placePlayers(cam, state, kind, paths, boxes) {
     && box.kind !== 'house' && !box.kind.startsWith('lane-') && box.kind !== 'ghost'
     && box.kind !== 'hack'); // thrower stands in the hack by design (C5)
   for (const knot of state.knots || []) {
+    // G2: the knot box is reserved even when the delivery stone
+    // rides through it: the gate bans a brush head covering the
+    // knot box, and the stone disc alone is smaller than the box,
+    // so brushes must clear the box corners too.
     const [kx, ky] = cam.toScreen(knot.x, knot.y);
     reserved.push({ l: kx - 20, t: ky - 20, r: kx + 20, b: ky + 20, kind: 'knot' });
   }
@@ -1293,7 +1664,7 @@ function placePlayers(cam, state, kind, paths, boxes) {
     l: RIBBON.x, t: RIBBON.y, r: RIBBON.x + RIBBON.w, b: RIBBON.y + RIBBON.h, kind: 'ribbon',
   });
   if (kind === 'cover') {
-    reserved.push({ l: 0, t: 666, r: 1280, b: 800, kind: 'hud' });
+    reserved.push({ l: 0, t: 756, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'aim') {
     reserved.push({ l: 0, t: 646, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'replay') {

@@ -1,8 +1,8 @@
 /** Lines and numbers the panels read from the live state. */
 
 import { SHEET } from './config.js';
-import { activeCall, callOdds } from './forecast.js';
-import { measureIceTelemetry, predictShotTrajectory } from './physics.js';
+import { activeCall, callOdds } from './landing-forecast-monte-carlo.js';
+import { measureIceTelemetry, predictShotTrajectory } from './physics-sim.js';
 
 export function formatClock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));

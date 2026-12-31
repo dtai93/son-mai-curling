@@ -1,7 +1,7 @@
 /** End objectives, live shot grades, Free Guard Zone, the button count, hammer, the measure. */
 
 import { SHEET, otherTeam } from './config.js';
-import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes.js';
+import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
 
 export function evaluateEndObjective(state, objectiveId) {
   const end = (state && state.end) || 1;

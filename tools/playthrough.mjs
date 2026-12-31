@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertShotScenes } from './shots-check.mjs';
 import { TRIALS, evaluateTrial } from '../game/src/data-trials.js';
-import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes.js';
+import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes-remember-every-path.js';
 
 assertShotScenes();
 assertTrial8KnotRide();

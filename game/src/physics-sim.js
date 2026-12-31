@@ -1,9 +1,9 @@
 /** Stone motion: linear pebble drag, curl that blooms as the rock slows, asymmetric by turn. */
 
 import { HALLS, BROOM_STYLES } from './data-skips.js';
-import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes.js';
+import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes-remember-every-path.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
-import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping.js';
+import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
 import { PHYSICS, SHEET, weightToSpeed } from './config.js';
 
 export function computeCurlAcceleration(speed, spin, sweep, env) {

@@ -3,14 +3,14 @@
 import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
 import { TRIALS, evaluateTrial } from './data-trials.js';
 import { FEATS, checkFeats } from './data-feats.js';
-import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes.js';
-import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics.js';
+import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes-remember-every-path.js';
+import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
 import './collisions.js';
-import { applySweepStamina } from './sweeping.js';
-import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './forecast.js';
-import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './skip-ai.js';
+import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
+import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
-import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './tournament.js';
+import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './vietnam-tour-and-tet-cup.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
@@ -131,11 +131,23 @@ export function bootSonMai(canvas) {
     };
   };
   let last = 0;
+  let stillRendered = false;
   const draw = (now) => {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
+    // Frozen shot scenes and the playthrough hold hook do not
+    // change between frames: render once, not on every RAF.
+    // Repainting the full broadcast frame at 60fps saturates
+    // headless SwiftShader (multi-GB GPU process) and starves
+    // the playthrough pump. Explicit renders (pump, input)
+    // still paint immediately.
+    if ((state.hold || state.frozen) && stillRendered) {
+      requestAnimationFrame(draw);
+      return;
+    }
     if (!state.hold) stepMatch(state, dt);
     renderFrame(ctx, state);
+    stillRendered = !!(state.hold || state.frozen);
     window.__sonMaiLayout = state.layout || null;
     if (document.body && document.body.dataset.ready !== '1') document.body.dataset.ready = '1';
     requestAnimationFrame(draw);

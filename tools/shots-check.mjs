@@ -132,11 +132,33 @@
  * selected-call / win-graph-last / HUD win is recorded in the
  * sidecar (alias fields, see checkWinConsistency), all three must
  * be recorded and equal after rounding; none recorded is tolerated.
+ *
+ * v7-M0 gates (checkV7M0, spec G1-G3): cover ice/play view >= 72% of
+ * the 1280x800 frame, ONE bottom bar <= 44px, calls panel <= 230px
+ * wide overlaid on the ice edge, HOUSE CAM PiP ~260x170 on cover AND
+ * replay, exactly one LACQUER LANE callout tag on the cover.
+ * Recording contract (noteBox kind; canonical name first, aliases
+ * tolerated so a painter using a near name still gates instead of
+ * silently passing): ice 'visible-ice', bottom bar 'bottom-bar',
+ * panel 'calls-panel' (old 'right-panel' accepted), cam 'house-cam',
+ * tag 'lacquer-lane-tag' (or a sidecar text record naming
+ * "LACQUER LANE"). Missing boxes fail closed naming the kind to
+ * record — the pre-v7 sidecars fail these gates until the G1-G3
+ * painters record the new boxes and the shots are recaptured; that
+ * is the coordinator's signal, not a reason to weaken the gate.
+ * Once any v7 box appears on the cover, the v6.5 geometry G1
+ * supersedes (main view x 12..968, house 400-430, panel column
+ * x ~980..1268 ending above the HUD, feature-strip position, banner
+ * centring, hardcoded bottom-HUD figure rect) is replaced by the
+ * v7 gates; every other previous gate keeps running, with labels
+ * inside the cam/panel/bottom-bar exempt from the on-ice tag,
+ * sheet-crossing and stone-cover rules (they are chrome text, and
+ * the cam/panel boxes themselves are gated against figures/house).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { SHEET } from '../game/src/config.js';
-import { predictShotTrajectory } from '../game/src/physics.js';
+import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,6 +175,51 @@ const SHOTS = [
   { id: '3-replay', kind: 'replay', paths: ['replay'] },
   { id: '4-cup', kind: 'cup', paths: [] },
 ];
+
+// v7-M0 box kinds, canonical first (see header contract).
+const V7_ICE_KINDS = ['visible-ice', 'ice-view', 'play-view', 'ice-area', 'ice'];
+const V7_BOTTOM_KINDS = ['bottom-bar', 'bottom-hud', 'hud-bar', 'bottom-strip', 'hud-bottom'];
+const V7_PANEL_KINDS = ['calls-panel', 'call-panel', 'overlay-panel', 'lacquer-panel', 'right-panel', 'panel'];
+const V7_CAM_KINDS = ['house-cam', 'measure-cam', 'house-camera', 'housecam', 'house-cam-pip', 'pip-house'];
+const V7_TAG_KINDS = ['lacquer-lane-tag', 'lacquer-lane-callout', 'lacquer-tag', 'lane-tag'];
+
+function v7Box(boxes, kinds) {
+  return kindBoxAny(boxes, kinds);
+}
+
+function v7Boxes(boxes, kinds) {
+  return boxes.filter((box) => box && kinds.includes(box.kind)).map(normBox).filter(Boolean);
+}
+
+// True once the cover painter records any v7-M0 box: the signal to
+// swap the superseded v6.5 cover geometry for the v7 gates. The old
+// 'right-panel'/'visible-ice' kinds alone do NOT trigger it.
+function v7CoverPresent(boxes) {
+  return !!(v7Box(boxes, V7_CAM_KINDS) || v7Box(boxes, V7_BOTTOM_KINDS)
+    || v7Box(boxes, V7_TAG_KINDS)
+    || v7Box(boxes, V7_PANEL_KINDS.filter((kind) => kind !== 'right-panel' && kind !== 'panel')));
+}
+
+// Chrome rects whose inner text is not on-ice labelling: house cam,
+// calls panel, bottom bar, lacquer-lane tag.
+function v7ChromeBoxes(boxes) {
+  return [v7Box(boxes, V7_CAM_KINDS), v7Box(boxes, V7_PANEL_KINDS),
+    v7Box(boxes, V7_BOTTOM_KINDS), v7Box(boxes, V7_TAG_KINDS)].filter(Boolean);
+}
+
+function centreInside(box, outer) {
+  const norm = normBox(box);
+  return !!norm && !!outer
+    && (norm.l + norm.r) / 2 >= outer.l && (norm.l + norm.r) / 2 <= outer.r
+    && (norm.t + norm.b) / 2 >= outer.t && (norm.t + norm.b) / 2 <= outer.b;
+}
+
+function chromeIndexOf(box, chrome) {
+  for (let i = 0; i < chrome.length; i++) {
+    if (centreInside(box, chrome[i])) return i;
+  }
+  return -1;
+}
 
 export function assertShotScenes() {
   const fails = checkAll();
@@ -271,7 +338,7 @@ function checkLayout(shot, layout, fails) {
 
   let ghost = null;
   if (shot.kind === 'cover' || shot.kind === 'aim') {
-    checkFullWidth(shot, layout, sheet, house, fails);
+    checkFullWidth(shot, layout, sheet, house, boxes, fails);
     if (shot.kind === 'aim') ghost = checkGhost(shot, labels, boxes, house, fails);
   } else if (shot.kind === 'replay') {
     checkReplay(shot, layout, sheet, house, labels, boxes, fails);
@@ -283,14 +350,20 @@ function checkLayout(shot, layout, fails) {
   checkV63(shot, house, stones, labels, boxes, paths, fails);
   checkV65(shot, layout, sheet, house, stones, boxes, paths, fails);
   checkV66(shot, layout, stones, labels, boxes, paths, fails);
+  checkV7M0(shot, layout, sheet, labels, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
   // placement inside the house is checked in checkGhost); it still may
   // not cover a real label.
-  labelHits(shot.id, labels, stones, ghost, fails);
+  const chrome = v7ChromeBoxes(boxes);
+  labelHits(shot.id, labels, stones, ghost, chrome, fails);
   for (let i = 0; i < labels.length; i++) {
     for (let j = i + 1; j < labels.length; j++) {
+      // A chrome label (inside cam/panel/bottom-bar) painting over an
+      // on-ice label is the overlay doing its job; two labels in the
+      // SAME chrome rect, or two on-ice labels, still may not overlap.
+      if (chromeIndexOf(labels[i], chrome) !== chromeIndexOf(labels[j], chrome)) continue;
       if (boxBox(labels[i], labels[j])) {
         fails.push(`${shot.id} label-overlap ${boxText(labels[i])} ${boxText(labels[j])}`);
       }
@@ -304,7 +377,7 @@ function checkLayout(shot, layout, fails) {
 // view) so the hack thrower and the house both stay in frame. The
 // only strip content allowed is the ribbon box; ribbon stone dots are
 // paint, never recorded stones (they would pollute the stone gates).
-function checkFullWidth(shot, layout, sheet, house, fails) {
+function checkFullWidth(shot, layout, sheet, house, boxes, fails) {
   const strip = layout.strip || {};
   const stripStones = Array.isArray(strip.stones) ? strip.stones.length : 0;
   const stripLabels = Array.isArray(strip.labels) ? strip.labels.length : 0;
@@ -315,6 +388,12 @@ function checkFullWidth(shot, layout, sheet, house, fails) {
   }
   if (!sheet) {
     fails.push(`${shot.id} sheet-missing`);
+  } else if (shot.kind === 'cover' && v7CoverPresent(boxes)) {
+    // G1: ice-first cover — the >= 72% area gate (checkV7M0) replaces
+    // the v6.5 main-view column; here the sheet just stays in frame.
+    if (sheet.l < -0.6 || sheet.t < -0.6 || sheet.r > FRAME_W + 0.6 || sheet.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m0 sheet-outside-frame ${boxText(sheet)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
   } else if (shot.kind === 'cover') {
     if (sheet.l < 4 || sheet.l > 20 || sheet.r < 960 || sheet.r > 976) {
       fails.push(`${shot.id} v65 main-view-x ${boxText(sheet)} want x 12..968 (l 4-20, r 960-976)`);
@@ -324,6 +403,9 @@ function checkFullWidth(shot, layout, sheet, house, fails) {
   }
   if (!house) {
     fails.push(`${shot.id} house-missing`);
+  } else if (shot.kind === 'cover' && v7CoverPresent(boxes)) {
+    // House scale follows the bigger ice; the >= 380 floor and the
+    // true-circle rule stay in checkCoverC.
   } else if (shot.kind === 'cover') {
     const d = house.r - house.l;
     if (d < 400 - 0.6 || d > 430 + 0.6) {
@@ -600,7 +682,13 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
     const marking = boxes.filter((box) => /^label-|-label$|legend|hint|memory/.test((box && box.kind) || ''))
       .map(normBox).filter(Boolean);
     const banner = kindBox(boxes, 'story-banner');
+    const chrome = v7ChromeBoxes(boxes);
     const tags = labels.map(normBox).filter(Boolean).filter((box) => {
+      // Text inside the house cam / calls panel / bottom bar is
+      // chrome, not an on-ice tag; the LACQUER LANE tag label itself
+      // sits inside its tag box, so count it back in below.
+      if (chromeIndexOf(box, chrome) >= 0
+        && !v7Boxes(boxes, V7_TAG_KINDS).some((tag) => centreInside(box, tag))) return false;
       const cx = (box.l + box.r) / 2;
       const cy = (box.t + box.b) / 2;
       if (cx < sheet.l || cx > sheet.r || cy < sheet.t || cy > sheet.b) return false;
@@ -648,16 +736,20 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F4: labels inside the frame; a label touching the sheet stays fully
   // inside it and never crosses the side board; no text over 2 lines.
+  const labelChrome = v7ChromeBoxes(boxes);
   for (const raw of labels) {
     const box = normBox(raw);
     if (!box) continue;
     if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
       fails.push(`${shot.id} v62 label-outside-frame ${boxText(box)}`);
     }
-    if (sheet && boxBox(box, sheet) && !inside(box, sheet)) {
+    // Cam/panel/bottom-bar text rides the overlay, which may itself
+    // straddle the sheet edge; the overlay box is gated in checkV7M0.
+    const inChrome = chromeIndexOf(box, labelChrome) >= 0;
+    if (!inChrome && sheet && boxBox(box, sheet) && !inside(box, sheet)) {
       fails.push(`${shot.id} v62 label-crosses-sheet ${boxText(box)} sheet ${boxText(sheet)}`);
     }
-    if (board && boxBox(box, sheet || box) && box.r > board.l + 0.6 && box.l < board.l) {
+    if (!inChrome && board && boxBox(box, sheet || box) && box.r > board.l + 0.6 && box.l < board.l) {
       fails.push(`${shot.id} v62 label-crosses-board ${boxText(box)} board l ${board.l}`);
     }
     if (box.b - box.t > 64) {
@@ -806,8 +898,15 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
   // the HURRY HARD! bubble, the aim ghost marker); HUD rects mirror
   // render.js SCENE (top bar, cover HUD, aim deck, replay panel /
   // scrubber / banner).
+  const bottomBar = shot.kind === 'cover' ? v7Box(boxes, V7_BOTTOM_KINDS) : null;
+  const ribbonBox = kindBox(boxes, 'ribbon');
   const hudRects = {
-    cover: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 656, r: FRAME_W, b: FRAME_H }],
+    // G1: with a recorded bottom bar the ice runs down to it, so the
+    // figure-vs-HUD rect is the bar itself (plus above the ribbon),
+    // not the v6.5 hardcoded 656..800 bottom HUD.
+    cover: bottomBar
+      ? [{ l: 0, t: 0, r: FRAME_W, b: ribbonBox ? ribbonBox.t : 56 }, bottomBar]
+      : [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 656, r: FRAME_W, b: FRAME_H }],
     aim: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 646, r: FRAME_W, b: FRAME_H }],
     replay: [{ l: 822, t: 66, r: 1270, b: 716 }, { l: 10, t: 724, r: 1270, b: 792 }, { l: 200, t: 58, r: 620, b: 98 }],
   }[shot.kind] || [];
@@ -947,8 +1046,21 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
   // Ribbon: full-sheet strip directly under the top HUD (0..56),
   // ~44px tall, full width minus the 12px margins, sheet below it.
   const ribbon = kindBox(boxes, 'ribbon');
+  const v7 = shot.kind === 'cover' && v7CoverPresent(boxes);
   if (!ribbon) {
     fails.push(`${shot.id} v65 ribbon-missing full-sheet ribbon not recorded (noteBox kind 'ribbon')`);
+  } else if (v7) {
+    // G1 declutter may slim the top HUD and lift the ribbon; keep it
+    // a slim full-width strip near the top, exact t is the painter's.
+    if (ribbon.t < -0.6 || ribbon.t > 120 || ribbon.b - ribbon.t < 24 || ribbon.b - ribbon.t > 56) {
+      fails.push(`${shot.id} v7m0 ribbon-geometry ${boxText(ribbon)} want slim strip near top (t 0-120, height 24-56)`);
+    }
+    if (ribbon.l > 24 || ribbon.r < FRAME_W - 80) {
+      fails.push(`${shot.id} v65 ribbon-not-full-width ${boxText(ribbon)} want l <= 24, r >= ${FRAME_W - 80}`);
+    }
+    if (sheet && sheet.t < ribbon.b - 1) {
+      fails.push(`${shot.id} v65 sheet-over-ribbon sheet t ${sheet.t} above ribbon b ${ribbon.b}`);
+    }
   } else {
     if (ribbon.t < 54 || ribbon.t > 72 || ribbon.b - ribbon.t < 30 || ribbon.b - ribbon.t > 56) {
       fails.push(`${shot.id} v65 ribbon-geometry ${boxText(ribbon)} want directly under HUD (t 54-72, height 30-56)`);
@@ -1024,7 +1136,10 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
   for (const entry of segments) allParts.push({ ...entry, segment: true });
   const chrome = [['ribbon', ribbon],
     ['story-banner', kindBox(boxes, 'story-banner')],
-    ['right-panel', kindBox(boxes, 'right-panel')],
+    ['calls-panel', v7Box(boxes, V7_PANEL_KINDS)],
+    ['house-cam', v7Box(boxes, V7_CAM_KINDS)],
+    ['bottom-bar', v7Box(boxes, V7_BOTTOM_KINDS)],
+    ['lacquer-lane-tag', v7Box(boxes, V7_TAG_KINDS)],
     ['feature-strip', kindBox(boxes, 'feature-strip')]].filter(([, box]) => box);
   for (const entry of allParts) {
     const box = entry.box;
@@ -1112,15 +1227,18 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
 // inside the panel and pairwise non-overlapping, none over the house.
 function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   const banner = kindBox(boxes, 'story-banner');
-  const panel = kindBox(boxes, 'right-panel');
+  const panel = v7Box(boxes, V7_PANEL_KINDS);
   const feature = kindBox(boxes, 'feature-strip');
+  const v7 = v7CoverPresent(boxes);
   const calls = kindBoxes(boxes, 'call-card');
   const read = kindBox(boxes, 'read-card');
   const graph = kindBox(boxes, 'win-graph');
   const progress = kindBox(boxes, 'progress-row');
   if (!banner) fails.push(`${shot.id} v65 story-banner-missing not recorded (noteBox kind 'story-banner')`);
-  if (!panel) fails.push(`${shot.id} v65 right-panel-missing not recorded (noteBox kind 'right-panel')`);
-  if (!feature) fails.push(`${shot.id} v65 feature-strip-missing not recorded (noteBox kind 'feature-strip')`);
+  if (!panel) fails.push(`${shot.id} v65 right-panel-missing not recorded (noteBox kind 'calls-panel', old 'right-panel' accepted)`);
+  // G1: feature chips may move into the bottom bar, so the strip is
+  // optional once v7 boxes appear (still gated when recorded).
+  if (!feature && !v7) fails.push(`${shot.id} v65 feature-strip-missing not recorded (noteBox kind 'feature-strip')`);
   if (calls.length !== 3) {
     fails.push(`${shot.id} v65 call-card-count ${calls.length} recorded, want exactly 3 (noteBox kind 'call-card')`);
   }
@@ -1131,7 +1249,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   if (banner && sheet) {
     const cx = (banner.l + banner.r) / 2;
     const sheetCx = (sheet.l + sheet.r) / 2;
-    if (Math.abs(cx - sheetCx) > 90) {
+    if (!v7 && Math.abs(cx - sheetCx) > 90) {
       fails.push(`${shot.id} v65 story-banner-off-centre centre x ${cx.toFixed(1)}, main view centre ${sheetCx.toFixed(1)}`);
     }
     if (banner.l < sheet.l - 1 || banner.r > sheet.r + 1) {
@@ -1141,7 +1259,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
       fails.push(`${shot.id} v65 story-banner-over-ribbon banner t ${banner.t} above ribbon b ${ribbon.b}`);
     }
   }
-  if (panel) {
+  if (panel && !v7) {
     if (panel.l < 968 || panel.l > 996 || panel.r < 1256 || panel.r > 1276) {
       fails.push(`${shot.id} v65 right-panel-x ${boxText(panel)} want x ~980..1268`);
     }
@@ -1152,7 +1270,9 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
       fails.push(`${shot.id} v65 right-panel-into-hud panel b ${panel.b} below 672`);
     }
   }
-  if (feature) {
+  // v7 panel width/overlay/frame gates live in checkV7M0; children
+  // inside + non-overlapping (below) apply to both layouts.
+  if (feature && !v7) {
     if (feature.r - feature.l < 600) {
       fails.push(`${shot.id} v65 feature-strip-width ${(feature.r - feature.l).toFixed(1)} < 600`);
     }
@@ -1171,13 +1291,14 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
     if (panel && !inside(box, panel)) {
       fails.push(`${shot.id} v65 ${name}-outside-panel ${boxText(box)} panel ${boxText(panel)}`);
     }
-    if (box.r - box.l < 160) {
-      fails.push(`${shot.id} v65 ${name}-narrow width ${(box.r - box.l).toFixed(1)} < 160`);
+    const minChildW = v7 ? 120 : 160;
+    if (box.r - box.l < minChildW) {
+      fails.push(`${shot.id} v65 ${name}-narrow width ${(box.r - box.l).toFixed(1)} < ${minChildW}`);
     }
   }
 
   const named = [['ribbon', ribbon], ['story-banner', banner],
-    ['right-panel', panel], ['feature-strip', feature]].filter(([, box]) => box);
+    ['calls-panel', panel], ['feature-strip', feature]].filter(([, box]) => box);
   const overlapPairs = (list, what) => {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
@@ -1191,7 +1312,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   overlapPairs(children, 'panel-child');
   for (const [name, box] of children) {
     for (const [chromeName, rect] of named) {
-      if (chromeName === 'right-panel') continue; // containment, gated above
+      if (chromeName === 'calls-panel') continue; // containment, gated above
       if (intersectsBox(box, rect)) {
         fails.push(`${shot.id} v65 panel-child-overlap ${name} ${boxText(box)} intersects ${chromeName} ${boxText(rect)}`);
       }
@@ -1199,6 +1320,9 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   }
   if (house) {
     for (const [name, box] of named.concat(children)) {
+      // G1 overlay panel (and its children) may cross the house
+      // bbox corner on the ice edge; ribbon/banner/feature may not.
+      if (v7 && (name === 'calls-panel' || children.some(([child]) => child === name))) continue;
       if (intersectsBox(box, house)) {
         fails.push(`${shot.id} v65 ${name}-over-house ${boxText(box)} intersects house ${boxText(house)}`);
       }
@@ -1326,6 +1450,89 @@ function checkV66(shot, layout, stones, labels, boxes, paths, fails) {
 // Torso length / S >= 1.0 and waist / S <= 0.8 per figure (the slim
 // reference jacket is taller than wide, waist ~0.75S). Returns true
 // when any torso/waist measurement was recorded (v6.6 contract live).
+// ---------------------------------------------------------------------
+// v7-M0 gates (spec G1-G3). Fails closed with the kind to record;
+// see the header contract. 0.6px slack matches the rest of the file
+// (sidecar coordinate rounding), nothing more.
+// ---------------------------------------------------------------------
+
+function checkV7M0(shot, layout, sheet, labels, boxes, fails) {
+  if (shot.kind === 'cover') {
+    // G1 ice-first: visible ice (play view) >= 72% of the frame. The
+    // overlay panel/cam sit ON the ice, so the rect area counts in
+    // full — that is the footprint G1 budgets.
+    const ice = v7Box(boxes, V7_ICE_KINDS) || sheet;
+    if (!ice) {
+      fails.push(`${shot.id} v7m0 ice-missing no ice rect recorded (noteBox kind 'visible-ice'), cannot gate the >= 72% ice area`);
+    } else {
+      const pct = ((ice.r - ice.l) * (ice.b - ice.t)) / (FRAME_W * FRAME_H) * 100;
+      if (pct < 72 - 0.05) {
+        fails.push(`${shot.id} v7m0 ice-area ${pct.toFixed(1)}% of frame ${boxText(ice)} want >= 72% (G1 ice-first cover)`);
+      }
+    }
+
+    // G1 one slim bottom bar.
+    const bar = v7Box(boxes, V7_BOTTOM_KINDS);
+    if (!bar) {
+      fails.push(`${shot.id} v7m0 bottom-bar-missing not recorded (noteBox kind 'bottom-bar' for the single slim bottom row, height <= 44)`);
+    } else {
+      if (bar.b - bar.t > 44 + 0.6) {
+        fails.push(`${shot.id} v7m0 bottom-bar-height ${(bar.b - bar.t).toFixed(1)}px ${boxText(bar)} want <= 44 (one slim row, G1)`);
+      }
+      if (bar.l < -0.6 || bar.r > FRAME_W + 0.6 || bar.b > FRAME_H + 0.6 || bar.t < FRAME_H / 2) {
+        fails.push(`${shot.id} v7m0 bottom-bar-position ${boxText(bar)} want a bottom row inside the ${FRAME_W}x${FRAME_H} frame`);
+      }
+    }
+
+    // G1 calls panel: narrow lacquer card overlaid on the ice edge.
+    const panel = v7Box(boxes, V7_PANEL_KINDS);
+    if (!panel) {
+      fails.push(`${shot.id} v7m0 calls-panel-missing not recorded (noteBox kind 'calls-panel', width <= 230, overlaid on the ice edge)`);
+    } else {
+      if (panel.r - panel.l > 230 + 0.6) {
+        fails.push(`${shot.id} v7m0 calls-panel-width ${(panel.r - panel.l).toFixed(1)}px ${boxText(panel)} want <= 230 (G1)`);
+      }
+      if (panel.l < -0.6 || panel.t < -0.6 || panel.r > FRAME_W + 0.6 || panel.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m0 calls-panel-outside-frame ${boxText(panel)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+      const iceRect = v7Box(boxes, V7_ICE_KINDS) || sheet;
+      if (iceRect && !intersectsBox(panel, iceRect)) {
+        fails.push(`${shot.id} v7m0 calls-panel-not-overlay ${boxText(panel)} does not overlap the ice ${boxText(iceRect)}; G1 panel overlays the ice edge, not a separate column`);
+      }
+    }
+
+    // G2 exactly one LACQUER LANE callout tag.
+    const tags = v7Boxes(boxes, V7_TAG_KINDS);
+    const tagText = sidecarEntries(layout).some((entry) => typeof entry.value === 'string'
+      && /lacquer\s*lane/i.test(entry.value));
+    if (!tags.length && !tagText) {
+      fails.push(`${shot.id} v7m0 lacquer-lane-tag-missing no "LACQUER LANE: +GLIDE" callout recorded (noteBox kind 'lacquer-lane-tag' pointing at the lane/knot, G2)`);
+    } else if (tags.length > 1) {
+      fails.push(`${shot.id} v7m0 lacquer-lane-tag-count ${tags.length} recorded, want exactly 1 callout (G2)`);
+    }
+  }
+
+  // G3 house cam PiP on cover and replay, ~260x170 in the top half.
+  if (shot.kind === 'cover' || shot.kind === 'replay') {
+    const cam = v7Box(boxes, V7_CAM_KINDS);
+    if (!cam) {
+      fails.push(`${shot.id} v7m0 house-cam-missing not recorded (noteBox kind 'house-cam' for the ~260x170 HOUSE CAM PiP, G3)`);
+    } else {
+      const w = cam.r - cam.l;
+      const h = cam.b - cam.t;
+      if (w < 220 || w > 300 || h < 140 || h > 200) {
+        fails.push(`${shot.id} v7m0 house-cam-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(cam)} want ~260x170 (w 220-300, h 140-200, G3)`);
+      }
+      if (cam.l < -0.6 || cam.t < -0.6 || cam.r > FRAME_W + 0.6 || cam.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m0 house-cam-outside-frame ${boxText(cam)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+      if (cam.t > FRAME_H / 2) {
+        fails.push(`${shot.id} v7m0 house-cam-not-top ${boxText(cam)} want the PiP in the top half of the ice (G3 top-right)`);
+      }
+    }
+  }
+}
+
 function checkFigureProportions(shot, layout, stones, boxes, fails) {
   const parts = figureParts(shot, boxes, []);
   const records = figureMetricRecords(layout);
@@ -1561,7 +1768,7 @@ function checkWinConsistency(shot, layout, boxes, fails) {
     }
     add('graph', winField(box));
   }
-  for (const box of boxes.filter((entry) => ['hud', 'win-hud', 'hud-win', 'hud-bar', 'bottom-hud']
+  for (const box of boxes.filter((entry) => ['hud', 'win-hud', 'hud-win', ...V7_BOTTOM_KINDS]
     .includes(entry && entry.kind))) {
     add('hud', winField(box));
   }
@@ -1846,9 +2053,12 @@ function stonePairs(shot, stones, fails) {
   }
 }
 
-function labelHits(shot, labels, stones, ghost, fails) {
+function labelHits(shot, labels, stones, ghost, chrome, fails) {
   for (let i = 0; i < labels.length; i++) {
     if (ghost && sameBox(labels[i], ghost)) continue;
+    // Text inside the house cam / panel / bottom bar paints on the
+    // overlay, never on the stone underneath it.
+    if (chromeIndexOf(labels[i], chrome || []) >= 0) continue;
     for (let j = 0; j < stones.length; j++) {
       if (boxDisc(labels[i], stones[j])) {
         fails.push(`${shot} label-overlap ${boxText(labels[i])} stone ${stones[j].team}@${stones[j].x},${stones[j].y}`);
@@ -1920,7 +2130,8 @@ function occupancyBoxes(layout) {
   pushBoxes(boxes, (Array.isArray(main.boxes) ? main.boxes : []).filter((box) => {
     const kind = (box && box.kind) || '';
     return !['visible-ice', 'board', 'board-reserve', 'ribbon',
-      'right-panel', 'analysis-panel', 'feature-strip'].includes(kind);
+      'right-panel', 'analysis-panel', 'feature-strip',
+      ...V7_BOTTOM_KINDS].includes(kind);
   }));
   const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
   const names = Object.keys(paths);
@@ -2082,15 +2293,19 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
       'sweeper-shoulder', 'skip-shoulder', 'thrower-shoulder',
       'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
       'trial-card', 'cup-ladder', 'cup-stats',
-      'ribbon', 'visible-ice', 'board-reserve', 'story-banner', 'right-panel',
+      'ribbon', 'visible-ice', 'ice-rect', 'house-cam-house', 'board-reserve', 'story-banner', 'right-panel',
       'call-card', 'read-card', 'win-graph', 'progress-row', 'feature-strip',
+      ...V7_PANEL_KINDS, ...V7_CAM_KINDS, ...V7_BOTTOM_KINDS, ...V7_TAG_KINDS,
       'figure-sweeper-arm', 'figure-skip-arm', 'figure-thrower-arm',
       'figure-sweeper-hand', 'figure-skip-hand', 'figure-thrower-hand',
       'figure-sweeper-handle', 'figure-skip-handle', 'figure-thrower-handle',
       'sweeper-arm', 'skip-arm', 'thrower-arm',
       'sweeper-hand', 'skip-hand', 'thrower-hand',
       'sweeper-handle', 'skip-handle', 'thrower-handle'];
-    const overlays = labels.map((box) => ({ box, what: 'label' }))
+    const chrome = v7ChromeBoxes(boxes);
+    const overlays = labels
+      .filter((box) => chromeIndexOf(box, chrome) < 0)
+      .map((box) => ({ box, what: 'label' }))
       .concat(boxes.filter((box) => {
         const kind = (box && box.kind) || '';
         // People are not labels: every figure part (body, torso,

@@ -1,8 +1,8 @@
 /** Physics-simulated 3-plan forecast: every card is a real trajectory run on the living lacquer lanes, priced from the actual house. */
 
 import { RIVAL_SKIPS } from './data-skips.js';
-import { laneOwnership } from './lacquer-lanes.js';
-import { predictShotTrajectory, weightZoneBounds } from './physics.js';
+import { laneOwnership } from './lacquer-lanes-remember-every-path.js';
+import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
 import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
 
 export function simulatePlanOutcomes(state) {

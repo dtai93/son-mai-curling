@@ -1,6 +1,6 @@
 /** 18 Lacquer Feats: medals earned from real match, trial, cup and lane state. */
 
-import { findLacquerKnots, laneOwnership } from './lacquer-lanes.js';
+import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
 
 export function checkFeats(state) {
   if (!state) return [];
