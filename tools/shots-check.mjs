@@ -2485,6 +2485,7 @@ function checkLayout3d(shot, layout, fails) {
   }
   checkPeople3d(shot, layout, fails);
   checkM3(shot, layout, fails);
+  checkM4(shot, layout, fails);
 }
 /** M3 gates: cameras per shot, House Cam PiP cm, knot centre+riding, paths diverge. */
 function checkM3(shot, layout, fails) {
@@ -2613,4 +2614,20 @@ function checkPeople3d(shot, layout, fails) {
       }
     }
   });
+}
+
+/** M4 gates: clean HUD rects, ice/play fraction >= 0.70, hall per shot. */
+function checkM4(shot, layout, fails) {
+  const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[shot.kind];
+  if (wantHall && layout.hall !== wantHall) fails.push(`${shot.id} 3d-hall ${layout.hall} want ${wantHall}`);
+  if (!Number.isFinite(layout.iceFraction) || layout.iceFraction < 0.70)
+    fails.push(`${shot.id} 3d-ice-fraction ${layout.iceFraction} < 0.70`);
+  const names = new Set((layout.ui || []).map((r) => r.name));
+  for (const n of ['scoreboard', 'call-card', 'legend', 'hint-bar'])
+    if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+  if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
+  const card = (layout.ui || []).find((r) => r.name === 'call-card');
+  if (card && card.w > 238) fails.push(`${shot.id} 3d-call-card-width ${card.w} > 238`);
+  if (card && (shot.kind === 'cover' || shot.kind === 'replay') && card.y < 276)
+    fails.push(`${shot.id} 3d-call-card-y ${card.y} < 276 under PiP`);
 }

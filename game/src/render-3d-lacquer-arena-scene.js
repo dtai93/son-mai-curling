@@ -1,4 +1,4 @@
-/** Lacquer Arena 3D scene entry: WebGL renderer, bright hall lighting with soft shadows, per-frame stone sync and a temporary scoreboard overlay. */
+/** Lacquer Arena 3D scene entry: WebGL renderer, bright hall lighting with soft shadows, per-frame stone sync and a clean HUD overlay and four hall atmospheres. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
@@ -10,6 +10,8 @@ import { SHEET } from './config.js';
 import { buildArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
+import { drawHud3D } from './hud-3d-clean-scoreboard-call-card-hints.js';
+import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
 
 export { coverCameraRig, projectToScreen };
 
@@ -39,7 +41,7 @@ function initContext(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#BFE3F2');
 
-  scene.add(new THREE.HemisphereLight('#FFFFFF', '#C8B8A0', 0.9));
+  const hemisphere = new THREE.HemisphereLight('#FFFFFF', '#C8B8A0', 0.9); scene.add(hemisphere);
 
   const sun = new THREE.DirectionalLight('#FFF6E0', 2.2);
   sun.position.set(24 - 10, 24, 14);
@@ -78,56 +80,9 @@ function initContext(canvas) {
   const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {} };
+  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null };
   contexts.set(canvas, ctx);
   return ctx;
-}
-
-function drawScoreboard(hudCanvas, state) {
-  if (!hudCanvas || typeof hudCanvas.getContext !== 'function') return;
-  const g = hudCanvas.getContext('2d');
-  if (!g) return;
-  g.clearRect(0, 0, FRAME_W, FRAME_H);
-
-  const totals = state.totals || { hong: 0, bach: 0 };
-  const hammerName = state.hammer === 'hong' ? 'HỒNG' : 'BẠCH';
-  const clock = state.shotClock == null ? null : Math.max(0, Math.round(state.shotClock));
-  const clockText = clock == null ? '' : `SHOT CLOCK ${Math.floor(clock / 60)}:${String(clock % 60).padStart(2, '0')}`;
-
-  g.fillStyle = '#7A1712';
-  g.fillRect(0, 0, FRAME_W, 52);
-  g.fillStyle = '#C9A227';
-  g.fillRect(0, 52, FRAME_W, 3);
-
-  g.textBaseline = 'middle';
-  g.fillStyle = '#F2D16B';
-  g.font = 'bold 24px system-ui, sans-serif';
-  g.textAlign = 'left';
-  g.fillText('SƠN MÀI CURLING', 20, 27);
-  if (state.hallName) {
-    const titleWidth = g.measureText('SƠN MÀI CURLING').width;
-    g.font = 'bold 16px system-ui, sans-serif';
-    g.fillStyle = '#FFF8EC';
-    g.fillText(String(state.hallName).toUpperCase(), 36 + titleWidth, 28);
-  }
-
-  g.textAlign = 'center';
-  g.font = 'bold 22px system-ui, sans-serif';
-  g.fillStyle = '#FFFFFF';
-  g.fillText(`HỒNG HẠC ${totals.hong} — ${totals.bach} BẠCH NGỌC`, FRAME_W / 2, 27);
-  // Team colour chips flanking the centre score.
-  g.fillStyle = '#D7263D';
-  g.fillRect(FRAME_W / 2 - 218, 17, 18, 18);
-  g.fillStyle = '#1FA88B';
-  g.fillRect(FRAME_W / 2 + 200, 17, 18, 18);
-
-  g.textAlign = 'right';
-  g.font = 'bold 20px system-ui, sans-serif';
-  g.fillStyle = '#F2D16B';
-  const right = [`END ${state.end == null ? 1 : state.end}`, `HAMMER: ${hammerName}`, clockText]
-    .filter(Boolean)
-    .join('  ·  ');
-  g.fillText(right, FRAME_W - 20, 27);
 }
 
 /** Project a world AABB {min,max} to a screen bbox {x,y,w,h}. */
@@ -220,9 +175,6 @@ function drawTags(g, s, camera, knots) {
     tag('SWEPT', Math.max(16, k.x - 330), Math.min(700, k.y + 60), k.x - 60, k.y + 24);
     tag('UNSWEPT', Math.max(16, k.x - 180), Math.min(730, k.y + 105), k.x - 30, k.y + 45);
   }
-  g.font = 'bold 15px system-ui, sans-serif'; g.textAlign = 'left';
-  g.fillStyle = 'rgba(20,16,12,0.82)'; g.beginPath(); g.roundRect(16, 716, 250, 34, 8); g.fill();
-  g.fillStyle = '#F2D16B'; g.fillText('SWEPT \u25AC / UNSWEPT \u2544', 30, 734);
   return tags;
 }
 
@@ -263,8 +215,25 @@ export function renderFrame3D(canvas, hudCanvas, state) {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, FRAME_W, FRAME_H);
   }
-  drawScoreboard(hudCanvas, s);
+  const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[s.shotName]) || s.hallId || 'da-lat';
+  if (ctx.hallId !== hallId) {
+    if (ctx.hallGroup) ctx.scene.remove(ctx.hallGroup);
+    ctx.hallGroup = buildHallAtmosphere(hallId);
+    ctx.scene.add(ctx.hallGroup);
+    applyHallAtmosphere(ctx.scene, ctx.lights, hallId);
+    ctx.hallId = hallId;
+    renderer.render(scene, rig.camera);
+    if (showPip) { const r = HOUSE_PIP_RECT; renderer.setScissorTest(true);
+      renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
+      renderer.setViewport(r.x, FRAME_H - r.y - r.h, r.w, r.h);
+      renderer.render(scene, ctx.rigs.house.camera);
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, FRAME_W, FRAME_H); }
+  }
   const hudCtx = hudCanvas && hudCanvas.getContext ? hudCanvas.getContext('2d') : null;
+  if (hudCtx) hudCtx.clearRect(0, 0, FRAME_W, FRAME_H);
+  const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
+    hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
+    pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null });
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
   const knots = knotWorldPositions(staged);
   const tags = drawTags(hudCtx, s, rig.camera, knots);
@@ -286,6 +255,7 @@ export function renderFrame3D(canvas, hudCanvas, state) {
       sweptEnd: paths.sweptPoints.length ? projectToScreen(rig.camera, paths.sweptPoints[paths.sweptPoints.length-1].x, 0.02, paths.sweptPoints[paths.sweptPoints.length-1].y) : null,
       unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null },
     tags,
+    ui: hud.uiRects, iceFraction: hud.iceFraction, hall: hallId,
     cameraId: shotId,
     shot: s.shotName || 'play',
     renderer: '3d',
