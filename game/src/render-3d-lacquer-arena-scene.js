@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { coverCameraRig, projectToScreen, FRAME_W, FRAME_H } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
 import { buildArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';
+import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
 
 export { coverCameraRig, projectToScreen };
 
@@ -55,12 +56,22 @@ function initContext(canvas) {
   const arena = buildArenaSheet();
   if (arena && arena.isObject3D && arena.parent !== scene) scene.add(arena);
 
+  const rim = new THREE.DirectionalLight('#FFFFFF', 0.4);
+  rim.position.set(38, 14, -16);
+  rim.target.position.set(28, 0, 0);
+  scene.add(rim);
+  scene.add(rim.target);
+
   const stonesGroup = new THREE.Group();
   stonesGroup.name = 'stones-3d';
   scene.add(stonesGroup);
 
+  const peopleGroup = new THREE.Group();
+  peopleGroup.name = 'curlers-3d';
+  scene.add(peopleGroup);
+
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, stonesGroup };
+  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -112,16 +123,59 @@ function drawScoreboard(hudCanvas, state) {
   g.fillText(right, FRAME_W - 20, 27);
 }
 
+/** Project a world AABB {min,max} to a screen bbox {x,y,w,h}. */
+function projectBox(camera, box) {
+  if (!box || !box.min || !box.max) return null;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      for (const z of [box.min[2], box.max[2]]) {
+        const pt = projectToScreen(camera, x, y, z);
+        if (pt.behind) return null;
+        x0 = Math.min(x0, pt.x); x1 = Math.max(x1, pt.x);
+        y0 = Math.min(y0, pt.y); y1 = Math.max(y1, pt.y);
+      }
+    }
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function layoutPeople(camera, people) {
+  return people.map((person) => {
+    const parts = {};
+    for (const [name, box] of Object.entries(person.parts || {})) {
+      parts[name] = projectBox(camera, box);
+    }
+    const rawBbox = projectBox(camera, person.bboxWorld) || parts.torso;
+    // Aim thrower sits behind the M1 cover camera (aim rig lands in M3):
+    // flag wholly off-frame figures instead of recording wrapped projections.
+    const offFrame = !rawBbox || rawBbox.x + rawBbox.w < 0 || rawBbox.x > FRAME_W
+      || rawBbox.y + rawBbox.h < 0 || rawBbox.y > FRAME_H;
+    const bbox = offFrame ? null : rawBbox;
+    return {
+      role: person.role, team: person.team, pose: person.pose,
+      x: person.x, z: person.z, yaw: person.yaw,
+      heightM: person.heightM, shoulderM: person.shoulderM,
+      headDiameterM: person.headDiameterM,
+      shoulderHeadRatio: person.shoulderM / person.headDiameterM,
+      screenHeightPx: bbox ? bbox.h : 0,
+      offFrame, bbox, parts: offFrame ? {} : parts,
+    };
+  });
+}
+
 /** Render one 3D frame: arena, stones synced from state, scoreboard overlay, layout record. */
 export function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
   const s = state || {};
   const ctx = contexts.get(canvas) || initContext(canvas);
-  const { renderer, scene, rig, stonesGroup } = ctx;
+  const { renderer, scene, rig, stonesGroup, peopleGroup } = ctx;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
   const synced = syncStoneMeshes(stonesGroup, stones);
   if (synced && synced.isObject3D && synced.parent !== scene) scene.add(synced);
+
+  const people = syncCurlers3D(peopleGroup, s) || [];
 
   renderer.render(scene, rig.camera);
   drawScoreboard(hudCanvas, s);
@@ -135,6 +189,7 @@ export function renderFrame3D(canvas, hudCanvas, state) {
       y: stone.y,
       screen: projectToScreen(rig.camera, stone.x, 0.06, stone.y),
     })),
+    people: layoutPeople(rig.camera, people),
     shot: s.shotName || 'play',
     renderer: '3d',
   };

@@ -1,0 +1,604 @@
+/** Low-poly curlers in 3D: slim 1.75 m figures with team jackets, gold trim, two separate pant legs, brooms, and delivery, sweeping, skip-pointing and idle poses placed from game state. */
+import * as THREE from '../vendor/three.module.min.js';
+export { syncCurlers3D, createCurler3D };
+
+// World contract (spec section 4): three.js X = sheet x (hack 1.22,
+// button 36.02), Z = sheet y, Y = up, ice at Y=0. A figure's local
+// forward is +X, up is +Y and its left side is +Z, so a figure facing
+// sheet direction angle a (direction cos a, sin a in sheet x/y) gets
+// rotation.y = -a. Records report that rotation.y as `yaw`.
+//
+// Figure contract (spec M2), all metres, standing figure:
+//   height 1.75, head sphere r 0.105 (diameter 0.21) centre Y 1.63,
+//   hair cap + bun + red/gold band, neck r 0.045, jacket shoulder
+//   width 0.40 / chest depth 0.22 / waist 0.34 / hem 0.37 spanning
+//   Y 0.92..1.47 with gold collar, gold hem stripe and two gold
+//   cloud-swirl decals on the back, upper arm capsule r 0.045 length
+//   0.28, forearm r 0.040 length 0.26, gold cuff, hand sphere r 0.042
+//   skin #E9B98F, pants TWO legs, each capsule r 0.062 from hip
+//   Y 0.88 to ankle Y 0.08 with a 0.05 gap, colour #1C1A2A, shoes
+//   0.26 x 0.10 x 0.07 black with a gold sole (grey-white slider sole
+//   on the delivery sliding foot), broom handle r 0.014 length 1.40
+//   wood #3A2616, brush head 0.26 x 0.10 x 0.05 coloured by broom
+//   style. Teams: hong jacket #D7263D, bach jacket #1FA88B, gold trim.
+
+const TEE_X = 36.02;
+const HOUSE_R = 1.829;
+const HACK_X = 1.22;
+const TEAM_JACKET = { hong: 0xd7263d, bach: 0x1fa88b };
+const BRUSH_COLOUR = { 'gold-leaf': 0xf2c14e, bamboo: 0xd2a679, jade: 0x2cc4a4 };
+const GOLD = 0xe7b53c;
+const PANTS = 0x1c1a2a;
+const SKIN = 0xe9b98f;
+const HAIR = 0x141010;
+const SWEEP_PERIOD = 0.36; // seconds per sweeping cycle (spec M2)
+const SWEEP_SWING = 0.35; // broom head side-to-side amplitude, metres
+
+// Shared geometries and materials: figures are created and removed as
+// phases change, so nothing per-figure is allocated twice and removed
+// figures need no disposal.
+const geometryCache = new Map();
+const materialCache = new Map();
+
+function geometry(key, build) {
+  if (!geometryCache.has(key)) geometryCache.set(key, build());
+  return geometryCache.get(key);
+}
+
+function material(colour, roughness) {
+  const key = colour + '/' + roughness;
+  if (!materialCache.has(key)) {
+    materialCache.set(key, new THREE.MeshStandardMaterial({ color: colour, roughness, metalness: 0.05 }));
+  }
+  return materialCache.get(key);
+}
+
+function mesh(parent, geo, mat, name) {
+  const m = new THREE.Mesh(geo, mat);
+  m.name = name;
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// Capsule whose total span (cylinder + both caps) is `nominal`, built
+// along +Y centred on the origin; setSegment stretches it between two
+// skeleton points.
+function capsule(parent, radius, nominal, mat, name) {
+  const geo = geometry('cap/' + radius + '/' + nominal,
+    () => new THREE.CapsuleGeometry(radius, Math.max(0.01, nominal - 2 * radius), 3, 10));
+  const m = mesh(parent, geo, mat, name);
+  m.userData.nominal = nominal;
+  return m;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const tmpDir = new THREE.Vector3();
+const tmpMid = new THREE.Vector3();
+
+function setSegment(m, a, b) {
+  tmpDir.subVectors(b, a);
+  const len = Math.max(0.001, tmpDir.length());
+  tmpMid.addVectors(a, b).multiplyScalar(0.5);
+  m.position.copy(tmpMid);
+  m.quaternion.setFromUnitVectors(UP, tmpDir.normalize());
+  m.scale.set(1, len / m.userData.nominal, 1);
+}
+
+function v(x, y, z) { return new THREE.Vector3(x, y, z); }
+
+// Two gold cloud swirls for the jacket back, drawn on a canvas when a
+// DOM is present (browser); plain gold rings stand in headlessly.
+function swirlMaterial() {
+  if (materialCache.has('swirl')) return materialCache.get('swirl');
+  let mat;
+  if (typeof document !== 'undefined' && document.createElement) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128; canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#F2D16B';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const ang = t * Math.PI * 4.2;
+      const r = 6 + t * 46;
+      const x = 64 + Math.cos(ang) * r;
+      const y = 64 + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.55, metalness: 0.05, depthWrite: false });
+  } else {
+    mat = material(GOLD, 0.55);
+  }
+  materialCache.set('swirl', mat);
+  return mat;
+}
+
+function buildTorso(team) {
+  const group = new THREE.Group();
+  group.name = 'torso';
+  const jacket = material(TEAM_JACKET[team], 0.55);
+  const gold = material(GOLD, 0.55);
+  // Jacket as a lathe: profile radius is half the width (shoulder
+  // 0.40, waist 0.34, hem 0.37), squashed in X to chest depth 0.22.
+  // Local origin is the hem (standing Y 0.92), shoulders at local 0.55
+  // (standing Y 1.47).
+  const profile = [
+    [0.185, 0.0], [0.182, 0.05], [0.17, 0.18], [0.178, 0.32],
+    [0.2, 0.47], [0.196, 0.52], [0.13, 0.55], [0.001, 0.56],
+  ].map((p) => new THREE.Vector2(p[0], p[1]));
+  const body = mesh(group, geometry('jacket', () => new THREE.LatheGeometry(profile, 12)), jacket, 'jacket');
+  body.scale.set(0.58, 1, 1);
+  // Hips under the hem (standing Y 0.86..0.94), pants colour.
+  const hips = mesh(group, geometry('hips', () => new THREE.SphereGeometry(0.17, 10, 8)), material(PANTS, 0.8), 'hips');
+  hips.position.set(0, -0.02, 0);
+  hips.scale.set(0.62, 0.5, 1);
+  // Gold hem stripe, 0.02 tall.
+  const hem = mesh(group, geometry('hem', () => new THREE.CylinderGeometry(0.188, 0.188, 0.02, 12)), gold, 'gold-hem');
+  hem.position.y = 0.012;
+  hem.scale.set(0.58, 1, 1);
+  // Gold collar ring at the neck and the neck itself (Y 1.47..1.53).
+  const collar = mesh(group, geometry('collar', () => new THREE.TorusGeometry(0.082, 0.02, 6, 12)), gold, 'gold-collar');
+  collar.position.y = 0.545;
+  collar.rotation.x = Math.PI / 2;
+  collar.scale.set(0.8, 1, 1);
+  const neck = mesh(group, geometry('neck', () => new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8)), material(SKIN, 0.55), 'neck');
+  neck.position.y = 0.585;
+  // Two gold cloud-swirl decals on the back (-X face of the jacket).
+  for (const side of [-1, 1]) {
+    const swirl = mesh(group, geometry('swirl-plane', () => new THREE.PlaneGeometry(0.12, 0.12)), swirlMaterial(), 'back-swirl');
+    swirl.position.set(-0.108, 0.36, side * 0.078);
+    swirl.rotation.y = -Math.PI / 2;
+  }
+  return group;
+}
+
+function buildHead() {
+  const group = new THREE.Group();
+  group.name = 'head';
+  mesh(group, geometry('head', () => new THREE.SphereGeometry(0.105, 12, 10)), material(SKIN, 0.55), 'head-sphere');
+  // Hair cap: slightly larger sphere shell over the top and back.
+  const cap = mesh(group,
+    geometry('hair-cap', () => new THREE.SphereGeometry(0.109, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)),
+    material(HAIR, 0.8), 'hair-cap');
+  cap.position.set(-0.012, 0.014, 0);
+  cap.rotation.z = 0.5; // tip the cap toward the back of the head
+  // Bun at the back top and a red band with gold trim.
+  const bun = mesh(group, geometry('bun', () => new THREE.SphereGeometry(0.045, 8, 8)), material(HAIR, 0.8), 'hair-bun');
+  bun.position.set(-0.088, 0.078, 0);
+  const band = mesh(group, geometry('band', () => new THREE.TorusGeometry(0.108, 0.013, 6, 14)), material(0xc4162a, 0.55), 'hair-band');
+  band.position.set(-0.008, 0.038, 0);
+  band.rotation.x = Math.PI / 2 - 0.42;
+  const bandTrim = mesh(group, geometry('band-trim', () => new THREE.TorusGeometry(0.108, 0.005, 5, 14)), material(GOLD, 0.55), 'hair-band-gold');
+  bandTrim.position.set(-0.014, 0.052, 0);
+  bandTrim.rotation.x = Math.PI / 2 - 0.42;
+  return group;
+}
+
+function buildArm(team, sideName) {
+  const group = new THREE.Group();
+  group.name = sideName + 'Arm';
+  const jacket = material(TEAM_JACKET[team], 0.55);
+  const upper = capsule(group, 0.045, 0.28, jacket, 'upper-arm');
+  const fore = capsule(group, 0.04, 0.26, jacket, 'forearm');
+  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.047, 0.047, 0.04, 10)), material(GOLD, 0.55), 'gold-cuff');
+  cuff.userData.nominal = 0.04;
+  const hand = mesh(group, geometry('hand', () => new THREE.SphereGeometry(0.042, 10, 8)), material(SKIN, 0.55), 'hand');
+  return { group, upper, fore, cuff, hand };
+}
+
+function buildLeg(sideName) {
+  const group = new THREE.Group();
+  group.name = sideName + 'Leg';
+  const pants = material(PANTS, 0.8);
+  const thigh = capsule(group, 0.062, 0.4, pants, 'pant-thigh');
+  const shin = capsule(group, 0.062, 0.4, pants, 'pant-shin');
+  // Shoe 0.26 long x 0.10 wide x 0.07 high, gold sole line; the sole
+  // material swaps to grey-white on the delivery slider foot.
+  const shoe = new THREE.Group();
+  shoe.name = 'shoe';
+  const upper = mesh(shoe, geometry('shoe', () => new THREE.BoxGeometry(0.26, 0.055, 0.1)), material(0x111111, 0.8), 'shoe-upper');
+  upper.position.y = 0.0125;
+  const sole = mesh(shoe, geometry('sole', () => new THREE.BoxGeometry(0.26, 0.015, 0.1)), material(GOLD, 0.55), 'shoe-sole');
+  sole.position.y = -0.0275;
+  group.add(shoe);
+  return { group, thigh, shin, shoe, sole };
+}
+
+function buildBroom() {
+  const group = new THREE.Group();
+  group.name = 'broom';
+  // Local origin is the brush centre; the handle runs along +Y from
+  // the brush top for its full 1.40 m.
+  const brush = mesh(group, geometry('brush', () => new THREE.BoxGeometry(0.1, 0.05, 0.26)),
+    material(BRUSH_COLOUR['gold-leaf'], 0.8), 'brush-head');
+  const bristles = mesh(group, geometry('bristles', () => new THREE.BoxGeometry(0.09, 0.014, 0.24)),
+    material(0x3a2616, 0.8), 'brush-bristles');
+  bristles.position.y = -0.03;
+  const handle = mesh(group, geometry('handle', () => new THREE.CylinderGeometry(0.014, 0.014, 1.4, 8)),
+    material(0x3a2616, 0.8), 'broom-handle');
+  handle.position.y = 0.025 + 0.7;
+  const cap = mesh(group, geometry('broom-cap', () => new THREE.SphereGeometry(0.02, 8, 6)), material(GOLD, 0.55), 'broom-cap');
+  cap.position.y = 1.425;
+  return { group, brush, bristles };
+}
+
+// One slim curler at the origin facing +X, posed by role (sweeper
+// sweeping, skip pointing, thrower delivery slide, anything else
+// idle). syncCurlers3D reposes and places the figures it manages.
+function createCurler3D(team, role, broomStyleId) {
+  const safeTeam = team === 'bach' ? 'bach' : 'hong';
+  const figure = new THREE.Group();
+  figure.name = 'curler-' + safeTeam + '-' + (role || 'idle');
+  const torso = buildTorso(safeTeam);
+  const head = buildHead();
+  const leftArm = buildArm(safeTeam, 'left');
+  const rightArm = buildArm(safeTeam, 'right');
+  const leftLeg = buildLeg('left');
+  const rightLeg = buildLeg('right');
+  const broom = buildBroom();
+  figure.add(torso, head, leftArm.group, rightArm.group, leftLeg.group, rightLeg.group, broom.group);
+  figure.userData.team = safeTeam;
+  figure.userData.role = role || 'idle';
+  figure.userData.parts = { torso, head, leftArm, rightArm, leftLeg, rightLeg, broom };
+  const pose = role === 'sweeper' ? 'sweeping' : role === 'skip' ? 'pointing' : role === 'thrower' ? 'delivery' : 'idle';
+  applyPose(figure, pose, 0, broomStyleId);
+  return figure;
+}
+
+// Skeleton for one pose in figure-local metres. Shoulder and head
+// points are derived from the hip pivot, torso pitch (degrees forward
+// from vertical) and shoulder twist, so every pose shares the same
+// 0.40 m shoulder line and 1.63 m standing head centre.
+function skeleton(pose, phaseAngle) {
+  if (pose === 'delivery') {
+    // Low slide, total height about 0.75 m: torso pitched 70 degrees,
+    // sliding (left) leg folded with the knee near the ice, trailing
+    // (right) leg extended straight back, throwing (right) hand
+    // forward at handle height, other arm out to the side for balance.
+    // The hand lands at local (0.95, 0.17, -0.02); placement puts that
+    // hand on the hack stone's handle.
+    return {
+      hip: v(0, 0.36, 0), pitch: 70, twist: 8, headTwist: 0,
+      legs: {
+        left: { hip: v(0, 0.34, 0.087), knee: v(0.3, 0.1, 0.1), ankle: v(0.52, 0.08, 0.1), footAngle: 0, footPitch: 0, slider: true },
+        right: { hip: v(0, 0.34, -0.087), knee: v(-0.32, 0.2, -0.09), ankle: v(-0.64, 0.09, -0.09), footAngle: Math.PI, footPitch: 0.5, slider: false },
+      },
+      arms: {
+        left: { elbow: v(0.3, 0.38, 0.42), hand: v(0.08, 0.32, 0.58) },
+        right: { elbow: v(0.72, 0.36, -0.1), hand: v(0.95, 0.17, -0.02) },
+      },
+      broom: null,
+    };
+  }
+  if (pose === 'sweeping') {
+    // Bent forward 45 degrees, both hands gripping the handle, brush
+    // head on the ice 0.95 m ahead of the root and swinging side to
+    // side by +-0.35 m; shoulders carry a base turn toward the broom
+    // plus a +-12 degree twist through the cycle, legs in a short
+    // alternating stride.
+    const swing = Math.sin(phaseAngle);
+    const off = swing * SWEEP_SWING;
+    const brush = v(0.95, 0.037, off);
+    const dir = v(-0.48, 0.877, -off * 0.45).normalize();
+    const stride = Math.cos(phaseAngle) * 0.22;
+    return {
+      hip: v(0.02, 0.86, 0), pitch: 45, twist: -32 + swing * 12, headTwist: swing * 6,
+      legs: {
+        left: { hip: v(0, 0.84, 0.087), knee: v(stride * 0.5 + 0.08, 0.46, 0.1), ankle: v(stride, 0.08, 0.1), footAngle: 0, footPitch: 0, slider: false },
+        right: { hip: v(0, 0.84, -0.087), knee: v(-stride * 0.5 + 0.08, 0.46, -0.1), ankle: v(-stride, 0.08, -0.1), footAngle: 0, footPitch: 0, slider: false },
+      },
+      arms: {
+        left: { hand: brush.clone().addScaledVector(dir, 1.16) },
+        right: { hand: brush.clone().addScaledVector(dir, 0.88) },
+      },
+      broom: { brush, dir },
+    };
+  }
+  if (pose === 'pointing') {
+    // Skip upright, weight on the left leg, right arm extended
+    // forward and slightly down pointing at the target, broom planted
+    // vertically in the left hand with the brush head on the ice.
+    const brush = v(0.28, 0.037, 0.38);
+    const dir = v(-0.03, 1, -0.015).normalize();
+    return {
+      hip: v(0, 0.92, 0), pitch: 4, twist: -6, headTwist: 0,
+      legs: {
+        left: { hip: v(0, 0.88, 0.087), knee: v(0.01, 0.48, 0.087), ankle: v(0, 0.08, 0.087), footAngle: 0, footPitch: 0, slider: false },
+        right: { hip: v(0, 0.88, -0.087), knee: v(-0.04, 0.5, -0.1), ankle: v(-0.14, 0.08, -0.11), footAngle: 0.25, footPitch: 0, slider: false },
+      },
+      arms: {
+        left: { hand: brush.clone().addScaledVector(dir, 0.92) },
+        right: { elbow: v(0.3, 1.3, -0.19), hand: v(0.56, 1.16, -0.2) },
+      },
+      broom: { brush, dir },
+    };
+  }
+  // Idle standing: arms relaxed, broom held upright beside the body.
+  const brush = v(0.18, 0.037, 0.34);
+  const dir = v(-0.025, 1, -0.01).normalize();
+  return {
+    hip: v(0, 0.92, 0), pitch: 2, twist: 0, headTwist: 0,
+    legs: {
+      left: { hip: v(0, 0.88, 0.087), knee: v(0, 0.48, 0.087), ankle: v(0, 0.08, 0.087), footAngle: 0, footPitch: 0, slider: false },
+      right: { hip: v(0, 0.88, -0.087), knee: v(0, 0.48, -0.087), ankle: v(-0.03, 0.08, -0.1), footAngle: 0.15, footPitch: 0, slider: false },
+    },
+    arms: {
+      left: { hand: brush.clone().addScaledVector(dir, 0.9) },
+      right: { elbow: v(-0.02, 1.08, -0.26), hand: v(0.05, 0.8, -0.27) },
+    },
+    broom: { brush, dir },
+  };
+}
+
+const qPitch = new THREE.Quaternion();
+const qTwist = new THREE.Quaternion();
+const axisZ = new THREE.Vector3(0, 0, 1);
+
+function applyPose(figure, pose, phaseAngle, broomStyleId) {
+  const parts = figure.userData.parts;
+  const skel = skeleton(pose, phaseAngle || 0);
+  const pitchRad = THREE.MathUtils.degToRad(skel.pitch);
+  // Torso direction after pitching forward about Z (local +Y leans
+  // toward +X); shoulder line twists about that direction.
+  const torsoDir = v(Math.sin(pitchRad), Math.cos(pitchRad), 0);
+  qPitch.setFromAxisAngle(axisZ, -pitchRad);
+  qTwist.setFromAxisAngle(torsoDir, THREE.MathUtils.degToRad(skel.twist));
+  parts.torso.position.copy(skel.hip);
+  parts.torso.quaternion.copy(qTwist).multiply(qPitch);
+  // Head centre 0.71 m along the torso from the hip pivot: standing
+  // that is 0.92 + 0.71 = 1.63, the spec head centre. The head keeps
+  // most of the pitch but only a little of the shoulder twist.
+  parts.head.position.copy(skel.hip).addScaledVector(torsoDir, 0.71);
+  qTwist.setFromAxisAngle(torsoDir, THREE.MathUtils.degToRad(skel.headTwist));
+  parts.head.quaternion.copy(qTwist).multiply(qPitch);
+  const shoulderCentre = skel.hip.clone().addScaledVector(torsoDir, 0.5);
+  const shoulderAxis = v(0, 0, 1).applyAxisAngle(torsoDir, THREE.MathUtils.degToRad(skel.twist));
+  const shoulders = {
+    left: shoulderCentre.clone().addScaledVector(shoulderAxis, 0.2),
+    right: shoulderCentre.clone().addScaledVector(shoulderAxis, -0.2),
+  };
+  for (const side of ['left', 'right']) {
+    const arm = side === 'left' ? parts.leftArm : parts.rightArm;
+    const spec = skel.arms[side];
+    const shoulder = shoulders[side];
+    const elbow = spec.elbow || shoulder.clone().add(spec.hand).multiplyScalar(0.5)
+      .add(v(-0.04, -0.1, side === 'left' ? 0.09 : -0.09));
+    setSegment(arm.upper, shoulder, elbow);
+    setSegment(arm.fore, elbow, spec.hand);
+    // Gold cuff just behind the wrist, hand sphere on the grip point.
+    const wrist = spec.hand.clone().addScaledVector(tmpDir.subVectors(spec.hand, elbow).normalize(), -0.045);
+    arm.cuff.position.copy(wrist);
+    arm.cuff.quaternion.setFromUnitVectors(UP, tmpDir);
+    arm.hand.position.copy(spec.hand);
+    const leg = side === 'left' ? parts.leftLeg : parts.rightLeg;
+    const legSpec = skel.legs[side];
+    setSegment(leg.thigh, legSpec.hip, legSpec.knee);
+    setSegment(leg.shin, legSpec.knee, legSpec.ankle);
+    leg.shoe.position.set(
+      legSpec.ankle.x + Math.cos(legSpec.footAngle) * 0.05,
+      // Flat shoe centre 0.035; a pitched toe-down shoe lifts so its
+      // lowest corner stays on the ice instead of sinking through it.
+      Math.sin(Math.abs(legSpec.footPitch)) * 0.13 + Math.cos(legSpec.footPitch) * 0.035,
+      legSpec.ankle.z + Math.sin(legSpec.footAngle) * 0.05,
+    );
+    leg.shoe.rotation.order = 'YZX';
+    leg.shoe.rotation.set(0, -legSpec.footAngle, legSpec.footPitch);
+    leg.sole.material = legSpec.slider ? material(0xe8ecef, 0.8) : material(GOLD, 0.55);
+  }
+  if (skel.broom) {
+    parts.broom.group.visible = true;
+    parts.broom.brush.material = material(BRUSH_COLOUR[broomStyleId] || BRUSH_COLOUR['gold-leaf'], 0.8);
+    // Basis: +Y along the handle, brush width (local Z) kept across
+    // the sheet as far as the handle tilt allows.
+    const yAxis = skel.broom.dir.clone().normalize();
+    let zAxis = v(0, 0, 1).addScaledVector(yAxis, -yAxis.z);
+    if (zAxis.lengthSq() < 0.001) zAxis = v(1, 0, 0).addScaledVector(yAxis, -yAxis.x);
+    zAxis.normalize();
+    const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis);
+    const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+    parts.broom.group.position.copy(skel.broom.brush);
+    parts.broom.group.quaternion.setFromRotationMatrix(basis);
+    // The brush head itself stays flat on the ice however the handle
+    // tilts into it, so counter-rotate brush and bristles.
+    const flat = parts.broom.group.quaternion.clone().invert();
+    parts.broom.brush.quaternion.copy(flat);
+    parts.broom.bristles.quaternion.copy(flat);
+  } else {
+    parts.broom.group.visible = false;
+  }
+  figure.userData.pose = pose;
+}
+
+// Deterministic sweeping phase: frozen shots hold state.broomPhase
+// fixed; live play runs the 0.36 s cycle off state.clock.
+function sweepPhaseAngle(state) {
+  if (state.shotName || state.frozen) return state.broomPhase || 0;
+  if (typeof state.clock === 'number') return state.clock * (Math.PI * 2 / SWEEP_PERIOD);
+  return state.broomPhase || 0;
+}
+
+function aliveStones(state) {
+  return (state.stones || []).filter((s) => s && s.alive !== false && typeof s.x === 'number');
+}
+
+function clearOfStones(x, z, stones, skip, minDist) {
+  let worst = Infinity;
+  for (const s of stones) {
+    if (s === skip) continue;
+    worst = Math.min(worst, Math.hypot(s.x - x, s.y - z));
+  }
+  return worst >= minDist ? worst : -1;
+}
+
+// Desired cast for the current state. Cover and replay (slide with a
+// delivery stone) get two sweepers beside the moving stone with
+// brush heads ahead of it plus the skip behind the house; aim gets
+// exactly one thrower in the delivery slide at the hack stone plus
+// the skip; cup, over and every other phase get a skip and an idle
+// figure near the house and never a thrower.
+function desiredCast(state) {
+  const throwerTeam = state.thrower === 'bach' ? 'bach' : 'hong';
+  const otherTeam = throwerTeam === 'hong' ? 'bach' : 'hong';
+  const shot = state.shotName || null;
+  const phase = state.phase || '';
+  const stones = aliveStones(state);
+  const cast = [];
+  const skipZ = state.delivery ? Math.max(-0.62, Math.min(0.62, state.delivery.y * 0.5)) : 0;
+  const addSkip = (z) => cast.push({
+    key: 'skip:' + throwerTeam + ':0', role: 'skip', team: throwerTeam, pose: 'pointing',
+    x: TEE_X + HOUSE_R + 0.5, z: z == null ? skipZ : z, yaw: Math.PI, phaseAngle: 0,
+  });
+
+  const sliding = (shot === 'cover' || shot === 'replay' || phase === 'slide' || phase === 'replay') && state.delivery;
+  if (sliding) {
+    const stone = state.delivery;
+    const speed = Math.hypot(stone.vx || 0, stone.vy || 0);
+    let angle = speed > 0.15 ? Math.atan2(stone.vy || 0, stone.vx || 0) : 0;
+    angle = Math.max(-0.6, Math.min(0.6, angle));
+    const fwd = { x: Math.cos(angle), z: Math.sin(angle) };
+    const side = { x: -Math.sin(angle), z: Math.cos(angle) };
+    const basePhase = sweepPhaseAngle(state);
+    [1, -1].forEach((sign, slot) => {
+      const phaseAngle = basePhase + slot * 1.2;
+      const off = Math.sin(phaseAngle) * SWEEP_SWING;
+      // Beside and slightly behind the stone so the brush (0.95 m
+      // ahead of the root) lands ahead of the stone; step further out
+      // or back if another stone would touch body or brush.
+      const candidates = [[0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]];
+      let best = null;
+      for (const [back, out] of candidates) {
+        const x = stone.x - fwd.x * back + side.x * out * sign;
+        const z = stone.y - fwd.z * back + side.z * out * sign;
+        if (Math.abs(z) > 1.9) continue;
+        const brushX = x + fwd.x * 0.95 + side.x * off;
+        const brushZ = z + fwd.z * 0.95 + side.z * off;
+        const bodyClear = clearOfStones(x, z, stones, stone, 0.68);
+        const brushClear = clearOfStones(brushX, brushZ, stones, stone, 0.5);
+        const score = Math.min(bodyClear, brushClear);
+        if (!best || score > best.score) best = { x, z, score };
+        if (score >= 0) break;
+      }
+      if (!best) {
+        best = {
+          x: stone.x - fwd.x * 0.4 + side.x * 0.78 * sign,
+          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.4 + side.z * 0.78 * sign)),
+        };
+      }
+      cast.push({
+        key: 'sweeper:' + throwerTeam + ':' + slot, role: 'sweeper', team: throwerTeam, pose: 'sweeping',
+        x: best.x, z: best.z, yaw: -angle, phaseAngle,
+      });
+    });
+    addSkip();
+    return cast;
+  }
+
+  if (shot === 'aim' || phase === 'aim') {
+    const hackStone = (state.aimThrower && state.aimThrower.stone)
+      || stones.find((s) => s.atHack)
+      || { x: HACK_X, y: 0 };
+    // Throwing hand sits at local (0.95, -0.02) in sheet x/y, so the
+    // root goes that far behind the hack stone and the hand lands on
+    // its handle; no broom for the thrower.
+    cast.push({
+      key: 'thrower:' + throwerTeam + ':0', role: 'thrower', team: throwerTeam, pose: 'delivery',
+      x: hackStone.x - 0.95, z: hackStone.y + 0.02, yaw: 0, phaseAngle: 0,
+    });
+    addSkip(0);
+    return cast;
+  }
+
+  addSkip(0.62);
+  cast.push({
+    key: 'idle:' + otherTeam + ':0', role: 'idle', team: otherTeam, pose: 'idle',
+    x: TEE_X + HOUSE_R + 0.5, z: -0.95, yaw: Math.PI, phaseAngle: 0,
+  });
+  return cast;
+}
+
+function boxRecord(box) {
+  const r = (n) => Math.round(n * 10000) / 10000;
+  return {
+    min: [r(box.min.x), r(box.min.y), r(box.min.z)],
+    max: [r(box.max.x), r(box.max.y), r(box.max.z)],
+  };
+}
+
+// Sync the people group to the game state: figures are created or
+// reused keyed by role + team (+ slot for the two sweepers), extras
+// are removed, and one record per person is returned with world
+// AABBs for every part, the brush head and the whole figure. Sheet
+// coordinates: record x/z are world X/Z, yaw is rotation.y.
+function syncCurlers3D(group, state) {
+  if (!group) return [];
+  const safeState = state || {};
+  if (!group.userData.__curlers3D) group.userData.__curlers3D = new Map();
+  const figures = group.userData.__curlers3D;
+  const cast = desiredCast(safeState);
+  const wanted = new Set();
+  const placed = [];
+  for (const spec of cast) {
+    wanted.add(spec.key);
+    let figure = figures.get(spec.key);
+    if (!figure) {
+      figure = createCurler3D(spec.team, spec.role, safeState.broomStyleId);
+      figures.set(spec.key, figure);
+    }
+    if (figure.parent !== group) group.add(figure);
+    figure.position.set(spec.x, 0, spec.z);
+    figure.rotation.set(0, spec.yaw, 0);
+    applyPose(figure, spec.pose, spec.phaseAngle, safeState.broomStyleId);
+    placed.push({ spec, figure });
+  }
+  for (const [key, figure] of [...figures]) {
+    if (!wanted.has(key)) {
+      group.remove(figure);
+      figures.delete(key);
+    }
+  }
+  group.updateWorldMatrix(true, true);
+  return placed.map(({ spec, figure }) => {
+    const parts = figure.userData.parts;
+    const partGroups = {
+      head: parts.head,
+      torso: parts.torso,
+      leftLeg: parts.leftLeg.group,
+      rightLeg: parts.rightLeg.group,
+      broom: parts.broom.group.visible ? parts.broom.group : null,
+      leftArm: parts.leftArm.group,
+      rightArm: parts.rightArm.group,
+    };
+    const partBoxes = {};
+    const whole = new THREE.Box3();
+    for (const [name, partGroup] of Object.entries(partGroups)) {
+      if (!partGroup) { partBoxes[name] = null; continue; }
+      const box = new THREE.Box3().setFromObject(partGroup, true);
+      partBoxes[name] = boxRecord(box);
+      whole.union(box);
+    }
+    const broomHead = parts.broom.group.visible
+      ? boxRecord(new THREE.Box3().setFromObject(parts.broom.brush, true))
+      : null;
+    return {
+      role: spec.role,
+      team: spec.team,
+      pose: spec.pose,
+      x: Math.round(spec.x * 10000) / 10000,
+      z: Math.round(spec.z * 10000) / 10000,
+      yaw: Math.round(spec.yaw * 10000) / 10000,
+      heightM: Math.round((whole.max.y - whole.min.y) * 10000) / 10000,
+      shoulderM: 0.4,
+      headDiameterM: 0.21,
+      parts: partBoxes,
+      broomHead,
+      bboxWorld: boxRecord(whole),
+    };
+  });
+}

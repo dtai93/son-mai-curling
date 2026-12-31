@@ -237,8 +237,8 @@ async function stopChild(child) {
 }
 
 try {
-  const gamePort = await freePort(8099);
-  const debugPort = await freePort(9342);
+  const gamePort = await freePort(8108);
+  const debugPort = await freePort(9351);
 
   server = spawn(process.execPath, ['serve.ts', '--port', String(gamePort)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (chunk) => { serverLog += chunk; });

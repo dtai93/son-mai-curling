@@ -2483,4 +2483,99 @@ function checkLayout3d(shot, layout, fails) {
     const teams = new Set(visible.map((st) => st.team));
     if (!teams.has('hong') || !teams.has('bach')) fails.push('1-cover 3d-teams-missing');
   }
+  checkPeople3d(shot, layout, fails);
+}
+
+/**
+ * M2 people gates (spec M2 accept + section 9), reading layout.people:
+ * [{role, team, pose, x, z, heightM, shoulderM, headDiameterM,
+ *   screenHeightPx, shoulderHeadRatio,
+ *   parts: {head, torso, leftLeg, rightLeg, broom, ...} screen bboxes
+ *   {x, y, w, h} or null, bbox: {x, y, w, h}}].
+ * Exact cast: cover 2 sweepers + 1 skip, no thrower; aim 1 thrower +
+ * 1 skip; replay 2 sweepers + 1 skip, no thrower; cup no thrower.
+ * People missing on cover/aim/replay fails closed (cup may omit them).
+ * Every recorded person: both leg bboxes present with w, h > 0, each
+ * leg bbox height >= 0.30 * screenHeightPx (projected screen height;
+ * 0.30 is the tolerance under the spec's 0.35 figure-height rule, as
+ * bent sweeping/delivery poses foreshorten the projected legs),
+ * shoulder/head ratio 1.8-2.3. Cover sweepers >= 110px tall on screen.
+ */
+function checkPeople3d(shot, layout, fails) {
+  const people = layout.people;
+  if (people == null || (Array.isArray(people) && people.length === 0)) {
+    if (shot.kind !== 'cup') {
+      fails.push(`${shot.id} 3d-people-missing layout.people not recorded, cannot gate M2 people`);
+    }
+    return;
+  }
+  if (!Array.isArray(people)) {
+    fails.push(`${shot.id} 3d-people-malformed layout.people is not an array`);
+    return;
+  }
+  const roleOf = (person) => (person && typeof person.role === 'string'
+    ? person.role.trim().toLowerCase() : '');
+  const count = (role) => people.filter((person) => roleOf(person) === role).length;
+  // Exact cast per shot (cup: only the no-thrower rule is pinned).
+  const cast = {
+    cover: [['sweeper', 2], ['skip', 1], ['thrower', 0]],
+    aim: [['thrower', 1], ['skip', 1]],
+    replay: [['sweeper', 2], ['skip', 1], ['thrower', 0]],
+    cup: [['thrower', 0]],
+  }[shot.kind] || [];
+  for (const [role, want] of cast) {
+    const got = count(role);
+    if (got !== want) {
+      fails.push(`${shot.id} 3d-people-${role} ${got} recorded, want exactly ${want} on ${shot.kind}`);
+    }
+  }
+  if (shot.kind !== 'cup') {
+    const wantTotal = cast.reduce((sum, [, want]) => sum + want, 0);
+    if (people.length !== wantTotal) {
+      fails.push(`${shot.id} 3d-people-count ${people.length} recorded, want exactly ${wantTotal} on ${shot.kind} (${people.map(roleOf).join(',') || 'no roles'})`);
+    }
+  }
+  people.forEach((person, i) => {
+    const role = roleOf(person) || '?';
+    const tag = `${shot.id} 3d-person-${role}[${i}]`;
+    if (!person || typeof person !== 'object' || !roleOf(person)) {
+      fails.push(`${tag} malformed person entry, role missing`);
+      return;
+    }
+    const heightPx = person.screenHeightPx;
+    // Wholly off-frame figures (aim thrower behind the M1 cover camera;
+    // aim rig lands in M3) are cast/ratio-gated only, not pixel-gated.
+    if (person.offFrame) {
+      const ratioOnly = Number.isFinite(person.shoulderHeadRatio)
+        ? person.shoulderHeadRatio
+        : (Number.isFinite(person.shoulderM) && Number.isFinite(person.headDiameterM)
+          && person.headDiameterM > 0 ? person.shoulderM / person.headDiameterM : NaN);
+      if (!Number.isFinite(ratioOnly) || ratioOnly < 1.8 || ratioOnly > 2.3) {
+        fails.push(`${tag} shoulder/head ratio ${Number.isFinite(ratioOnly) ? ratioOnly.toFixed(2) : 'missing'} want 1.8-2.3`);
+      }
+      return;
+    }
+    if (!Number.isFinite(heightPx) || heightPx <= 0) {
+      fails.push(`${tag} screenHeightPx ${heightPx} missing/invalid, cannot gate leg height`);
+    } else if (shot.kind === 'cover' && role === 'sweeper' && heightPx < 110) {
+      fails.push(`${tag} screenHeightPx ${heightPx.toFixed(1)} < 110 for cover sweeper`);
+    }
+    const ratio = Number.isFinite(person.shoulderHeadRatio)
+      ? person.shoulderHeadRatio
+      : (Number.isFinite(person.shoulderM) && Number.isFinite(person.headDiameterM)
+        && person.headDiameterM > 0
+        ? person.shoulderM / person.headDiameterM : NaN);
+    if (!Number.isFinite(ratio) || ratio < 1.8 || ratio > 2.3) {
+      fails.push(`${tag} shoulder/head ratio ${Number.isFinite(ratio) ? ratio.toFixed(2) : 'missing'} want 1.8-2.3 (shoulderHeadRatio, or shoulderM/headDiameterM)`);
+    }
+    const parts = person.parts && typeof person.parts === 'object' ? person.parts : {};
+    for (const leg of ['leftLeg', 'rightLeg']) {
+      const box = parts[leg];
+      if (!box || !Number.isFinite(box.w) || !Number.isFinite(box.h) || box.w <= 0 || box.h <= 0) {
+        fails.push(`${tag} ${leg} bbox ${box ? `${box.w}x${box.h}` : 'missing'} want present with w,h > 0`);
+      } else if (Number.isFinite(heightPx) && heightPx > 0 && box.h < 0.30 * heightPx) {
+        fails.push(`${tag} ${leg} bbox height ${box.h.toFixed(1)} < 0.30*screenHeightPx ${(0.30 * heightPx).toFixed(1)} (projected; spec 0.35 with pose tolerance)`);
+      }
+    }
+  });
 }
