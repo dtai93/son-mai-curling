@@ -275,8 +275,31 @@ function validateLayout(shot, layout) {
   for (const name of ['scoreboard', 'hint-bar']) {
     if (!uiNames.includes(name)) bad(`ui ${name}`);
   }
-  if (shot !== 'cup' && !uiNames.includes('call-card')) bad('ui call-card');
-  if ((shot === 'cover' || shot === 'aim') && !uiNames.includes('legend')) bad('ui legend');
+  if (shot !== 'cup' && shot !== 'aim' && !uiNames.includes('call-card')) bad('ui call-card');
+  if (shot === 'cover' && !uiNames.includes('legend')) bad('ui legend');
+  if (shot === 'aim') {
+    // FIX2 F1: meter + wheel replace the call strip on the aim shot.
+    for (const name of ['weight-meter', 'shot-wheel']) {
+      if (!uiNames.includes(name)) bad(`ui ${name}`);
+    }
+    if (uiNames.includes('call-card') || uiNames.includes('legend')) {
+      bad('aim call-card/legend present, want meter+wheel instead');
+    }
+    const meter = layout.weightMeter || {};
+    if (!meter.rect || meter.rect.w > 60 || meter.zone !== 'draw') {
+      bad(`weightMeter ${JSON.stringify(meter)} want <=60px DRAW needle`);
+    }
+    const wheel = layout.shotWheel || {};
+    if (!wheel.rect || wheel.diameter > 220 || wheel.selected !== 'draw'
+      || !Array.isArray(wheel.calls) || wheel.calls.length !== 8) {
+      bad(`shotWheel ${JSON.stringify(wheel)} want <=220px 8 calls DRAW selected`);
+    }
+    const bands = layout.weightBands || {};
+    if (!bands.visible || !Array.isArray(bands.bands) || bands.bands.length !== 3
+      || bands.zone !== 'draw') {
+      bad(`weightBands ${JSON.stringify(bands)} want 3 visible bands, DRAW active`);
+    }
+  }
   if (shot === 'replay' && !uiNames.includes('replay-legend')) bad('ui replay-legend');
   if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
   if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');

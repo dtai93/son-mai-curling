@@ -3666,6 +3666,26 @@ function checkM4(shot, layout, fails) {
   REPORT.push(`${shot.id} uiFreeFraction ${playFraction.toFixed(3)} (recomputed, UI rects subtracted; recorded ${layout.uiFreeFraction})`);
   if (!Number.isFinite(layout.uiFreeFraction) || Math.abs(layout.uiFreeFraction - playFraction) > 0.005)
     fails.push(`${shot.id} 3d-uifree-recorded ${layout.uiFreeFraction} != recomputed ${playFraction.toFixed(3)}`);
+  // Anti-clutter gate (FIX2 G): opaque UI excluding House Cam <=26% of
+  // frame on gameplay shots (cup panel is F6 scope, reported only).
+  {
+    const excl = new Float32Array(FRAME_W * FRAME_H);
+    for (const rect of ui) {
+      if (rect.name === 'house-cam-pip') continue;
+      for (let y = Math.floor(rect.y); y < rect.y + rect.h; y++) {
+        for (let x = Math.floor(rect.x); x < rect.x + rect.w; x++) {
+          const idx = y * FRAME_W + x;
+          if (rect.opaque > excl[idx]) excl[idx] = rect.opaque;
+        }
+      }
+    }
+    let exclCovered = 0;
+    for (let i = 0; i < excl.length; i++) exclCovered += excl[i];
+    const opaqueFrac = exclCovered / (FRAME_W * FRAME_H);
+    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=26% gameplay)`);
+    if (shot.kind !== 'cup' && opaqueFrac > 0.26)
+      fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > 26% excl House Cam`);
+  }
   // iceFraction is the actual ray-sampled ice share (spec D), checked
   // against the recomputation below, never against uiFreeFraction.
   // Honest actual ice (B2/D): ray-sampled ice plane X -2..42 Z -2.5..2.5
@@ -3688,8 +3708,53 @@ function checkM4(shot, layout, fails) {
   const names = new Set(ui.map((r) => r.name));
   for (const n of ['scoreboard', 'hint-bar'])
     if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
-  if (shot.kind !== 'cup' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
-  if ((shot.kind === 'cover' || shot.kind === 'aim') && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
+  if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
+  if (shot.kind === 'cover' && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
+  if (shot.kind === 'aim') {
+    // FIX2 F1/G/H: weight meter (<=60px left) + shot wheel (<=220px
+    // bottom-left) replace the call strip + legend on the aim shot.
+    for (const n of ['weight-meter', 'shot-wheel'])
+      if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+    for (const n of ['call-card', 'legend'])
+      if (names.has(n)) fails.push(`${shot.id} 3d-aim-clutter ${n} present, want meter+wheel instead`);
+    const meterRect = ui.find((r) => r.name === 'weight-meter');
+    if (meterRect && (meterRect.w > 60 || meterRect.x > 24))
+      fails.push(`${shot.id} 3d-weight-meter-rect ${meterRect.x},${meterRect.y} ${meterRect.w}x${meterRect.h} want <=60 wide at left`);
+    const wheelRect = ui.find((r) => r.name === 'shot-wheel');
+    if (wheelRect && (wheelRect.w > 220 || wheelRect.h > 220 || wheelRect.x > 24
+      || wheelRect.y + wheelRect.h < 700))
+      fails.push(`${shot.id} 3d-shot-wheel-rect ${wheelRect.x},${wheelRect.y} ${wheelRect.w}x${wheelRect.h} want <=220 bottom-left`);
+    const meter = layout.weightMeter || {};
+    const zoneLabels = (meter.zones || []).map((z) => z.label);
+    if (JSON.stringify(zoneLabels) !== JSON.stringify(['GUARD', 'DRAW', 'TAKEOUT', 'PEEL'])
+      || meter.zone !== 'draw' || Math.abs((meter.needle || 0) - 0.39) > 0.02)
+      fails.push(`${shot.id} 3d-weight-meter ${JSON.stringify(meter)} want GUARD/DRAW/TAKEOUT/PEEL, needle in DRAW`);
+    const wheel = layout.shotWheel || {};
+    const wantCalls = ['draw', 'guard', 'freeze', 'tap-back', 'peel', 'raise', 'double', 'runback'];
+    if (JSON.stringify(wheel.calls) !== JSON.stringify(wantCalls)
+      || wheel.selected !== 'draw' || wheel.diameter > 220
+      || !wheel.target || wheel.target.id !== 'draw')
+      fails.push(`${shot.id} 3d-shot-wheel ${JSON.stringify(wheel)} want 8 calls, DRAW selected with target`);
+    const bands = layout.weightBands || {};
+    const bandList = Array.isArray(bands.bands) ? bands.bands : [];
+    const activeBands = bandList.filter((b) => b.active);
+    if (!bands.visible || bands.zone !== 'draw' || bandList.length !== 3
+      || JSON.stringify(bandList.map((b) => b.color)) !== JSON.stringify(['#2E7FE8', '#E8A812', '#D7263D'])
+      || activeBands.length !== 1 || activeBands[0].id !== 'draw'
+      || !(bands.stopX >= activeBands[0].x0 && bands.stopX <= activeBands[0].x1))
+      fails.push(`${shot.id} 3d-weight-bands ${JSON.stringify(bands)} want blue/gold/red, DRAW active, stop in band`);
+    else REPORT.push(`${shot.id} weight meter DRAW needle ${meter.needle}, wheel 8 calls, bands blue/gold/red stop ${bands.stopX.toFixed(2)}m`);
+    // Text budget (H): <=25 HUD words on aim, score bug + House Cam excluded.
+    const pip = ui.find((r) => r.name === 'house-cam-pip');
+    let words = 0;
+    for (const t of (layout.texts || [])) {
+      if (t.y < 48) continue;
+      if (pip && t.x >= pip.x && t.x <= pip.x + pip.w && t.y >= pip.y && t.y <= pip.y + pip.h) continue;
+      words += String(t.text || '').split(/\s+/).filter(Boolean).length;
+    }
+    REPORT.push(`${shot.id} HUD words ${words} (aim budget <=25 excl score bug/House Cam)`);
+    if (words > 25) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 25`);
+  }
   if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {

@@ -14,6 +14,8 @@ import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hint
 import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES, updateArenaDetail } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
 import { inlayTilesForState } from './lacquer-inlay-ice.js';
 import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cup-aim-effects-3d.js';
+import { buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
+import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-eight-calls.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
@@ -80,9 +82,10 @@ function initContext(canvas) {
   scene.add(peopleGroup);
 
   const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
+  const bandsGroup = buildWeightZoneBands3D(THREE); scene.add(bandsGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
+  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -241,8 +244,8 @@ function pathData(s) {
   const trail = (s.activeTrail && s.activeTrail.points) || [];
   let swept = trail.slice();
   let unswept = [];
-  if (s.shotName === 'aim') {
-    // FIX2 A aim: SWEPT solid gold (sweeping this draw carries it through
+  if (s.shotName === 'aim' || (!s.shotName && s.phase === 'aim')) {
+    // FIX2 A/F1 aim: SWEPT solid gold (sweeping this draw carries it through
     // the house) vs UNSWEPT dashed white (dies on the tee), clearly
     // diverging; the single gradient forecast cone + oval landing zone
     // is built by shot staging, so the old dotted Monte Carlo fan is off.
@@ -306,6 +309,8 @@ function actualIceFraction(camera, uiRects) {
   return hit / (NX * NY);
 }
 
+function clampAimY(v) { return Math.max(-1.55, Math.min(1.55, v)); }
+
 /** Render one 3D frame: arena, stones synced from state, scoreboard overlay, layout record. */
 function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
@@ -319,6 +324,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
     : (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast'));
   if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: s.delivery });
   const rig = ctx.rigs[shotId];
+  if (rig.camera && rig.camera.layers) rig.camera.layers.enable(1);
   if (rig.update && s.delivery) rig.update(s.delivery);
   ctx.rig = rig;
 
@@ -330,7 +336,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
-    s.shotName === 'aim' ? { swept: { glow: false, widthM: 0.07 } } : {});
+    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } } : {});
+  // FIX2 F1/H: glowing weight bands on the ice + stop line + target
+  // ring, only on the aim decision (cover stays clean).
+  const bandsInfo = updateWeightZoneBands3D(ctx.bandsGroup, s);
   // FIX2 A cup: winners are Hong Hac (RED jackets). The staged state
   // thrower is Bach (hammer), which made the celebrating cast jade;
   // override the cast team only, HUD/state untouched.
@@ -409,6 +418,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const renderPips = () => {
     if (showPip) {
       if (!ctx.rigs.house) ctx.rigs.house = cameraRigFor('house');
+      if (ctx.rigs.house.camera && ctx.rigs.house.camera.layers) {
+        ctx.rigs.house.camera.layers.disable(1);
+      }
       const r = HOUSE_PIP_RECT;
       renderer.setScissorTest(true);
       renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
@@ -486,6 +498,24 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const throwerRect = showThrowerPip
     ? { name: 'thrower-pip', ...THROWER_PIP_RECT, opaque: 1 } : null;
   const allUi = hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
+  // FIX2 F1 input surface for the 3D renderer: wheel segments and the
+  // vertical meter are real buttons; sheet drag aims by screen x.
+  if (s.phase === 'aim' || s.shotName === 'aim') {
+    const cx = SHOT_WHEEL_RECT.x + SHOT_WHEEL_RECT.w / 2;
+    const cy = SHOT_WHEEL_RECT.y + SHOT_WHEEL_RECT.h / 2;
+    const buttons = WHEEL_CALLS.map((call, i) => {
+      const a = wheelSegmentAngle(i);
+      const bx = cx + Math.cos(a) * SHOT_WHEEL_RECT.w * 0.34 - 34;
+      const by = cy + Math.sin(a) * SHOT_WHEEL_RECT.h * 0.34 - 34;
+      return { id: `wheel:${call.id}`, x: bx, y: by, w: 68, h: 68 };
+    });
+    buttons.push({ id: 'weight-meter', ...WEIGHT_METER_RECT });
+    s.ui = {
+      buttons,
+      view: { sheet: { x: 0, y: 48, w: FRAME_W, h: FRAME_H - 92 } },
+      cam: { toWorld: (px) => [SHEET.hackX, clampAimY((px - 640) / 350)] },
+    };
+  }
   const actualIce = actualIceFraction(rig.camera, allUi);
   s.layout = {
     camera: { name: rig.name, id: rig.id, pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
@@ -523,6 +553,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
     texts: (hud.texts || []).concat(stagingHud.texts || []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
+    weightMeter: hud.weightMeter || null,
+    shotWheel: hud.shotWheel || null,
+    weightBands: bandsInfo,
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
           world: ctx.stagingInfo.trophyBox } : null,

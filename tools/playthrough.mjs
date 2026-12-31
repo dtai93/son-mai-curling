@@ -21,14 +21,140 @@ import { SHEET } from '../game/src/config.js';
 import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/commentary.js';
 import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/impact-juice-gold-leaf.js';
 import { resolveStoneCollisions, spawnImpactBurst } from '../game/src/collisions.js';
+import {
+  WEIGHT_METER_RECT, beginWeightHold, needleFraction, predictedStopX,
+  tickWeightMeter, weightAtFraction, weightBandSpans, weightZones, zoneForWeight,
+} from '../game/src/weight-meter-guard-draw-takeout-zones.js';
+import {
+  SHOT_WHEEL_RECT, WHEEL_CALLS, applyShotWheelCall, wheelCallAtPoint,
+} from '../game/src/shot-wheel-eight-calls.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
 assertInlayIce();
 assertJuiceCommentary();
 assertShotScenes();
+assertWeightMeterShotWheel();
 assertTrial8KnotRide();
 assertTourTetSignatures();
+
+
+/**
+ * FIX2 F1: weight meter zones + held needle, eight-call shot wheel
+ * solving real targets/forecasts, and ice bands matching the needle.
+ */
+function assertWeightMeterShotWheel() {
+  const zones = weightZones();
+  const wantZones = ['GUARD', 'DRAW', 'TAKEOUT', 'PEEL'];
+  if (JSON.stringify(zones.map((z) => z.label)) !== JSON.stringify(wantZones)) {
+    throw new Error(`weight zones ${zones.map((z) => z.label)} want ${wantZones}`);
+  }
+  for (let i = 1; i < zones.length; i++) {
+    if (!(zones[i].lo > zones[i - 1].lo && zones[i].hi > zones[i].lo)) {
+      throw new Error(`weight zone bounds not increasing: ${JSON.stringify(zones)}`);
+    }
+  }
+  if (zoneForWeight(0.39).id !== 'draw') throw new Error('needle 0.39 not in DRAW zone');
+  if (Math.abs(weightAtFraction(needleFraction(0.39)) - 0.39) > 0.01) {
+    throw new Error('meter fraction round-trip drifted');
+  }
+  if (WEIGHT_METER_RECT.w > 60 || WEIGHT_METER_RECT.x > 24) {
+    throw new Error(`weight meter rect ${JSON.stringify(WEIGHT_METER_RECT)} want <=60px left`);
+  }
+  if (SHOT_WHEEL_RECT.w > 220 || SHOT_WHEEL_RECT.x > 24
+    || SHOT_WHEEL_RECT.y + SHOT_WHEEL_RECT.h < 700) {
+    throw new Error(`shot wheel rect ${JSON.stringify(SHOT_WHEEL_RECT)} want <=220px bottom-left`);
+  }
+  // Held needle moves and drives the live weight through zones.
+  const held = buildShotScene('aim', 1);
+  held.frozen = false;
+  held.armThrow = true;
+  beginWeightHold(held);
+  const startNeedle = held.weightNeedle;
+  for (let i = 0; i < 20; i++) tickWeightMeter(held, 0.05);
+  if (!(held.weightNeedle > startNeedle + 0.25) || held.weight !== held.weightNeedle
+    || held.weightZone !== 'takeout') {
+    throw new Error(`held needle ${startNeedle} -> ${held.weightNeedle} zone ${held.weightZone}`);
+  }
+  held.weightNeedle = 0.97;
+  held.weightNeedleDir = 1;
+  tickWeightMeter(held, 0.05);
+  if (held.weightNeedle !== 0.98 || held.weightNeedleDir !== -1) {
+    throw new Error(`needle ping-pong failed: ${held.weightNeedle} dir ${held.weightNeedleDir}`);
+  }
+  // Wheel: exact eight one-word calls in spec order.
+  const wantCalls = ['DRAW', 'GUARD', 'FREEZE', 'TAP-BACK', 'PEEL', 'RAISE', 'DOUBLE', 'RUNBACK'];
+  if (JSON.stringify(WHEEL_CALLS.map((c) => c.label)) !== JSON.stringify(wantCalls)) {
+    throw new Error(`wheel calls ${WHEEL_CALLS.map((c) => c.label)} want ${wantCalls}`);
+  }
+  if (WHEEL_CALLS.some((c) => /\s/.test(c.label) || !c.icon)) {
+    throw new Error('wheel label not one word or icon missing');
+  }
+  const cx = SHOT_WHEEL_RECT.x + SHOT_WHEEL_RECT.w / 2;
+  const cy = SHOT_WHEEL_RECT.y + SHOT_WHEEL_RECT.h / 2;
+  if (wheelCallAtPoint(cx, cy - 84) !== 'draw'
+    || wheelCallAtPoint(cx + 84, cy) !== 'freeze'
+    || wheelCallAtPoint(cx, cy + 84) !== 'peel'
+    || wheelCallAtPoint(cx, cy) !== null) {
+    throw new Error('wheel hit-test segments wrong');
+  }
+  // Every pick solves a real target + forecast on the staged house.
+  const applied = {};
+  for (const call of WHEEL_CALLS) {
+    const state = buildShotScene('aim', 1);
+    state.frozen = false;
+    // Give RAISE/RUNBACK a real own guard to promote/drive.
+    state.stones.push({
+      id: 21, team: 'hong', x: 32.8, y: 0.3, vx: 0, vy: 0, spin: 1,
+      handle: 0, r: SHEET.stoneR, alive: true, moving: false, crossedHog: true, out: null,
+    });
+    const result = applyShotWheelCall(state, call.id);
+    if (!result || state.wheelCallId !== call.id || !state.callTarget
+      || state.callTarget.id !== call.id
+      || !Number.isFinite(result.target.x) || !Number.isFinite(result.target.y)
+      || !Number.isFinite(state.aimY) || !Number.isFinite(state.weight)
+      || (state.spin !== 1 && state.spin !== -1)
+      || !state.forecastFan || state.forecastFan.callId !== call.id
+      || !state.landingForecast || !state.landingForecast.label.includes('IN HOUSE')
+      || result.solveScore > 0.12) {
+      throw new Error(`wheel pick ${call.id} not wired: ${JSON.stringify(result)}`);
+    }
+    applied[call.id] = result;
+  }
+  if (applied.peel.target.stoneId !== 6 || applied.peel.zone !== 'peel') {
+    throw new Error(`peel target/zone ${JSON.stringify(applied.peel)} want rival guard 6 in PEEL`);
+  }
+  if (applied.raise.target.stoneId !== 21 || applied.runback.target.stoneId !== 21) {
+    throw new Error('raise/runback did not target the own guard');
+  }
+  if (applied.guard.zone !== 'guard' || applied.draw.zone !== 'draw'
+    || applied['tap-back'].zone !== 'takeout' || applied.double.zone !== 'peel') {
+    throw new Error(`wheel zones guard=${applied.guard.zone} draw=${applied.draw.zone} tap=${applied['tap-back'].zone} double=${applied.double.zone}`);
+  }
+  if (!(applied.peel.forecast.mean.x > applied.draw.forecast.mean.x + 1)) {
+    throw new Error('forecast fan did not move with the wheel pick');
+  }
+  // Ice bands: guard blue / draw gold / takeout red, active = needle zone,
+  // predicted stop inside the active band.
+  const bandState = buildShotScene('aim', 1);
+  const spans = weightBandSpans(bandState);
+  if (JSON.stringify(spans.map((b) => b.color)) !== JSON.stringify(['#2E7FE8', '#E8A812', '#D7263D'])) {
+    throw new Error(`band colours ${spans.map((b) => b.color)} want blue/gold/red`);
+  }
+  const active = spans.filter((b) => b.active);
+  const stopX = predictedStopX(bandState);
+  if (active.length !== 1 || active[0].id !== 'draw'
+    || stopX < active[0].x0 || stopX > active[0].x1) {
+    throw new Error(`aim bands active ${JSON.stringify(active)} stopX ${stopX}`);
+  }
+  console.log('WEIGHT_METER_SHOT_WHEEL_OK', JSON.stringify({
+    zones: zones.map((z) => `${z.label}@${z.lo.toFixed(2)}`),
+    calls: WHEEL_CALLS.map((c) => c.label),
+    drawWeight: Number(applied.draw.weight.toFixed(3)),
+    peelWeight: Number(applied.peel.weight.toFixed(3)),
+    stopX: Number(stopX.toFixed(2)),
+  }));
+}
 
 /**
  * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
@@ -538,8 +664,8 @@ function readInlayBias(pearlTiles, eggTiles, x, y) {
 }
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const port = 9351;
-const gamePort = 8108;
+const port = 19451; // unique to this playthrough; only own children are killed
+const gamePort = 18108;
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const profile = mkdtempSync(join(tmpdir(), 'sonmai-play-'));
 

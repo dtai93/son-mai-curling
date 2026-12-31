@@ -1,6 +1,8 @@
 /** Keyboard and mouse: line, weight, curl, the hack, and the broom. */
 
-import { CALLS, adoptNearestCall, applyForecastCall } from './landing-forecast-monte-carlo.js';
+import { adoptNearestCall, applyForecastCall } from './landing-forecast-monte-carlo.js';
+import { WHEEL_CALLS, applyShotWheelCall } from './shot-wheel-eight-calls.js';
+import { beginWeightHold, weightAtFraction } from './weight-meter-guard-draw-takeout-zones.js';
 
 export function bindKeyboardAndMouse(canvas, api) {
   canvas.tabIndex = 0;
@@ -28,6 +30,12 @@ export function bindKeyboardAndMouse(canvas, api) {
       api.setWeight(Math.max(0.06, Math.min(0.98, t)));
       return;
     }
+    if (button && button.id === 'weight-meter') {
+      // Vertical meter: click sets the needle weight by band fraction.
+      const fraction = 1 - (y - button.y) / Math.max(1, button.h);
+      api.setWeight(weightAtFraction(fraction));
+      return;
+    }
     if (button) {
       pressButton(api, state(), button.id);
       return;
@@ -39,6 +47,7 @@ export function bindKeyboardAndMouse(canvas, api) {
       drag.on = true;
       drag.aim = true;
       live.armThrow = true;
+      beginWeightHold(live);
       handleAimDrag(live, world[1]);
       canvas.setPointerCapture(event.pointerId);
       return;
@@ -100,7 +109,10 @@ export function bindKeyboardAndMouse(canvas, api) {
     if (key === 'Space') {
       event.preventDefault();
       if (live.phase === 'aim') {
-        if (!event.repeat) live.armThrow = true;
+        if (!event.repeat) {
+          live.armThrow = true;
+          beginWeightHold(live);
+        }
         return;
       }
       live.sweepKey = true;
@@ -114,6 +126,7 @@ export function bindKeyboardAndMouse(canvas, api) {
     if ((key === 'KeyA' || key === 'KeyD') && live.phase === 'aim') {
       if (live.mode === 'local' || live.thrower === live.human) {
         live.spin = key === 'KeyA' ? 1 : -1;
+        live.wheelCallId = null;
         adoptNearestCall(live);
       }
       return;
@@ -145,9 +158,9 @@ export function bindKeyboardAndMouse(canvas, api) {
       return;
     }
     const digit = callDigit(key);
-    if (digit) {
+    if (digit && live.phase === 'aim') {
       event.preventDefault();
-      applyForecastCall(live, CALLS[digit - 1].id);
+      applyShotWheelCall(live, WHEEL_CALLS[digit - 1].id);
       return;
     }
     if (key === 'KeyQ') api.toggleSpin();
@@ -172,6 +185,7 @@ export function handleAimDrag(state, worldY) {
   if (!state || state.phase !== 'aim') return;
   const y = Math.max(-1.55, Math.min(1.55, worldY || 0));
   state.aimY = y;
+  state.wheelCallId = null;
   adoptNearestCall(state);
 }
 
@@ -216,10 +230,12 @@ function pressButton(api, live, id) {
   else if (id === 'local') api.start('local');
   else if (id.indexOf('skip:') === 0 && live.phase === 'title') api.start('ai', id.slice(5));
   else if (id.indexOf('diff:') === 0) live.difficulty = id.slice(5);
+  else if (id.indexOf('wheel:') === 0) applyShotWheelCall(live, id.slice(6));
   else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
   else if (id === 'spin:1' || id === 'spin:-1') {
     if (live.phase === 'aim') {
       live.spin = id === 'spin:1' ? 1 : -1;
+      live.wheelCallId = null;
       adoptNearestCall(live);
     }
   }

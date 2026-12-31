@@ -4,6 +4,8 @@
 // side-effect imports pull the 3D feature modules in at their outline slot,
 // the 2D fallback renderer and layout-log come last.
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
+import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
 import './collisions.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
@@ -54,6 +56,8 @@ export const SON_MAI_SYSTEMS = {
   houseCamLabel,
   knotZoneR: KNOT_ZONE_R,
   pathRidesKnot,
+  applyShotWheelCall,
+  tickWeightMeter,
 };
 
 export function bootSonMai(canvas) {
@@ -78,24 +82,30 @@ export function bootSonMai(canvas) {
     nudgeWeight: (delta) => {
       if (state.phase === 'aim' && humanTurn(state)) {
         state.weight = clamp(state.weight + delta, 0.06, 0.98);
+        state.wheelCallId = null;
         adoptNearestCall(state);
+        syncWeightNeedle(state);
       }
     },
     setWeight: (value) => {
       if (state.phase === 'aim' && humanTurn(state)) {
         state.weight = value;
+        state.wheelCallId = null;
         adoptNearestCall(state);
+        syncWeightNeedle(state);
       }
     },
     nudgeAim: (delta) => {
       if (state.phase === 'aim' && humanTurn(state)) {
         state.aimY = clamp((state.aimY || 0) + delta, -1.55, 1.55);
+        state.wheelCallId = null;
         adoptNearestCall(state);
       }
     },
     toggleSpin: () => {
       if (state.phase === 'aim' && humanTurn(state)) {
         state.spin = state.spin > 0 ? -1 : 1;
+        state.wheelCallId = null;
         adoptNearestCall(state);
       }
     },
@@ -215,7 +225,12 @@ export function stepMatch(state, dt) {
   state.clock += step;
   tickJuice(state, step);
   if (state.phase === 'title') return;
-  if (state.phase === 'aim') state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
+  if (state.phase === 'aim') {
+    state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
+    // FIX2 F1: needle sweeps while the throw is held; release delivers
+    // the needle weight through the normal release physics.
+    tickWeightMeter(state, step);
+  }
   if (state.phase === 'replay') {
     stepShotReplay(state, step);
     return;
@@ -286,7 +301,9 @@ export function stepMatch(state, dt) {
       state.aimY = plan.aimY;
       state.weight = plan.weight;
       state.spin = plan.spin;
+      state.wheelCallId = null;
       adoptNearestCall(state);
+      syncWeightNeedle(state);
       state.message = aiPlanMessage(plan);
       if (state.aiTimer <= 0) state.aiTimer = 0.7;
     }
@@ -609,6 +626,7 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   for (let i = 0; i < state.trails.length; i++) state.trails[i].fresh = false;
   state.beforeShotStones = snapshotStones(state.stones);
   state.shotCallId = aiPlan ? aiPlan.kind : state.callId;
+  state.shotWheelCallId = aiPlan ? null : (state.wheelCallId || null);
   state.shotRodeKnot = false;
   if (!aiPlan) trackHabits(state, aimY, spin);
   const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);

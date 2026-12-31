@@ -59,6 +59,10 @@ export function createMatch(seed, mode) {
     trial: null,
     progress: null,
     callId: 'draw',
+    wheelCallId: null,
+    callTarget: null,
+    weightNeedle: 0.39,
+    weightZone: 'draw',
     lastStone: false,
     matchFinal: false,
     matchStats: null,
@@ -133,6 +137,10 @@ function buildAim(state) {
   state.stonesThrown = 6;
   state.nextId = 8;
   state.callId = 'draw';
+  state.wheelCallId = 'draw';
+  state.callTarget = { id: 'draw', kind: 'stop', x: SHEET.teeX, y: 0, stoneId: null };
+  state.weightNeedle = 0.39;
+  state.weightZone = 'draw';
   // Real simulator trace at this weight/line stops 11 cm from the tee
   // (end 36.06, -0.10), strictly inside the house, never past the back.
   // Every resting stone clears the trace by >= 0.82 m centre-to-centre

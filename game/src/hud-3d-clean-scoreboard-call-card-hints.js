@@ -1,5 +1,8 @@
 /** Clean 3D HUD overlay (3D FIX2 C): broadcast score bug (two team colour blocks, big score digits, end + hammer) in a slim top bar, cover story banner, ONE-row call strip (three plans name + big %, KHÓI read, small win graph) above the hint bar, one-row swept/inlay or replay legend, replay commentator bubble and one-row hint bar. Top bar 48 + call strip 52 + hint bar 44 = 144 px = 18% of the 800 px frame. The per-end row lives inside the House Cam PiP, not on the cover. Minimum text 14 px. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
+import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
+import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
+
 export { drawHud3D, coveredArea };
 
 export const HUD_LAYOUT = Object.freeze({
@@ -370,8 +373,12 @@ function drawHud3D(g, state = {}, opts = {}) {
   );
   // Cup keeps one celebratory footer (staging roster): no gameplay
   // call strip, sweep legend or control hints from this HUD.
-  const showLegend = opts.legend !== false && !isCup;
-  const showCall = opts.callCard !== false && !isCup;
+  // FIX2 F1: on the aim decision the weight meter (left, <=60px) and
+  // shot wheel (bottom-left, <=220px) replace the call strip + legend,
+  // keeping opaque UI and HUD words inside the anti-clutter budget.
+  const isAimDecision = shot === 'aim' || state.phase === 'aim';
+  const showLegend = opts.legend !== false && !isCup && !isAimDecision;
+  const showCall = opts.callCard !== false && !isCup && !isAimDecision;
   const avoid = Array.isArray(opts.avoidRects) ? opts.avoidRects.filter(Boolean) : [];
   const commentary = isReplay && opts.commentary !== false
     ? commentaryTextOf(state, opts) : '';
@@ -411,6 +418,15 @@ function drawHud3D(g, state = {}, opts = {}) {
       opaque: HUD_LAYOUT.callCard.alpha,
     };
     uiRects.push(callRect);
+  }
+
+  let meterRect = null;
+  let wheelRect = null;
+  if (isAimDecision && !isCup) {
+    meterRect = { name: 'weight-meter', ...WEIGHT_METER_RECT, opaque: 0.94 };
+    // Wheel is a circle in its rect: opaque share is the disc area.
+    wheelRect = { name: 'shot-wheel', ...SHOT_WHEEL_RECT, opaque: 0.74 };
+    uiRects.push(meterRect, wheelRect);
   }
 
   const stripTop = callRect ? callRect.y : HUD_LAYOUT.hintBar.y;
@@ -495,6 +511,8 @@ function drawHud3D(g, state = {}, opts = {}) {
     texts: drawnTexts,
     hallId: hall.id,
     winPct,
+    weightMeter: null,
+    shotWheel: null,
   };
   if (!g) return result;
 
@@ -790,6 +808,13 @@ function drawHud3D(g, state = {}, opts = {}) {
       text(g, tag.label, cx, tag.y + 22, 17, C.goldBright, 'center', 800, tag.w - 16);
     }
 
+    // --- FIX2 F1 aim decision: weight meter + shot wheel ---
+    if (meterRect && wheelRect) {
+      const record = (entry) => drawnTexts.push(entry);
+      result.weightMeter = drawWeightMeter(g, state, record);
+      result.shotWheel = drawShotWheel(g, state, record);
+    }
+
     // --- Bottom hint bar: one row (plain footer band on cup) ---
     const hy = HUD_LAYOUT.hintBar.y;
     g.fillStyle = C.lacquerDark;
@@ -797,26 +822,34 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.fillStyle = C.gold;
     g.fillRect(0, hy, 1280, 2);
     if (!isCup) {
-      text(g, 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
+      text(g, isAimDecision
+        ? 'HOLD throw · 1–8 call'
+        : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
         16, hy + 30, 19, C.ivory, 'left', 700, 470);
-      const middle = [progress, chips.join(' · ')].filter(Boolean).join(' · ');
+      const middle = isAimDecision
+        ? '' : [progress, chips.join(' · ')].filter(Boolean).join(' · ');
       if (middle) {
         text(g, middle, 500, hy + 30, 17, C.goldBright, 'left', 700, 300);
       }
-      const heatRaw = num(state.sweepHeat, 0);
-      const heat = clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
-      text(g, 'SWEEP', 812, hy + 30, 19, C.goldBright, 'left', 800);
+      const heatRaw = isAimDecision ? null : num(state.sweepHeat, 0);
+      const heat = heatRaw == null ? 0
+        : clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
+      if (!isAimDecision) text(g, 'SWEEP', 812, hy + 30, 19, C.goldBright, 'left', 800);
       const meterX = 884;
       const meterW = 104;
-      roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
-      g.fillStyle = 'rgba(255,248,236,0.18)';
-      g.fill();
-      if (heat > 0) {
+      if (!isAimDecision) {
+        roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
+        g.fillStyle = 'rgba(255,248,236,0.18)';
+        g.fill();
+      }
+      if (!isAimDecision && heat > 0) {
         roundRectPath(g, meterX, hy + 14, Math.max(16, meterW * heat), 16, 8);
         g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
         g.fill();
       }
-      text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 30, 19, C.ivory, 'left', 800);
+      if (!isAimDecision) {
+        text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 30, 19, C.ivory, 'left', 800);
+      }
       const resurfaces = num(
         state.resurfacesLeft != null ? state.resurfacesLeft
           : state.resurfaceCount != null ? state.resurfaceCount : state.resurfaces,
