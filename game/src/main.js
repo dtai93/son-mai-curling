@@ -5,6 +5,7 @@
 // the 2D fallback renderer and layout-log come last.
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
 import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
+import { applyMomentumToAiPlan, applyShotToMomentum, crowdReactionFor, ensureMomentum, momentumPressureFor, playCrowdRoar, tickMomentum } from './momentum-crowd-roar.js';
 import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
 import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
 import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
@@ -64,6 +65,11 @@ export const SON_MAI_SYSTEMS = {
   abilityForSkip,
   iceReportFor,
   iceReportForState,
+  ensureMomentum,
+  applyShotToMomentum,
+  crowdReactionFor,
+  momentumPressureFor,
+  playCrowdRoar,
 };
 
 export function bootSonMai(canvas) {
@@ -82,7 +88,7 @@ export function bootSonMai(canvas) {
   bindKeyboardAndMouse(canvas, {
     getState: () => state,
     unlock: () => {
-      if (!state.shotName) unlockAudio();
+      if (!state.shotName) { unlockAudio(); globalThis.__sonMaiAudioUnlocked = true; }
     },
     deliver: () => deliverStone(state),
     nudgeWeight: (delta) => {
@@ -150,7 +156,7 @@ export function bootSonMai(canvas) {
     if (event.code === 'KeyR') {
       event.preventDefault();
       event.stopPropagation();
-      unlockAudio();
+      unlockAudio(); globalThis.__sonMaiAudioUnlocked = true;
       resurfaceNow(state);
     } else if (event.code === 'KeyB') {
       cycleBroomStyle(state);
@@ -232,6 +238,7 @@ export function stepMatch(state, dt) {
   const step = Math.max(0, Math.min(0.05, dt || 0));
   state.clock += step;
   tickJuice(state, step);
+  tickMomentum(state, step); // F4 crowd settles between shots
   if (state.phase === 'title') return;
   if (state.phase === 'aim') {
     state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
@@ -253,9 +260,12 @@ export function stepMatch(state, dt) {
       syncHumanSweep(state);
     }
     const effectiveness = applySweepStamina(state, step, !!state.sweeping);
-    state.sweepPower = state.aiPlan
+    // F4: the hot team's sweepers carry a little farther (crowd
+    // confidence), the cold team's a little less. Bounded +-5%.
+    const confidence = momentumPressureFor(state, state.thrower).sweepBoost;
+    state.sweepPower = (state.aiPlan
       ? state.aiPlan.sweepPower || 1
-      : effectiveness / (state.broomStyle.carryBoost || 1);
+      : effectiveness / (state.broomStyle.carryBoost || 1)) * confidence;
     const rock = state.delivery;
     if (rock && rock.alive && rock.x >= SHEET.hogX) {
       if (state.yHog == null) state.yHog = rock.y;
@@ -304,7 +314,7 @@ export function stepMatch(state, dt) {
   state.broomPhase += step * 2;
   if (state.phase === 'aim' && !humanTurn(state)) {
     if (!state.pendingPlan) {
-      const plan = chooseAiShot(state, state.rng);
+      const plan = applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
       state.pendingPlan = plan;
       state.aimY = plan.aimY;
       state.weight = plan.weight;
@@ -330,7 +340,7 @@ export function deliverStone(state) {
 export function launchAiDelivery(state) {
   if (!state || state.phase !== 'aim') return false;
   ensureV61State(state);
-  const plan = state.pendingPlan || chooseAiShot(state, state.rng);
+  const plan = state.pendingPlan || applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
   state.pendingPlan = null;
   state.aimY = plan.aimY;
   state.weight = plan.weight;
@@ -396,6 +406,23 @@ export function finishDelivery(state) {
     state.shotToast = gradeShotToast(event);
     state.lastGrade = state.shotToast.grade;
     state.commentaryCall = commentaryForEvent({ ...event, grade: state.lastGrade });
+  }
+  // F4: momentum from the real shot quality just graded above; a big
+  // shot lifts the crowd and roars (audio only after user unlock).
+  {
+    const totals = state.totals || { hong: 0, bach: 0 };
+    const result = applyShotToMomentum(state, {
+      ...event, team, grade: state.lastGrade,
+      end: state.end, stonesThrown: state.stonesThrown,
+      lastStone: state.stonesThrown >= SHEET.rocksPerEnd - 1,
+      scoreDiff: (totals[team] || 0) - (totals[otherTeam(team)] || 0),
+      out: delivery && !delivery.alive ? delivery.out : null,
+      violation: ruling.violation,
+    });
+    state.momentumResult = result;
+    state.stats.momentumPeak = Math.max(state.stats.momentumPeak || 0, Math.abs(result.value));
+    state.stats.crowdRoars = (state.stats.crowdRoars || 0) + (result.quality >= 0.62 ? 1 : 0);
+    if (result.quality >= 0.62) playSafe(() => playCrowdRoar(result.roar));
   }
   updateShotStats(state, delivery, team);
   if (state.activeTrail && state.activeTrail.points.length) {
@@ -633,6 +660,7 @@ function ensureV61State(state) {
   state.houseCamLabel = houseCamLabel(state);
   state.knotZoneR = KNOT_ZONE_R;
   state.iceReport = iceReportForState(state);
+  ensureMomentum(state); // F4 needle (staged shots set it from their outcome)
   const activeKey = `${state.hallId}|${state.end || 1}|${state.stonesThrown || 0}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;

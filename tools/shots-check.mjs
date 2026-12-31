@@ -4026,6 +4026,33 @@ function checkM4(shot, layout, fails) {
     else REPORT.push(`${shot.id} ability cards ${cards.map((r) => `${r.label}${r.armed ? ' ARMED' : ''}`).join(' + ')}`);
     if (words > 25) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 25`);
   }
+  // FIX2 F4/G/H: momentum bar ONLY inside the cover score bug (thin,
+  // Hong needle from the staged last-stone outcome, no extra rect /
+  // panel / words); replay tells it with the standing crowd instead.
+  {
+    const mom = layout.momentum || null;
+    const crowd = layout.crowd || {};
+    if (ui.some((r) => /momentum/.test(r.name)))
+      fails.push(`${shot.id} 3d-momentum-panel extra UI rect, want bar inside score bug only`);
+    if (shot.kind === 'cover') {
+      const r = mom && mom.rect;
+      if (!mom || !r || r.h > 6 || r.x < 400 || r.x + r.w > 880 || r.y < 5 || r.y + r.h > 43
+        || !(mom.value > 18) || mom.leader !== 'hong' || !(mom.fill > 0.15))
+        fails.push(`${shot.id} 3d-momentum-bar ${JSON.stringify(mom)} want thin bar in bug, Hong value>18`);
+      else REPORT.push(`${shot.id} momentum bar value ${mom.value} fill ${mom.fill} ${r.w}x${r.h} inside score bug, crowd excitement ${crowd.excitement}`);
+      if (!(crowd.standingFraction <= 0.2))
+        fails.push(`${shot.id} 3d-cover-crowd standing ${crowd.standingFraction} want mostly seated on cover`);
+    } else if (mom) {
+      fails.push(`${shot.id} 3d-momentum-bar present off-cover ${JSON.stringify(mom)} want cover only (G)`);
+    }
+    if (shot.kind === 'replay') {
+      if (!(crowd.standingFraction >= 0.5 && crowd.standingCount > 40
+        && crowd.flagCount > 10 && crowd.phoneCount > 8
+        && crowd.excitement >= 0.85 && crowd.flash > 0.6))
+        fails.push(`${shot.id} 3d-replay-crowd ${JSON.stringify(crowd)} want standing crowd wave/flags/phones`);
+      else REPORT.push(`${shot.id} crowd standing ${crowd.standingCount}/${crowd.people} flags ${crowd.flagCount} phones ${crowd.phoneCount} excitement ${crowd.excitement}`);
+    }
+  }
   if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {

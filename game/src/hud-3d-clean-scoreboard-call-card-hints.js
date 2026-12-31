@@ -4,6 +4,7 @@ import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-ta
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
 import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
+import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
 
 export { drawHud3D, coveredArea };
 
@@ -27,6 +28,9 @@ export const HUD_LAYOUT = Object.freeze({
   // FIX2 F3/G/H: ICE REPORT chip, max 150x40, icon + temperature +
   // speed/curl arrows only. Cover: under the story banner, top-left.
   iceReport: ICE_REPORT_RECT,
+  // FIX2 F4/G/H: momentum is ONLY this thin bar inside the top score
+  // bug (cover + live), no panel, no HUD words.
+  momentumBar: MOMENTUM_BAR_RECT,
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
@@ -735,6 +739,14 @@ function drawHud3D(g, state = {}, opts = {}) {
     noteBox('main', { ...iceRect });
   }
 
+  // FIX2 F4: thin momentum bar inside the score bug on cover + live
+  // play only; aim/replay/cup budgets stay spoken for (replay tells
+  // momentum with the standing crowd instead). Not a separate UI
+  // rect: it lives inside the scoreboard rect, zero extra opaque area.
+  const momentum = ensureMomentum(state);
+  const momentumInfo = (isCover || !shot)
+    ? drawMomentumBar(null, momentum) : null;
+
   let callRect = null;
   if (showCall) {
     callRect = {
@@ -912,6 +924,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     weightMeter: null,
     shotWheel: null,
     iceReport: iceRect ? { ...iceReport, rect: { x: iceRect.x, y: iceRect.y, w: iceRect.w, h: iceRect.h } } : null,
+    momentum: momentumInfo,
     abilityCards: abilityRects.map((r) => ({
       name: r.name, kind: r.kind, team: r.team, skipId: r.skipId,
       ability: r.label, color: r.color, used: r.used, armed: r.armed,
@@ -979,6 +992,8 @@ function drawHud3D(g, state = {}, opts = {}) {
     const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
     text(g, `HAMMER: ${hammerName}`, 1264, 19, 19, C.goldBright, 'right', 800);
     text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
+    // FIX2 F4 momentum bar (inside the bug, under the digits).
+    if (momentumInfo) drawMomentumBar(g, momentum);
 
     // FIX3 item 3: no ENDS row inside the House Cam PiP. The score
     // bug above already shows the score; the PiP (drawn by

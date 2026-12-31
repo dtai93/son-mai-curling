@@ -17,6 +17,7 @@ import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cu
 import { buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-eight-calls.js';
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
+import { crowdReactionFor } from './momentum-crowd-roar.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
@@ -510,9 +511,15 @@ function renderFrame3D(canvas, hudCanvas, state) {
     });
   }
   updateArenaSheet(ctx.arena, bobT);
+  // FIX2 F4: momentum crowd reaction (standing wave/flags/phones)
+  // from the same needle the cover bar draws.
+  const crowdReaction = crowdReactionFor(s, bobT);
   if (ctx.hallGroup) {
-    updateArenaDetail(ctx.hallGroup, bobT, { celebrate: s.shotName === 'cup' });
+    updateArenaDetail(ctx.hallGroup, bobT, {
+      celebrate: s.shotName === 'cup', crowd: crowdReaction,
+    });
   }
+  const crowdDrawn = (ctx.hallGroup && ctx.hallGroup.userData.crowdReaction) || crowdReaction;
 
   let pip = null;
   // FIX2 A: House Cam top-right on cover/aim/replay; the aim thrower
@@ -703,6 +710,21 @@ function renderFrame3D(canvas, hudCanvas, state) {
     weightBands: bandsInfo,
     iceReport: hud.iceReport || null,
     iceWeather: ctx.iceWeatherInfo || null,
+    // FIX2 F4: momentum bar (cover/live, inside score bug) + crowd
+    // reaction as drawn (standing fraction counted in the stands).
+    momentum: hud.momentum || null,
+    crowd: {
+      value: crowdDrawn.value, leader: crowdDrawn.leader,
+      excitement: crowdDrawn.excitement, standing: crowdDrawn.standing,
+      standingFraction: crowdDrawn.standingFraction != null
+        ? crowdDrawn.standingFraction : crowdDrawn.standing,
+      standingCount: crowdDrawn.standingCount || 0,
+      flagCount: crowdDrawn.flagCount || 0,
+      phoneCount: crowdDrawn.phoneCount || 0,
+      people: crowdDrawn.people || 0,
+      flags: crowdDrawn.flags, phones: crowdDrawn.phones,
+      flash: crowdDrawn.flash,
+    },
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
           world: ctx.stagingInfo.trophyBox } : null,

@@ -20,6 +20,7 @@ const ARENA_PROP_TYPES = Object.freeze([
   'broadcast-cameras-tripods', 'photographers-flash', 'referee',
   'team-bench-coaches', 'zamboni-ice-machine', 'red-lacquer-gold-border',
   'ice-logos-sheen-scuffs', 'confetti-li-xi', 'phone-flash-twinkles',
+  'momentum-crowd-roar-standing-wave-flags',
   'dust-motes-in-beams', 'ao-contact-blobs',
 ]);
 
@@ -262,17 +263,36 @@ function handTargets(pose, sway) {
   }
 }
 
-function layoutCrowd(g, t) {
+function layoutCrowd(g, t, reaction) {
   const { people, parts } = g.userData.crowd;
+  // FIX2 F4: momentum crowd reaction. Excitement puts a deterministic
+  // share of the stands on their feet in a travelling wave (lift
+  // sweeps along +x), arms up, extra flags and phones; seated poses
+  // are the calm baseline. No reaction = calm crowd, as before.
+  const react = reaction || { standing: 0, wave: 0, flags: 0.12, phones: 0.1, excitement: 0.16 };
+  let standingCount = 0;
+  let flagCount = 0;
+  let phoneCount = 0;
   people.forEach((p, i) => {
-    const bob = Math.sin(t * 2.3 + p.phase) * (p.pose >= 1 && p.pose <= 5 ? 0.045 : 0.025);
-    const sway = Math.sin(t * 5.2 + p.phase) * 0.07;
+    const hash = ((Math.sin(p.phase * 12.9898 + p.x * 0.7) * 43758.5453) % 1 + 1) % 1;
+    const wavePhase = Math.sin(t * 2.4 - (p.x - 17.5) * 0.30 + p.row * 0.7);
+    const standing = hash < react.standing;
+    if (standing) standingCount += 1;
+    // Lift is modest (heads must stay in frame under the score bug);
+    // standing reads from the stretched torso + arms/flags below.
+    const lift = standing
+      ? (0.15 + 0.08 * Math.max(0, wavePhase)) * (0.55 + react.excitement * 0.55)
+      : 0;
+    const bob = Math.sin(t * 2.3 + p.phase) * (p.pose >= 1 && p.pose <= 5 ? 0.045 : 0.025)
+      * (1 + react.excitement * 1.6);
+    const sway = Math.sin(t * 5.2 + p.phase) * (0.07 + react.excitement * 0.09);
     const s = p.s;
-    const bx = p.x, by = p.y + bob * s, bz = p.z;
+    const bx = p.x, by = p.y + lift * s + bob * s, bz = p.z;
     const L = (lx, ly, lz) => [bx + lx * s, by + ly * s, bz + lz * s];
     // Slim seated torso, bigger head (front-row head ~0.44 m wide on a
     // 0.35 m torso) so faces read at thumbnail size (3D FIX2 D).
-    setInst(parts.torso, i, ...L(0, 0.40, 0), 0.175 * s, 0.30 * s, 0.135 * s);
+    setInst(parts.torso, i, ...L(0, standing ? 0.44 : 0.40, 0),
+      0.175 * s, (standing ? 0.39 : 0.30) * s, 0.135 * s);
     setInst(parts.neck, i, ...L(0, 0.78, 0.01), 0.05 * s, 0.13 * s, 0.05 * s);
     setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.205 * s, 0.225 * s, 0.19 * s);
     // Face: eyebrows, big dark eyes, mouth, rosy cheeks.
@@ -318,8 +338,12 @@ function layoutCrowd(g, t) {
     else setInst(parts.longHair, i, ...HIDE);
     if (v === 5) setInst(parts.scarf, i, ...L(0, 0.80, 0.02), 0.15 * s, 0.15 * s, 0.15 * s, Math.PI / 2.3, 0, 0);
     else setInst(parts.scarf, i, ...HIDE);
-    // Arms + hands per pose.
-    const hands = handTargets(p.pose, sway);
+    // Arms + hands per pose; standing fans throw both arms up in the
+    // wave (alternating reach), flag/phone holders keep one hand up.
+    const hands = standing && hash < react.wave
+      ? [[-0.36, 1.30 + Math.max(0, wavePhase) * 0.14, 0.08],
+         [0.36 + sway, 1.30 + Math.max(0, -wavePhase) * 0.14, 0.08]]
+      : handTargets(p.pose, sway);
     hands.forEach(([hx, hy, hz], sideIdx) => {
       const side = sideIdx === 0 ? -1 : 1;
       const shoulder = V3(...L(side * 0.165, 0.64, 0.02));
@@ -343,13 +367,27 @@ function layoutCrowd(g, t) {
       setInst(parts.signHong, i, ...HIDE);
       setInst(parts.signBach, i, ...HIDE);
     }
-    if (p.pose === 3) {
-      setInst(parts.flags, i, ...L(0.46, 1.24, 0.16), 0.42 * s, 0.42 * s, 1, 0, 0.25, sway * 0.8);
+    const showFlag = p.pose === 3 || (standing && hash > 1 - react.flags * 0.55);
+    if (showFlag) {
+      flagCount += 1;
+      const flagScale = standing ? 0.54 : 0.42;
+      setInst(parts.flags, i, ...L(0.46, 1.24 + Math.max(0, wavePhase) * 0.08, 0.16),
+        flagScale * s, flagScale * s, 1, 0, 0.25, sway * (0.8 + react.excitement));
     } else setInst(parts.flags, i, ...HIDE);
-    if (p.pose === 6) setInst(parts.phones, i, ...L(0.16, 1.22, 0.28), 0.09 * s, 0.16 * s, 0.02 * s, -0.25, 0, 0);
-    else setInst(parts.phones, i, ...HIDE);
+    const showPhone = p.pose === 6 || (standing && hash < react.phones * 0.5);
+    if (showPhone) {
+      phoneCount += 1;
+      setInst(parts.phones, i, ...L(0.16, 1.22, 0.28), 0.09 * s, 0.16 * s, 0.02 * s, -0.25, 0, 0);
+    } else setInst(parts.phones, i, ...HIDE);
   });
   for (const m of Object.values(parts)) m.instanceMatrix.needsUpdate = true;
+  g.userData.crowdReaction = {
+    ...react,
+    people: people.length,
+    standingCount, flagCount, phoneCount,
+    standingFraction: people.length ? standingCount / people.length : 0,
+  };
+  return g.userData.crowdReaction;
 }
 
 // ------------------------------------------------------------------- textures
@@ -1060,12 +1098,15 @@ function setArenaCelebration(group, on) {
 /** Advance bob/scroll/wave/twinkle/confetti. Render loop may call this with
  * its own clock (first external call stops the self-drive rAF). */
 function updateArenaDetail(group, t, opts = null, selfDriven = false) {
+  const root = group;
   if (group && group.userData.arenaDetail) group = group.userData.arenaDetail;
   if (!group || !group.userData.parts) return;
   if (!selfDriven) group.userData.externalClock = true;
   if (opts && typeof opts.celebrate === 'boolean') setArenaCelebration(group, opts.celebrate);
   const { crowd, led, banners, cams, zam, atmo } = group.userData.parts;
-  layoutCrowd(crowd, t);
+  const reaction = layoutCrowd(crowd, t, opts && opts.crowd ? opts.crowd : null);
+  group.userData.crowdReaction = reaction;
+  if (root && root !== group) root.userData.crowdReaction = reaction;
   const ledTex = led.userData.ledTexture;
   if (ledTex) ledTex.offset.x = -(t * 0.055) % 1;
   for (const f of banners.userData.flags) {
@@ -1082,9 +1123,14 @@ function updateArenaDetail(group, t, opts = null, selfDriven = false) {
     zam.userData.beacon.material.opacity = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 6));
   }
   const a = atmo.userData.atmo;
+  // F4: phone flashes pop far more often as excitement rises.
+  const flash = reaction ? reaction.flash || 0 : 0;
   for (const tw of a.twinkles) {
-    const pulse = Math.sin(t * 2.6 + tw.phase * 3.1);
-    tw.sprite.material.opacity = pulse > 0.93 ? 0.9 : 0.04;
+    const pulse = Math.sin(t * (2.6 + flash * 3.2) + tw.phase * 3.1);
+    const threshold = 0.93 - flash * 0.34;
+    tw.sprite.material.opacity = pulse > threshold ? 0.55 + flash * 0.45 : 0.04;
+    const sc = 0.42 * (1 + flash * 0.9);
+    tw.sprite.scale.set(sc, sc, 1);
   }
   const posAttr = a.motes.geometry.attributes.position;
   a.moteSeeds.forEach((m, i) => {

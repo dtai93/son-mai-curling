@@ -12,6 +12,7 @@ import { scoreEnd } from './rules.js';
 import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
 import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
+import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -81,6 +82,8 @@ export function createMatch(seed, mode) {
     juice: null,
     shotToast: null,
     commentaryCall: null,
+    momentum: createMomentumState(),
+    momentumResult: null,
     streaks: [],
     replayBar: null,
     hitSpeed: 0,
@@ -240,6 +243,8 @@ function buildAim(state) {
   state.broomStyleId = 'gold-leaf';
   // v6.2 F2: DRY -> GUARD tag lives on aim (render.js paintDryTag).
   state.dryTag = true;
+  // F4: Hong leads 4-3 after a lying draw: mild needle, seated crowd.
+  applyShotToMomentum(state, { team: 'hong', grade: 'B', bestCm: 64, lying: true, end: 6, stonesThrown: 6, scoreDiff: 1 });
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
   panelState(state);
@@ -383,6 +388,9 @@ function buildSweep(state) {
   state.rivalName = 'KHÓI';
   // Cover art hall matches the Đà Lạt physics hall panelState sets.
   hallArt(state, 'da-lat', 'Đà Lạt');
+  // F4: tied 5-5, last stone riding the knot, Hong lying shot: the
+  // needle swings Hong and the thin bar inside the score bug shows it.
+  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 27, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
   panelState(state, true);
 }
 
@@ -537,6 +545,9 @@ function buildTakeout(state) {
   };
   state.shotToast = gradeShotToast(replayEvent);
   state.commentaryCall = commentaryForEvent(replayEvent);
+  // F4: the staged double (real removed count above) sends the needle
+  // Hong and puts the replay crowd on its feet, flags and phones up.
+  applyShotToMomentum(state, { ...replayEvent, team: 'hong', grade: state.shotToast.grade, end: 7, stonesThrown: 10, scoreDiff: -1 });
   state.message = 'Double takeout.';
   state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
@@ -612,6 +623,7 @@ function buildSummary(state) {
     bestMeters: 0.14,
     bestCall: 'come-around',
   };
+  applyShotToMomentum(state, { team: 'hong', grade: 'S', bestCm: 14, lying: true, end: 8, stonesThrown: 16, lastStone: true, scoreDiff: 1 });
   state.message = 'Hồng Hạc wins the Tết Cup 2027 at Hội An.';
   state.broomPhase = 0.4;
 }

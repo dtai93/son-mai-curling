@@ -36,6 +36,11 @@ import {
   ICE_REPORT_RECT, frostSparklePoints, iceReportFor,
 } from '../game/src/ice-report-hall-weather.js';
 import { hallIceProfile } from '../game/src/physics-sim.js';
+import {
+  MOMENTUM_BAR_RECT, applyMomentumToAiPlan, applyShotToMomentum,
+  createMomentumState, crowdReactionFor, drawMomentumBar,
+  momentumPressureFor, playCrowdRoar, shotQuality, tickMomentum,
+} from '../game/src/momentum-crowd-roar.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
@@ -45,6 +50,7 @@ assertShotScenes();
 assertWeightMeterShotWheel();
 assertSkipAbilityCards();
 assertIceReportHallWeather();
+assertMomentumCrowdRoar();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -326,6 +332,94 @@ function assertIceReportHallWeather() {
     },
     forecastMeanX: { dalat: Number(fcDalat.mean.x.toFixed(2)), hue: Number(fcHue.mean.x.toFixed(2)) },
     coverChip: cover.iceReport.chipText,
+  }));
+}
+
+
+/**
+ * FIX2 F4: momentum from real shot quality, crowd standing/wave/
+ * flags/phones, WebAudio roar, thin bar inside the score bug only.
+ */
+function assertMomentumCrowdRoar() {
+  // Quality ordering from real outcomes.
+  const double = shotQuality({ grade: 'S', removed: 2, hits: 2, bestCm: 40, lying: true });
+  const draw = shotQuality({ grade: 'B', bestCm: 64, lying: true });
+  const hog = shotQuality({ grade: 'D', bestCm: 900, out: 'hog' });
+  if (!(double > 0.9 && draw > 0.6 && draw < double && hog < 0.2))
+    throw new Error(`shot quality double=${double} draw=${draw} hog=${hog}`);
+  // Good Hong shot swings Hong, poor Bach shot also swings Hong,
+  // good Bach shot swings it back; late pressure swings harder.
+  const m = createMomentumState();
+  const r1 = applyShotToMomentum(m, { team: 'hong', grade: 'A', bestCm: 27, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
+  if (!(r1.value > 18 && r1.leader === 'hong' && r1.excitement > 0.55 && r1.roar > 0.5))
+    throw new Error(`momentum cover swing ${JSON.stringify(r1)}`);
+  const early = applyShotToMomentum(createMomentumState(), { team: 'hong', grade: 'A', bestCm: 27, lying: true, end: 1, stonesThrown: 2 });
+  if (!(r1.delta > early.delta + 4))
+    throw new Error(`late pressure delta ${r1.delta} vs early ${early.delta}`);
+  const r2 = applyShotToMomentum(m, { team: 'bach', grade: 'D', bestCm: 900, out: 'hog', end: 8, stonesThrown: 15 });
+  if (!(r2.delta > 0 && r2.value > r1.value * 0.8))
+    throw new Error(`poor bach shot should aid hong ${JSON.stringify(r2)}`);
+  const r3 = applyShotToMomentum(m, { team: 'bach', grade: 'S', removed: 2, hits: 2, lying: true, end: 7, stonesThrown: 10 });
+  if (!(r3.delta < -18 && r3.value < r2.value))
+    throw new Error(`bach double should swing back ${JSON.stringify(r3)}`);
+  if (m.history.length !== 3 || m.streak.bach !== 1)
+    throw new Error(`momentum history/streak ${JSON.stringify(m)}`);
+  // Decay settles excitement, cools needle slowly.
+  const before = { ...m };
+  tickMomentum({ momentum: m }, 6);
+  if (!(m.excitement < before.excitement && Math.abs(m.value) < Math.abs(before.value)))
+    throw new Error(`momentum decay ${JSON.stringify({ before, after: m })}`);
+  // Wired into play: hot team sweeps stronger, trailing AI heavier.
+  const hot = { thrower: 'hong', momentum: { ...createMomentumState(), value: 60, excitement: 0.8 } };
+  const cold = { thrower: 'bach', momentum: hot.momentum };
+  const pHot = momentumPressureFor(hot, 'hong');
+  const pCold = momentumPressureFor(cold, 'bach');
+  if (!(pHot.sweepBoost > 1.02 && pCold.sweepBoost < 0.98 && pCold.aggression > 0.75))
+    throw new Error(`momentum pressure ${JSON.stringify({ pHot, pCold })}`);
+  const plan = applyMomentumToAiPlan(cold, { kind: 'double', weight: 0.8, sweepPower: 1 });
+  if (!(plan.weight > 0.8 && plan.sweepPower > 1 && plan.momentum.aggression > 0.75))
+    throw new Error(`AI momentum plan ${JSON.stringify(plan)}`);
+  const calmPlan = applyMomentumToAiPlan({ thrower: 'bach', momentum: createMomentumState() }, { kind: 'double', weight: 0.8, sweepPower: 1 });
+  if (!(plan.weight > calmPlan.weight))
+    throw new Error(`trailing AI not heavier ${plan.weight} vs ${calmPlan.weight}`);
+  // Crowd: replay roar moment stands, cover stays mostly seated.
+  const replay = buildShotScene('replay', 1);
+  const cover = buildShotScene('cover', 1);
+  const rcReplay = crowdReactionFor(replay, 1.7);
+  const rcCover = crowdReactionFor(cover, 1.7);
+  if (!(replay.momentum.value > 18 && rcReplay.standing >= 0.55
+    && rcReplay.flags > 0.4 && rcReplay.phones > 0.35 && rcReplay.flash > 0.6))
+    throw new Error(`replay crowd ${JSON.stringify({ m: replay.momentum, rcReplay })}`);
+  if (!(cover.momentum.value > 18 && cover.momentum.leader === 'hong'
+    && rcCover.standing <= 0.14 && rcCover.excitement > 0.5))
+    throw new Error(`cover momentum ${JSON.stringify({ m: cover.momentum, rcCover })}`);
+  // Bar geometry: thin, inside the score bug (x400..880 y5..43).
+  const bar = drawMomentumBar(null, cover.momentum);
+  if (!(MOMENTUM_BAR_RECT.h <= 6 && MOMENTUM_BAR_RECT.x >= 400
+    && MOMENTUM_BAR_RECT.x + MOMENTUM_BAR_RECT.w <= 880
+    && MOMENTUM_BAR_RECT.y >= 5 && MOMENTUM_BAR_RECT.y + MOMENTUM_BAR_RECT.h <= 43
+    && bar.fill > 0.15 && bar.leader === 'hong'))
+    throw new Error(`momentum bar ${JSON.stringify(bar)}`);
+  // Roar: mock WebAudio records real nodes/envelopes; locked = silent.
+  if (playCrowdRoar(0.9) !== 0) throw new Error('roar played while audio locked');
+  const made = { sources: 0, filters: 0, gains: 0, oscs: 0, starts: 0 };
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const mockCtx = {
+    sampleRate: 8000, currentTime: 0, destination: {}, state: 'running',
+    createBuffer: (ch, len, rate) => ({ sampleRate: rate, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => { made.sources += 1; return { connect() {}, start() { made.starts += 1; }, stop() {} }; },
+    createBiquadFilter: () => { made.filters += 1; return { type: '', Q: param(), frequency: param(), connect() {} }; },
+    createGain: () => { made.gains += 1; return { gain: param(), connect() {} }; },
+    createOscillator: () => { made.oscs += 1; return { type: '', frequency: param(), connect() {}, start() { made.starts += 1; }, stop() {} }; },
+  };
+  const peak = playCrowdRoar(0.92, { ctx: mockCtx });
+  if (!(peak > 0.15 && made.sources === 2 && made.filters === 2 && made.oscs === 3 && made.starts === 5))
+    throw new Error(`roar synth peak=${peak} made=${JSON.stringify(made)}`);
+  console.log('MOMENTUM_CROWD_ROAR_OK', JSON.stringify({
+    coverValue: cover.momentum.value, replayValue: replay.momentum.value,
+    replayStanding: rcReplay.standing, coverStanding: rcCover.standing,
+    excitement: rcReplay.excitement, roarPeak: peak,
+    aiWeight: plan.weight, sweepBoostHot: pHot.sweepBoost,
   }));
 }
 
