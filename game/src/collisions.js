@@ -1,6 +1,7 @@
 /** Equal-mass granite contacts: a crisp exchange, then chips of ice and gold. */
 
 import { PHYSICS } from './config.js';
+import { spawnGoldLeafBurst } from './impact-juice-gold-leaf.js';
 
 export function computeTakeoutImpulse(a, b, nx, ny) {
   const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
@@ -106,6 +107,8 @@ export function spawnImpactBurst(state, hit) {
     ax: hit.ax,
     ay: hit.ay,
   });
+  // v7-M5 F6: every real granite contact also bursts gold leaf.
+  spawnGoldLeafBurst(state, hit);
   if (state.particles.length > 240) {
     state.particles.splice(0, state.particles.length - 240);
   }

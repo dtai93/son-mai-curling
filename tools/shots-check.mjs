@@ -139,12 +139,83 @@
  * selected-call / win-graph-last / HUD win is recorded in the
  * sidecar (alias fields, see checkWinConsistency), all three must
  * be recorded and equal after rounding; none recorded is tolerated.
+ *
+ * v7-M0 gates (checkV7M0, spec G1-G3): cover ice/play view >= 72% of
+ * the 1280x800 frame, ONE bottom bar <= 44px, calls panel <= 230px
+ * wide overlaid on the ice edge, HOUSE CAM PiP ~260x170 on cover AND
+ * replay, exactly one LACQUER LANE callout tag on the cover.
+ * Recording contract (noteBox kind; canonical name first, aliases
+ * tolerated so a painter using a near name still gates instead of
+ * silently passing): ice 'visible-ice', bottom bar 'bottom-bar',
+ * panel 'calls-panel' (old 'right-panel' accepted), cam 'house-cam',
+ * tag 'lacquer-lane-tag' (or a sidecar text record naming
+ * "LACQUER LANE"). Missing boxes fail closed naming the kind to
+ * record — the pre-v7 sidecars fail these gates until the G1-G3
+ * painters record the new boxes and the shots are recaptured; that
+ * is the coordinator's signal, not a reason to weaken the gate.
+ * Once any v7 box appears on the cover, the v6.5 geometry G1
+ * supersedes (main view x 12..968, house 400-430, panel column
+ * x ~980..1268 ending above the HUD, feature-strip position, banner
+ * centring, hardcoded bottom-HUD figure rect) is replaced by the
+ * v7 gates; every other previous gate keeps running, with labels
+ * inside the cam/panel/bottom-bar exempt from the on-ice tag,
+ * sheet-crossing and stone-cover rules (they are chrome text, and
+ * the cam/panel boxes themselves are gated against figures/house).
+ *
+ * v7-M4 gates (checkV7M4): lacquer inlay ice on the cover (end 8).
+ * Recording contract (noteBox kind, main.boxes; canonical first,
+ * near names with 'inlay' in the kind also gate): 'inlay-patch'
+ * for a pearl/eggshell patch painted on the ice (kind-specific
+ * 'inlay-patch-pearl' / 'inlay-patch-eggshell' must then both
+ * appear) and 'inlay-legend' for the legend explaining the two
+ * kinds (likewise both entries if kind-specific). Missing boxes
+ * fail closed naming the kind to record. The staged cover scene
+ * (end 8) must derive both tile kinds via inlayTilesForState and
+ * an end-2 state must derive none; the deterministic/physics/
+ * forecast halves live in tools/playthrough.mjs (INLAY_OK).
+ *
+ * v7-M5 gates (checkV7M5): impact juice + shot grade + commentator
+ * on the replay shot. Recording contract (noteBox kind, main.boxes):
+ * 'gold-leaf-burst', 'motion-streaks', 'shot-grade-toast',
+ * 'commentary-bubble', 'caster-avatar'. The staged replay scene
+ * must earn S \u00b7 CLEAN DOUBLE from its simulated removed count,
+ * carry 20-30 gold flakes, >= 2 streaks and a bilingual double
+ * call; the line bank holds >= 40 bilingual lines. Cover/aim/cup
+ * record no toast/bubble (clutter budget). Deterministic/physics
+ * halves live in tools/playthrough.mjs (JUICE_OK).
+ *
+ * v7-M6 gates (checkV7M6, spec F9/F10): REAL measured gates, no
+ * trusted constants. theme.js text() measures every draw with
+ * ctx.measureText().actualBoundingBoxAscent and layout-log records
+ * it as layout.texts [{ value, size, capH, x, y }]; on the cover
+ * the drawn cap heights must reach ribbon >= 14, panel titles
+ * >= 15, win % >= 18, subtitles >= 13, legend/feature >= 13
+ * (0.5px slack for font-metric rounding), categorised by the
+ * recorded ribbon/panel/call-card/win-graph/feature-strip boxes
+ * the text anchor sits in, with a capH/size plausibility band so
+ * a fabricated capH cannot pass. Presence: legend/hint/inlay
+ * (cover), forecast fan+label (aim), tour map (cup) and house cam
+ * (cover/replay) boxes must exist with real area inside the frame
+ * and, when the painter records a non-background pixel ratio
+ * (nonBgRatio/nonBg/nonBackgroundRatio, preserved by noteBox),
+ * that ratio must show painted content. Aim: a hack box (kind
+ * 'hack', or the recorded 'label-hack' until the painter tags the
+ * footholds themselves) with the thrower stone within 0.5D of the
+ * hack centre / aim-line start and the thrower body within 1.8D.
+ * Player proportions re-asserted from the recorded body boxes:
+ * torso/shoulder >= 1.0, waist/shoulder <= 0.8, shoulder/stoneD
+ * 1.5-1.7. Missing text records fail closed: recapture with the
+ * measuring text() painter.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { SHEET } from '../game/src/config.js';
-import { predictShotTrajectory } from '../game/src/physics.js';
+import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { RIVAL_SKIPS } from '../game/src/data-skips.js';
+import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
+import { inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
+import { COMMENTARY_LINES } from '../game/src/commentary.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -160,6 +231,51 @@ const SHOTS = [
   { id: '3-replay', kind: 'replay', paths: ['replay'] },
   { id: '4-cup', kind: 'cup', paths: [] },
 ];
+
+// v7-M0 box kinds, canonical first (see header contract).
+const V7_ICE_KINDS = ['visible-ice', 'ice-view', 'play-view', 'ice-area', 'ice'];
+const V7_BOTTOM_KINDS = ['bottom-bar', 'bottom-hud', 'hud-bar', 'bottom-strip', 'hud-bottom'];
+const V7_PANEL_KINDS = ['calls-panel', 'call-panel', 'overlay-panel', 'lacquer-panel', 'right-panel', 'panel'];
+const V7_CAM_KINDS = ['house-cam', 'measure-cam', 'house-camera', 'housecam', 'house-cam-pip', 'pip-house'];
+const V7_TAG_KINDS = ['lacquer-lane-tag', 'lacquer-lane-callout', 'lacquer-tag', 'lane-tag'];
+
+function v7Box(boxes, kinds) {
+  return kindBoxAny(boxes, kinds);
+}
+
+function v7Boxes(boxes, kinds) {
+  return boxes.filter((box) => box && kinds.includes(box.kind)).map(normBox).filter(Boolean);
+}
+
+// True once the cover painter records any v7-M0 box: the signal to
+// swap the superseded v6.5 cover geometry for the v7 gates. The old
+// 'right-panel'/'visible-ice' kinds alone do NOT trigger it.
+function v7CoverPresent(boxes) {
+  return !!(v7Box(boxes, V7_CAM_KINDS) || v7Box(boxes, V7_BOTTOM_KINDS)
+    || v7Box(boxes, V7_TAG_KINDS)
+    || v7Box(boxes, V7_PANEL_KINDS.filter((kind) => kind !== 'right-panel' && kind !== 'panel')));
+}
+
+// Chrome rects whose inner text is not on-ice labelling: house cam,
+// calls panel, bottom bar, lacquer-lane tag.
+function v7ChromeBoxes(boxes) {
+  return [v7Box(boxes, V7_CAM_KINDS), v7Box(boxes, V7_PANEL_KINDS),
+    v7Box(boxes, V7_BOTTOM_KINDS), v7Box(boxes, V7_TAG_KINDS)].filter(Boolean);
+}
+
+function centreInside(box, outer) {
+  const norm = normBox(box);
+  return !!norm && !!outer
+    && (norm.l + norm.r) / 2 >= outer.l && (norm.l + norm.r) / 2 <= outer.r
+    && (norm.t + norm.b) / 2 >= outer.t && (norm.t + norm.b) / 2 <= outer.b;
+}
+
+function chromeIndexOf(box, chrome) {
+  for (let i = 0; i < chrome.length; i++) {
+    if (centreInside(box, chrome[i])) return i;
+  }
+  return -1;
+}
 
 export function assertShotScenes() {
   const fails = checkAll();
@@ -343,7 +459,7 @@ function checkLayout(shot, layout, fails, jpg) {
 
   let ghost = null;
   if (shot.kind === 'cover' || shot.kind === 'aim') {
-    checkFullWidth(shot, layout, sheet, house, fails);
+    checkFullWidth(shot, layout, sheet, house, boxes, fails);
     if (shot.kind === 'aim') ghost = checkGhost(shot, labels, boxes, house, fails);
   } else if (shot.kind === 'replay') {
     checkReplay(shot, layout, sheet, house, labels, boxes, fails);
@@ -355,14 +471,26 @@ function checkLayout(shot, layout, fails, jpg) {
   checkV63(shot, house, stones, labels, boxes, paths, fails);
   checkV65(shot, layout, sheet, house, stones, boxes, paths, fails);
   checkV66(shot, layout, stones, labels, boxes, paths, fails);
+  checkV7M0(shot, layout, sheet, labels, boxes, fails);
+  checkV7M1(shot, layout, boxes, fails);
+  checkV7M2(shot, layout, fails);
+  checkV7M3(shot, layout, boxes, fails);
+  checkV7M4(shot, layout, boxes, fails);
+  checkV7M5(shot, layout, boxes, fails);
+  checkV7M6(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
   // placement inside the house is checked in checkGhost); it still may
   // not cover a real label.
-  labelHits(shot.id, labels, stones, ghost, fails);
+  const chrome = v7ChromeBoxes(boxes);
+  labelHits(shot.id, labels, stones, ghost, chrome, fails);
   for (let i = 0; i < labels.length; i++) {
     for (let j = i + 1; j < labels.length; j++) {
+      // A chrome label (inside cam/panel/bottom-bar) painting over an
+      // on-ice label is the overlay doing its job; two labels in the
+      // SAME chrome rect, or two on-ice labels, still may not overlap.
+      if (chromeIndexOf(labels[i], chrome) !== chromeIndexOf(labels[j], chrome)) continue;
       if (boxBox(labels[i], labels[j])) {
         fails.push(`${shot.id} label-overlap ${boxText(labels[i])} ${boxText(labels[j])}`);
       }
@@ -376,7 +504,7 @@ function checkLayout(shot, layout, fails, jpg) {
 // view) so the hack thrower and the house both stay in frame. The
 // only strip content allowed is the ribbon box; ribbon stone dots are
 // paint, never recorded stones (they would pollute the stone gates).
-function checkFullWidth(shot, layout, sheet, house, fails) {
+function checkFullWidth(shot, layout, sheet, house, boxes, fails) {
   const strip = layout.strip || {};
   const stripStones = Array.isArray(strip.stones) ? strip.stones.length : 0;
   const stripLabels = Array.isArray(strip.labels) ? strip.labels.length : 0;
@@ -387,6 +515,12 @@ function checkFullWidth(shot, layout, sheet, house, fails) {
   }
   if (!sheet) {
     fails.push(`${shot.id} sheet-missing`);
+  } else if (shot.kind === 'cover' && v7CoverPresent(boxes)) {
+    // G1: ice-first cover — the >= 72% area gate (checkV7M0) replaces
+    // the v6.5 main-view column; here the sheet just stays in frame.
+    if (sheet.l < -0.6 || sheet.t < -0.6 || sheet.r > FRAME_W + 0.6 || sheet.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m0 sheet-outside-frame ${boxText(sheet)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
   } else if (shot.kind === 'cover') {
     if (sheet.l < 4 || sheet.l > 20 || sheet.r < 960 || sheet.r > 976) {
       fails.push(`${shot.id} v65 main-view-x ${boxText(sheet)} want x 12..968 (l 4-20, r 960-976)`);
@@ -396,6 +530,9 @@ function checkFullWidth(shot, layout, sheet, house, fails) {
   }
   if (!house) {
     fails.push(`${shot.id} house-missing`);
+  } else if (shot.kind === 'cover' && v7CoverPresent(boxes)) {
+    // House scale follows the bigger ice; the >= 380 floor and the
+    // true-circle rule stay in checkCoverC.
   } else if (shot.kind === 'cover') {
     const d = house.r - house.l;
     if (d < 400 - 0.6 || d > 430 + 0.6) {
@@ -566,7 +703,7 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
     cover: [['sweeper', 2], ['skip', 1]],
     aim: [['thrower', 1], ['skip', 1]],
     replay: [['sweeper', 2], ['skip', 1]],
-    cup: [['portrait', 2]],
+    cup: [],
   }[shot.kind] || [];
   for (const [kind, need] of want) {
     const got = ofKind(kind).length;
@@ -576,20 +713,6 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
       fails.push(`${shot.id} v62 players-${kind} ${got} recorded, want >= ${need} (noteBox kind '${kind}'/'figure-${kind}')`);
     }
   }
-  if (shot.kind === 'cup') {
-    const portraits = ofKind('portrait');
-    if (portraits.length > 3) fails.push(`${shot.id} v62 portraits ${portraits.length} > 3`);
-    const ladder = kindBox(boxes, 'cup-ladder');
-    for (const entry of portraits) {
-      const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
-      if (short < 100) fails.push(`${shot.id} v62 portrait-size short side ${short.toFixed(1)} < 100`);
-      if (ladder && entry.box.l < ladder.r - 4 && entry.box.r > ladder.l + 4
-        && entry.box.t < ladder.b && entry.box.b > ladder.t) {
-        fails.push(`${shot.id} v62 portrait-not-beside-ladder ${boxText(entry.box)} ladder ${boxText(ladder)}`);
-      }
-    }
-  }
-
   // F1 scale + placement on the in-play screens.
   if (shot.kind !== 'cup' && stoneD > 0) {
     // Floor only: v6.6 shoulder width is 1.5-1.7x stoneD (the exact
@@ -672,7 +795,13 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
     const marking = boxes.filter((box) => /^label-|-label$|legend|hint|memory/.test((box && box.kind) || ''))
       .map(normBox).filter(Boolean);
     const banner = kindBox(boxes, 'story-banner');
+    const chrome = v7ChromeBoxes(boxes);
     const tags = labels.map(normBox).filter(Boolean).filter((box) => {
+      // Text inside the house cam / calls panel / bottom bar is
+      // chrome, not an on-ice tag; the LACQUER LANE tag label itself
+      // sits inside its tag box, so count it back in below.
+      if (chromeIndexOf(box, chrome) >= 0
+        && !v7Boxes(boxes, V7_TAG_KINDS).some((tag) => centreInside(box, tag))) return false;
       const cx = (box.l + box.r) / 2;
       const cy = (box.t + box.b) / 2;
       if (cx < sheet.l || cx > sheet.r || cy < sheet.t || cy > sheet.b) return false;
@@ -720,16 +849,20 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F4: labels inside the frame; a label touching the sheet stays fully
   // inside it and never crosses the side board; no text over 2 lines.
+  const labelChrome = v7ChromeBoxes(boxes);
   for (const raw of labels) {
     const box = normBox(raw);
     if (!box) continue;
     if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
       fails.push(`${shot.id} v62 label-outside-frame ${boxText(box)}`);
     }
-    if (sheet && boxBox(box, sheet) && !inside(box, sheet)) {
+    // Cam/panel/bottom-bar text rides the overlay, which may itself
+    // straddle the sheet edge; the overlay box is gated in checkV7M0.
+    const inChrome = chromeIndexOf(box, labelChrome) >= 0;
+    if (!inChrome && sheet && boxBox(box, sheet) && !inside(box, sheet)) {
       fails.push(`${shot.id} v62 label-crosses-sheet ${boxText(box)} sheet ${boxText(sheet)}`);
     }
-    if (board && boxBox(box, sheet || box) && box.r > board.l + 0.6 && box.l < board.l) {
+    if (!inChrome && board && boxBox(box, sheet || box) && box.r > board.l + 0.6 && box.l < board.l) {
       fails.push(`${shot.id} v62 label-crosses-board ${boxText(box)} board l ${board.l}`);
     }
     if (box.b - box.t > 64) {
@@ -878,8 +1011,15 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
   // the HURRY HARD! bubble, the aim ghost marker); HUD rects mirror
   // render.js SCENE (top bar, cover HUD, aim deck, replay panel /
   // scrubber / banner).
+  const bottomBar = shot.kind === 'cover' ? v7Box(boxes, V7_BOTTOM_KINDS) : null;
+  const ribbonBox = kindBox(boxes, 'ribbon');
   const hudRects = {
-    cover: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 656, r: FRAME_W, b: FRAME_H }],
+    // G1: with a recorded bottom bar the ice runs down to it, so the
+    // figure-vs-HUD rect is the bar itself (plus above the ribbon),
+    // not the v6.5 hardcoded 656..800 bottom HUD.
+    cover: bottomBar
+      ? [{ l: 0, t: 0, r: FRAME_W, b: ribbonBox ? ribbonBox.t : 56 }, bottomBar]
+      : [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 656, r: FRAME_W, b: FRAME_H }],
     aim: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 646, r: FRAME_W, b: FRAME_H }],
     replay: [{ l: 822, t: 66, r: 1270, b: 716 }, { l: 10, t: 724, r: 1270, b: 792 }, { l: 200, t: 58, r: 620, b: 98 }],
   }[shot.kind] || [];
@@ -1019,8 +1159,21 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
   // Ribbon: full-sheet strip directly under the top HUD (0..56),
   // ~44px tall, full width minus the 12px margins, sheet below it.
   const ribbon = kindBox(boxes, 'ribbon');
+  const v7 = shot.kind === 'cover' && v7CoverPresent(boxes);
   if (!ribbon) {
     fails.push(`${shot.id} v65 ribbon-missing full-sheet ribbon not recorded (noteBox kind 'ribbon')`);
+  } else if (v7) {
+    // G1 declutter may slim the top HUD and lift the ribbon; keep it
+    // a slim full-width strip near the top, exact t is the painter's.
+    if (ribbon.t < -0.6 || ribbon.t > 120 || ribbon.b - ribbon.t < 24 || ribbon.b - ribbon.t > 56) {
+      fails.push(`${shot.id} v7m0 ribbon-geometry ${boxText(ribbon)} want slim strip near top (t 0-120, height 24-56)`);
+    }
+    if (ribbon.l > 24 || ribbon.r < FRAME_W - 80) {
+      fails.push(`${shot.id} v65 ribbon-not-full-width ${boxText(ribbon)} want l <= 24, r >= ${FRAME_W - 80}`);
+    }
+    if (sheet && sheet.t < ribbon.b - 1) {
+      fails.push(`${shot.id} v65 sheet-over-ribbon sheet t ${sheet.t} above ribbon b ${ribbon.b}`);
+    }
   } else {
     if (ribbon.t < 54 || ribbon.t > 72 || ribbon.b - ribbon.t < 30 || ribbon.b - ribbon.t > 56) {
       fails.push(`${shot.id} v65 ribbon-geometry ${boxText(ribbon)} want directly under HUD (t 54-72, height 30-56)`);
@@ -1096,7 +1249,10 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
   for (const entry of segments) allParts.push({ ...entry, segment: true });
   const chrome = [['ribbon', ribbon],
     ['story-banner', kindBox(boxes, 'story-banner')],
-    ['right-panel', kindBox(boxes, 'right-panel')],
+    ['calls-panel', v7Box(boxes, V7_PANEL_KINDS)],
+    ['house-cam', v7Box(boxes, V7_CAM_KINDS)],
+    ['bottom-bar', v7Box(boxes, V7_BOTTOM_KINDS)],
+    ['lacquer-lane-tag', v7Box(boxes, V7_TAG_KINDS)],
     ['feature-strip', kindBox(boxes, 'feature-strip')]].filter(([, box]) => box);
   for (const entry of allParts) {
     const box = entry.box;
@@ -1184,15 +1340,18 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
 // inside the panel and pairwise non-overlapping, none over the house.
 function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   const banner = kindBox(boxes, 'story-banner');
-  const panel = kindBox(boxes, 'right-panel');
+  const panel = v7Box(boxes, V7_PANEL_KINDS);
   const feature = kindBox(boxes, 'feature-strip');
+  const v7 = v7CoverPresent(boxes);
   const calls = kindBoxes(boxes, 'call-card');
   const read = kindBox(boxes, 'read-card');
   const graph = kindBox(boxes, 'win-graph');
   const progress = kindBox(boxes, 'progress-row');
   if (!banner) fails.push(`${shot.id} v65 story-banner-missing not recorded (noteBox kind 'story-banner')`);
-  if (!panel) fails.push(`${shot.id} v65 right-panel-missing not recorded (noteBox kind 'right-panel')`);
-  if (!feature) fails.push(`${shot.id} v65 feature-strip-missing not recorded (noteBox kind 'feature-strip')`);
+  if (!panel) fails.push(`${shot.id} v65 right-panel-missing not recorded (noteBox kind 'calls-panel', old 'right-panel' accepted)`);
+  // G1: feature chips may move into the bottom bar, so the strip is
+  // optional once v7 boxes appear (still gated when recorded).
+  if (!feature && !v7) fails.push(`${shot.id} v65 feature-strip-missing not recorded (noteBox kind 'feature-strip')`);
   if (calls.length !== 3) {
     fails.push(`${shot.id} v65 call-card-count ${calls.length} recorded, want exactly 3 (noteBox kind 'call-card')`);
   }
@@ -1203,7 +1362,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   if (banner && sheet) {
     const cx = (banner.l + banner.r) / 2;
     const sheetCx = (sheet.l + sheet.r) / 2;
-    if (Math.abs(cx - sheetCx) > 90) {
+    if (!v7 && Math.abs(cx - sheetCx) > 90) {
       fails.push(`${shot.id} v65 story-banner-off-centre centre x ${cx.toFixed(1)}, main view centre ${sheetCx.toFixed(1)}`);
     }
     if (banner.l < sheet.l - 1 || banner.r > sheet.r + 1) {
@@ -1213,7 +1372,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
       fails.push(`${shot.id} v65 story-banner-over-ribbon banner t ${banner.t} above ribbon b ${ribbon.b}`);
     }
   }
-  if (panel) {
+  if (panel && !v7) {
     if (panel.l < 968 || panel.l > 996 || panel.r < 1256 || panel.r > 1276) {
       fails.push(`${shot.id} v65 right-panel-x ${boxText(panel)} want x ~980..1268`);
     }
@@ -1224,7 +1383,9 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
       fails.push(`${shot.id} v65 right-panel-into-hud panel b ${panel.b} below 672`);
     }
   }
-  if (feature) {
+  // v7 panel width/overlay/frame gates live in checkV7M0; children
+  // inside + non-overlapping (below) apply to both layouts.
+  if (feature && !v7) {
     if (feature.r - feature.l < 600) {
       fails.push(`${shot.id} v65 feature-strip-width ${(feature.r - feature.l).toFixed(1)} < 600`);
     }
@@ -1243,13 +1404,14 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
     if (panel && !inside(box, panel)) {
       fails.push(`${shot.id} v65 ${name}-outside-panel ${boxText(box)} panel ${boxText(panel)}`);
     }
-    if (box.r - box.l < 160) {
-      fails.push(`${shot.id} v65 ${name}-narrow width ${(box.r - box.l).toFixed(1)} < 160`);
+    const minChildW = v7 ? 120 : 160;
+    if (box.r - box.l < minChildW) {
+      fails.push(`${shot.id} v65 ${name}-narrow width ${(box.r - box.l).toFixed(1)} < ${minChildW}`);
     }
   }
 
   const named = [['ribbon', ribbon], ['story-banner', banner],
-    ['right-panel', panel], ['feature-strip', feature]].filter(([, box]) => box);
+    ['calls-panel', panel], ['feature-strip', feature]].filter(([, box]) => box);
   const overlapPairs = (list, what) => {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
@@ -1263,7 +1425,7 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   overlapPairs(children, 'panel-child');
   for (const [name, box] of children) {
     for (const [chromeName, rect] of named) {
-      if (chromeName === 'right-panel') continue; // containment, gated above
+      if (chromeName === 'calls-panel') continue; // containment, gated above
       if (intersectsBox(box, rect)) {
         fails.push(`${shot.id} v65 panel-child-overlap ${name} ${boxText(box)} intersects ${chromeName} ${boxText(rect)}`);
       }
@@ -1271,6 +1433,9 @@ function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
   }
   if (house) {
     for (const [name, box] of named.concat(children)) {
+      // G1 overlay panel (and its children) may cross the house
+      // bbox corner on the ice edge; ribbon/banner/feature may not.
+      if (v7 && (name === 'calls-panel' || children.some(([child]) => child === name))) continue;
       if (intersectsBox(box, house)) {
         fails.push(`${shot.id} v65 ${name}-over-house ${boxText(box)} intersects house ${boxText(house)}`);
       }
@@ -1398,6 +1563,541 @@ function checkV66(shot, layout, stones, labels, boxes, paths, fails) {
 // Torso length / S >= 1.0 and waist / S <= 0.8 per figure (the slim
 // reference jacket is taller than wide, waist ~0.75S). Returns true
 // when any torso/waist measurement was recorded (v6.6 contract live).
+// ---------------------------------------------------------------------
+// v7-M0 gates (spec G1-G3). Fails closed with the kind to record;
+// see the header contract. 0.6px slack matches the rest of the file
+// (sidecar coordinate rounding), nothing more.
+// ---------------------------------------------------------------------
+
+function checkV7M0(shot, layout, sheet, labels, boxes, fails) {
+  if (shot.kind === 'cover') {
+    // G1 ice-first: visible ice (play view) >= 72% of the frame. The
+    // overlay panel/cam sit ON the ice, so the rect area counts in
+    // full — that is the footprint G1 budgets.
+    const ice = v7Box(boxes, V7_ICE_KINDS) || sheet;
+    if (!ice) {
+      fails.push(`${shot.id} v7m0 ice-missing no ice rect recorded (noteBox kind 'visible-ice'), cannot gate the >= 72% ice area`);
+    } else {
+      const pct = ((ice.r - ice.l) * (ice.b - ice.t)) / (FRAME_W * FRAME_H) * 100;
+      if (pct < 72 - 0.05) {
+        fails.push(`${shot.id} v7m0 ice-area ${pct.toFixed(1)}% of frame ${boxText(ice)} want >= 72% (G1 ice-first cover)`);
+      }
+    }
+
+    // G1 one slim bottom bar.
+    const bar = v7Box(boxes, V7_BOTTOM_KINDS);
+    if (!bar) {
+      fails.push(`${shot.id} v7m0 bottom-bar-missing not recorded (noteBox kind 'bottom-bar' for the single slim bottom row, height <= 44)`);
+    } else {
+      if (bar.b - bar.t > 44 + 0.6) {
+        fails.push(`${shot.id} v7m0 bottom-bar-height ${(bar.b - bar.t).toFixed(1)}px ${boxText(bar)} want <= 44 (one slim row, G1)`);
+      }
+      if (bar.l < -0.6 || bar.r > FRAME_W + 0.6 || bar.b > FRAME_H + 0.6 || bar.t < FRAME_H / 2) {
+        fails.push(`${shot.id} v7m0 bottom-bar-position ${boxText(bar)} want a bottom row inside the ${FRAME_W}x${FRAME_H} frame`);
+      }
+    }
+
+    // G1 calls panel: narrow lacquer card overlaid on the ice edge.
+    const panel = v7Box(boxes, V7_PANEL_KINDS);
+    if (!panel) {
+      fails.push(`${shot.id} v7m0 calls-panel-missing not recorded (noteBox kind 'calls-panel', width <= 230, overlaid on the ice edge)`);
+    } else {
+      if (panel.r - panel.l > 230 + 0.6) {
+        fails.push(`${shot.id} v7m0 calls-panel-width ${(panel.r - panel.l).toFixed(1)}px ${boxText(panel)} want <= 230 (G1)`);
+      }
+      if (panel.l < -0.6 || panel.t < -0.6 || panel.r > FRAME_W + 0.6 || panel.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m0 calls-panel-outside-frame ${boxText(panel)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+      const iceRect = v7Box(boxes, V7_ICE_KINDS) || sheet;
+      if (iceRect && !intersectsBox(panel, iceRect)) {
+        fails.push(`${shot.id} v7m0 calls-panel-not-overlay ${boxText(panel)} does not overlap the ice ${boxText(iceRect)}; G1 panel overlays the ice edge, not a separate column`);
+      }
+    }
+
+    // G2 exactly one LACQUER LANE callout tag.
+    const tags = v7Boxes(boxes, V7_TAG_KINDS);
+    const tagText = sidecarEntries(layout).some((entry) => typeof entry.value === 'string'
+      && /lacquer\s*lane/i.test(entry.value));
+    if (!tags.length && !tagText) {
+      fails.push(`${shot.id} v7m0 lacquer-lane-tag-missing no "LACQUER LANE: +GLIDE" callout recorded (noteBox kind 'lacquer-lane-tag' pointing at the lane/knot, G2)`);
+    } else if (tags.length > 1) {
+      fails.push(`${shot.id} v7m0 lacquer-lane-tag-count ${tags.length} recorded, want exactly 1 callout (G2)`);
+    }
+  }
+
+  // G3 house cam PiP on cover and replay, ~260x170 in the top half.
+  if (shot.kind === 'cover' || shot.kind === 'replay') {
+    const cam = v7Box(boxes, V7_CAM_KINDS);
+    if (!cam) {
+      fails.push(`${shot.id} v7m0 house-cam-missing not recorded (noteBox kind 'house-cam' for the ~260x170 HOUSE CAM PiP, G3)`);
+    } else {
+      const w = cam.r - cam.l;
+      const h = cam.b - cam.t;
+      if (w < 220 || w > 300 || h < 140 || h > 200) {
+        fails.push(`${shot.id} v7m0 house-cam-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(cam)} want ~260x170 (w 220-300, h 140-200, G3)`);
+      }
+      if (cam.l < -0.6 || cam.t < -0.6 || cam.r > FRAME_W + 0.6 || cam.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m0 house-cam-outside-frame ${boxText(cam)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+      if (cam.t > FRAME_H / 2) {
+        fails.push(`${shot.id} v7m0 house-cam-not-top ${boxText(cam)} want the PiP in the top half of the ice (G3 top-right)`);
+      }
+    }
+  }
+}
+
+// v7-M1 F1: aim shot must record the Monte-Carlo landing forecast fan
+// and its % label; the staged forecast must be deterministic, n=48.
+function checkV7M1(shot, layout, boxes, fails) {
+  if (shot.kind !== 'aim') return;
+  const fan = kindBoxAny(boxes, ['forecast-fan']);
+  if (!fan) fails.push(`${shot.id} v7m1 forecast-fan-missing no 'forecast-fan' box recorded (F1 heat fan)`);
+  const label = kindBoxAny(boxes, ['forecast-label']);
+  if (!label) fails.push(`${shot.id} v7m1 forecast-label-missing no 'forecast-label' box recorded (F1 % IN HOUSE label)`);
+  const scene = buildShotScene('aim', 1);
+  const fc = scene.landingForecast;
+  if (!fc || fc.n !== 48 || !fc.samples || fc.samples.length !== 48) {
+    fails.push(`${shot.id} v7m1 forecast-samples n=${fc && fc.n} want 48 Monte-Carlo samples (F1)`);
+    return;
+  }
+  const again = buildShotScene('aim', 1).landingForecast;
+  if (JSON.stringify(fc.samples) !== JSON.stringify(again.samples)) {
+    fails.push(`${shot.id} v7m1 forecast-not-deterministic same seed gave different samples (F1)`);
+  }
+  if (!(fc.inHousePct >= 50)) {
+    fails.push(`${shot.id} v7m1 forecast-in-house ${fc.inHousePct}% want >= 50 for the staged draw (fan must centre on the house)`);
+  }
+  if (!/IN HOUSE/.test(fc.label || '') || !/SHOT ROCK/.test(fc.label || '')) {
+    fails.push(`${shot.id} v7m1 forecast-label-text "${fc.label}" want "% IN HOUSE \u00b7 % SHOT ROCK"`);
+  }
+}
+
+// v7-M2 hall art: every shot records the hall badge and hall art in
+// main.boxes; the badge is a readable size and wholly inside the frame.
+// Runs from checkLayout, so it only applies when the shot's sidecar
+// (and JPEG) are present, like the other screen gates.
+function checkV7M2(shot, layout, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : [];
+  const badge = kindBox(mainBoxes, 'hall-badge');
+  if (!badge) {
+    fails.push(`${shot.id} v7m2 hall-badge-missing no 'hall-badge' box recorded in main.boxes (hall badge on every shot)`);
+  } else {
+    const w = badge.r - badge.l;
+    const h = badge.b - badge.t;
+    if (w < 80 - 0.6 || h < 18 - 0.6) {
+      fails.push(`${shot.id} v7m2 hall-badge-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(badge)} want w >= 80, h >= 18`);
+    }
+    if (badge.l < -0.6 || badge.t < -0.6 || badge.r > FRAME_W + 0.6 || badge.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m2 hall-badge-outside-frame ${boxText(badge)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
+  }
+  if (!kindBox(mainBoxes, 'hall-art')) {
+    fails.push(`${shot.id} v7m2 hall-art-missing no 'hall-art' box recorded in main.boxes (hall art on every shot)`);
+  }
+}
+
+
+// v7-M3 Vietnam tour + Tết Cup: shot 4 records the tour map, route,
+// 5 medallions, position marker, 8 skip cards, Tết panel, bracket,
+// lì xì grid and trophy; the staged scene carries a completed
+// 5-stage bracket with all 9 unlocks and tour stars; replay records
+// the Tết celebration banner.
+function checkV7M3(shot, layout, boxes, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const count = (kind) => mainBoxes.filter((box) => box && box.kind === kind).length;
+  if (shot.kind === 'replay') {
+    if (!count('tet-replay-banner')) {
+      fails.push(`${shot.id} v7m3 tet-replay-banner-missing no 'tet-replay-banner' box recorded (F4 replay celebration)`);
+    }
+    return;
+  }
+  if (shot.kind !== 'cup') return;
+  for (const kind of ['tour-map', 'tour-route', 'tour-position', 'tet-cup', 'tet-bracket', 'li-xi-grid', 'tet-trophy']) {
+    if (!count(kind)) fails.push(`${shot.id} v7m3 ${kind}-missing not recorded in main.boxes (F3/F4)`);
+  }
+  if (count('tour-medallion') !== 5) {
+    fails.push(`${shot.id} v7m3 tour-medallions ${count('tour-medallion')} != 5 stops`);
+  }
+  if (count('skip-card') !== 8) {
+    fails.push(`${shot.id} v7m3 skip-cards ${count('skip-card')} != 8 roster cards`);
+  }
+  const scene = sceneFor('cup', fails);
+  if (!scene) return;
+  const tet = scene.tetCup || scene.cup || {};
+  if (!tet.complete || tet.champion !== 'hong') {
+    fails.push(`${shot.id} v7m3 tet-bracket-incomplete complete=${tet.complete} champion=${tet.champion}`);
+  }
+  if (!Array.isArray(tet.results) || tet.results.length !== 5) {
+    fails.push(`${shot.id} v7m3 tet-stages ${(tet.results || []).length} != 5 bracket stages`);
+  }
+  if (!Array.isArray(tet.unlocks) || tet.unlocks.length !== 9) {
+    fails.push(`${shot.id} v7m3 li-xi-unlocks ${(tet.unlocks || []).length} != 9 envelopes`);
+  }
+  const sum = tourSummary(scene);
+  if (sum.starsTotal !== 14 || sum.starsMax !== 15 || sum.at !== TOUR_STOPS.length - 1) {
+    fails.push(`${shot.id} v7m3 tour-progress stars ${sum.starsTotal}/${sum.starsMax} at ${sum.at}, want 14/15 at Hội An final`);
+  }
+  const wantSignatures = ['Lotus Draw', 'Smoke Freeze', 'Jade Raise', 'River Takeout',
+    'Pine Guard', 'Pearl Tick', 'Drum Double', 'Lacquer Corner'];
+  const gotSignatures = RIVAL_SKIPS.map((skip) => skip.signature && skip.signature.name);
+  if (JSON.stringify(gotSignatures) !== JSON.stringify(wantSignatures)) {
+    fails.push(`${shot.id} v7m3 signatures ${gotSignatures.join(', ')} != ${wantSignatures.join(', ')}`);
+  }
+}
+
+// v7-M5 impact juice + shot grade + bilingual commentator: the
+// replay shot records the gold-leaf burst, motion streaks, the
+// earned grade toast and the caster bubble; other shots stay clean.
+function checkV7M5(shot, layout, boxes, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const need = [
+    ['gold-leaf-burst', 60, 40],
+    ['motion-streaks', 40, 20],
+    ['shot-grade-toast', 240, 40],
+    ['commentary-bubble', 240, 32],
+    ['caster-avatar', 24, 24],
+  ];
+  if (shot.kind !== 'replay') {
+    for (const kind of ['shot-grade-toast', 'commentary-bubble']) {
+      if (kindBox(mainBoxes, kind)) {
+        fails.push(`${shot.id} v7m5 ${kind}-clutter recorded on ${shot.kind}, want replay/live only (F6/F7)`);
+      }
+    }
+    return;
+  }
+  for (const [kind, minW, minH] of need) {
+    const box = kindBox(mainBoxes, kind);
+    if (!box) {
+      fails.push(`${shot.id} v7m5 ${kind}-missing no '${kind}' box recorded in main.boxes (F6/F7 replay)`);
+      continue;
+    }
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    if (w < minW - 0.6 || h < minH - 0.6) {
+      fails.push(`${shot.id} v7m5 ${kind}-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(box)} want >= ${minW}x${minH}`);
+    }
+    if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m5 ${kind}-outside-frame ${boxText(box)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
+  }
+  const burst = kindBox(mainBoxes, 'gold-leaf-burst');
+  const ice = kindBoxAny(mainBoxes, V7_ICE_KINDS);
+  if (burst && ice && !intersectsBox(burst, ice)) {
+    fails.push(`${shot.id} v7m5 gold-leaf-burst-off-ice ${boxText(burst)} does not overlap the ice ${boxText(ice)}`);
+  }
+  const scene = sceneFor('replay', fails);
+  if (!scene) return;
+  const removed = scene.analysis && scene.analysis.removed;
+  if (!(removed >= 2)) {
+    fails.push(`${shot.id} v7m5 replay-removed ${removed} want >= 2 simulated removals earning the toast`);
+  }
+  if (!scene.shotToast || scene.shotToast.text !== 'S \u00b7 CLEAN DOUBLE') {
+    fails.push(`${shot.id} v7m5 toast-text "${scene.shotToast && scene.shotToast.text}" want "S \u00b7 CLEAN DOUBLE" earned by removed=${removed}`);
+  }
+  const flakes = scene.juice && scene.juice.flakes ? scene.juice.flakes.length : 0;
+  if (flakes < 20 || flakes > 30) {
+    fails.push(`${shot.id} v7m5 gold-flakes ${flakes} want 20-30 rotating quads (F6)`);
+  }
+  if (!Array.isArray(scene.streaks) || scene.streaks.length < 2) {
+    fails.push(`${shot.id} v7m5 streaks ${(scene.streaks || []).length} want >= 2 motion streaks (F6)`);
+  }
+  const call = scene.commentaryCall;
+  if (!call || call.kind !== 'double' || !call.vi || !call.en || !call.text.includes('\u00b7')) {
+    fails.push(`${shot.id} v7m5 commentary-call ${JSON.stringify(call)} want a bilingual double line (F7)`);
+  }
+  if (!Array.isArray(COMMENTARY_LINES) || COMMENTARY_LINES.length < 40
+    || COMMENTARY_LINES.some((line) => !line.vi || !line.en || !line.kind)) {
+    fails.push(`${shot.id} v7m5 commentary-bank ${(COMMENTARY_LINES || []).length} lines want >= 40 bilingual (F7)`);
+  }
+}
+
+
+// ---------------------------------------------------------------------
+// v7-M6 gates (spec F9 readability + F10 real gates). Everything
+// here reads measured records: layout.texts cap heights from
+// theme.js text(), recorded box geometry / non-background ratios,
+// recorded stones and figure body metrics. See the header contract.
+// ---------------------------------------------------------------------
+
+function checkV7M6(shot, layout, boxes, fails) {
+  const main = (layout && layout.main) || {};
+  const stones = Array.isArray(main.stones) ? main.stones : [];
+  const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
+  const rawBoxes = Array.isArray(boxes) ? boxes : [];
+
+  // ---- F10 presence: real box area in frame, painted ratio ----
+  const presence = {
+    cover: [
+      ['swept-dry-legend', ['label-swept-dry-legend', 'swept-dry-legend', 'legend'], 120, 28],
+      ['inlay-legend', ['inlay-legend'], 160, 20],
+      ['control-hint', ['control-hint', 'hint', 'hud-hint'], 120, 18],
+      ['inlay-patch', null, 24, 16],
+      ['house-cam', V7_CAM_KINDS, 220, 140],
+    ],
+    aim: [
+      ['forecast-fan', ['forecast-fan'], 200, 120],
+      ['forecast-label', ['forecast-label'], 160, 18],
+    ],
+    replay: [
+      ['house-cam', V7_CAM_KINDS, 220, 140],
+    ],
+    cup: [
+      ['tour-map', ['tour-map'], 240, 400],
+    ],
+  }[shot.kind] || [];
+  for (const [name, kinds, minW, minH] of presence) {
+    const raw = rawBoxes.find((box) => box && (kinds
+      ? kinds.includes(box.kind)
+      : String(box.kind || '').includes('inlay-patch')));
+    const box = raw ? normBox(raw) : null;
+    if (!box) {
+      fails.push(`${shot.id} v7m6 ${name}-missing no '${name}' box recorded (F10 presence; noteBox kind '${name}')`);
+      continue;
+    }
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    if (!(w * h > 0) || w < minW - 0.6 || h < minH - 0.6) {
+      fails.push(`${shot.id} v7m6 ${name}-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(box)} want >= ${minW}x${minH} with area > 0 (F10)`);
+    }
+    if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m6 ${name}-outside-frame ${boxText(box)} want inside ${FRAME_W}x${FRAME_H} (F10)`);
+    }
+    const ratioRaw = [raw.nonBgRatio, raw.nonBg, raw.nonBackgroundRatio]
+      .find((value) => Number.isFinite(value));
+    if (ratioRaw != null) {
+      const ratio = ratioRaw > 1 ? ratioRaw / 100 : ratioRaw;
+      if (!(ratio > 0.005 && ratio <= 1)) {
+        fails.push(`${shot.id} v7m6 ${name}-nonbg non-background ratio ${ratio} ${boxText(box)} want 0.005 < ratio <= 1, painted content not a blank box (F10)`);
+      }
+    }
+  }
+
+  // ---- F10 hack: thrower + stone measured against the hack ----
+  if (shot.kind === 'aim') {
+    const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+    const hackBox = kindBoxAny(rawBoxes,
+      ['hack', 'hack-marker', 'hack-centre', 'hack-center', 'hack-point']);
+    const hackLabel = kindBox(rawBoxes, 'label-hack');
+    if (!hackBox && !hackLabel) {
+      fails.push(`${shot.id} v7m6 hack-missing no hack box recorded on aim (noteBox kind 'hack' at the footholds, F10)`);
+    }
+    const aimStart = ((paths && paths.aim) || []).map(pointOf).filter(Boolean)[0];
+    const hack = hackBox
+      ? [(hackBox.l + hackBox.r) / 2, (hackBox.t + hackBox.b) / 2]
+      : aimStart || null;
+    if (hack && stoneD > 0) {
+      let nearest = null;
+      let best = Infinity;
+      for (const stone of stones) {
+        const dist = Math.hypot(stone.x - hack[0], stone.y - hack[1]);
+        if (dist < best) { best = dist; nearest = stone; }
+      }
+      if (!nearest || best > 0.5 * stoneD + 0.6) {
+        fails.push(`${shot.id} v7m6 hack-stone ${nearest ? `${nearest.team}@${nearest.x},${nearest.y}` : 'none'} is ${best === Infinity ? '?' : best.toFixed(1)}px from hack ${hack[0].toFixed(1)},${hack[1].toFixed(1)}, want <= 0.5D ${(0.5 * stoneD).toFixed(1)} (F10)`);
+      } else if (layout.thrower && nearest.team !== layout.thrower) {
+        fails.push(`${shot.id} v7m6 hack-stone-team ${nearest.team} stone at the hack, thrower is ${layout.thrower} (F10)`);
+      }
+      const throwerRaw = rawBoxes.find((box) => box
+        && (box.kind === 'figure-thrower' || box.kind === 'figure-thrower-body'));
+      const thrower = throwerRaw ? normBox(throwerRaw) : null;
+      if (!thrower) {
+        fails.push(`${shot.id} v7m6 hack-thrower-missing no figure-thrower body box recorded on aim (F10)`);
+      } else {
+        const cx = (thrower.l + thrower.r) / 2;
+        const cy = (thrower.t + thrower.b) / 2;
+        const dist = Math.hypot(cx - hack[0], cy - hack[1]);
+        if (dist > 1.8 * stoneD + 0.6) {
+          fails.push(`${shot.id} v7m6 hack-thrower thrower centre ${cx.toFixed(1)},${cy.toFixed(1)} is ${dist.toFixed(1)}px from hack ${hack[0].toFixed(1)},${hack[1].toFixed(1)}, want <= 1.8D ${(1.8 * stoneD).toFixed(1)} (F10)`);
+        }
+      }
+    }
+  }
+
+  // ---- F10 player proportions from the recorded body boxes ----
+  if (shot.kind !== 'cup') {
+    const bodies = rawBoxes.filter((box) => box
+      && /^figure-(sweeper|skip|thrower)(-body)?$/.test(box.kind || ''));
+    if (!bodies.length) {
+      fails.push(`${shot.id} v7m6 figure-body-missing no figure-<role> body boxes recorded (F10 proportions)`);
+    }
+    for (const raw of bodies) {
+      const box = normBox(raw);
+      const shoulder = metricOf(raw, FIGURE_METRIC_ALIASES.shoulder);
+      const torso = metricOf(raw, FIGURE_METRIC_ALIASES.torso);
+      const waist = metricOf(raw, FIGURE_METRIC_ALIASES.waist);
+      const stoneD = metricOf(raw, ['stoneD', 'stoneDiameter'])
+        || (stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : null);
+      if (!box || !(shoulder > 0) || torso == null || waist == null) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-metrics body ${box ? boxText(box) : 'unparsed'} shoulder ${shoulder} torso ${torso} waist ${waist}, want recorded shoulderW/torsoLength/waist on the body box (F10)`);
+        continue;
+      }
+      if (torso / shoulder < 1.0 - 0.02) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-torso torso ${torso.toFixed(1)} / shoulder ${shoulder.toFixed(1)} = ${(torso / shoulder).toFixed(2)}, want >= 1.0 (F10)`);
+      }
+      if (waist / shoulder > 0.8 + 0.02) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-waist waist ${waist.toFixed(1)} / shoulder ${shoulder.toFixed(1)} = ${(waist / shoulder).toFixed(2)}, want <= 0.8 (F10)`);
+      }
+      if (stoneD > 0 && (shoulder / stoneD < 1.5 - 0.02 || shoulder / stoneD > 1.7 + 0.02)) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-shoulder shoulder ${shoulder.toFixed(1)} / stoneD ${stoneD.toFixed(1)} = ${(shoulder / stoneD).toFixed(2)}, want 1.5-1.7 (F10)`);
+      }
+    }
+  }
+
+  // ---- F9 drawn cap heights, measured on the cover ----
+  if (shot.kind !== 'cover') return;
+  const texts = (Array.isArray(layout.texts) ? layout.texts
+    : Array.isArray(main.texts) ? main.texts : [])
+    .filter((entry) => entry && typeof entry.value === 'string' && entry.value
+      && Number.isFinite(entry.size) && Number.isFinite(entry.capH)
+      && Number.isFinite(entry.x) && Number.isFinite(entry.y));
+  if (texts.length < 20) {
+    fails.push(`${shot.id} v7m6 texts-missing ${texts.length} measured text record(s) in layout.texts, want >= 20 from theme.js text() (value/size/capH/x/y, F9); recapture with the measuring painter`);
+    return;
+  }
+  const anchorIn = (entry, box) => !!box
+    && entry.x >= box.l - 2 && entry.x <= box.r + 2
+    && entry.y >= box.t - 2 && entry.y <= box.b + 2;
+  const gateCap = (name, entries, want, minCount) => {
+    if (entries.length < minCount) {
+      fails.push(`${shot.id} v7m6 ${name}-texts ${entries.length} measured ${name} text(s) recorded, want >= ${minCount} (F9)`);
+    }
+    for (const entry of entries) {
+      const ratio = entry.capH / entry.size;
+      if (!(ratio >= 0.45 && ratio <= 1.35)) {
+        fails.push(`${shot.id} v7m6 ${name}-cap-implausible "${entry.value}" capH ${entry.capH} at ${entry.size}px font (ratio ${ratio.toFixed(2)}), want a measured glyph ascent 0.45-1.35x size (diacritics) (F9/F10)`);
+      } else if (entry.capH < want - 0.5) {
+        fails.push(`${shot.id} v7m6 ${name}-cap "${entry.value}" drawn cap height ${entry.capH.toFixed(1)}px at ${entry.size}px font @${entry.x},${entry.y}, want >= ${want} (F9, cover x0.6)`);
+      }
+    }
+  };
+
+  const ribbon = kindBox(rawBoxes, 'ribbon');
+  const ribbonTexts = texts.filter((entry) => anchorIn(entry, ribbon));
+  for (const value of ['FULL SHEET', 'HACK', 'HOG', 'HOUSE']) {
+    if (!ribbonTexts.some((entry) => entry.value === value)) {
+      fails.push(`${shot.id} v7m6 ribbon-text-missing "${value}" not measured inside the ribbon box (F9)`);
+    }
+  }
+  gateCap('ribbon', ribbonTexts, 14, 5);
+
+  const panel = v7Box(rawBoxes, V7_PANEL_KINDS);
+  const panelTexts = texts.filter((entry) => anchorIn(entry, panel));
+  const callCards = kindBoxes(rawBoxes, 'call-card');
+  const graph = kindBox(rawBoxes, 'win-graph');
+  const isWin = (entry) => (/^WIN\s*\d+%$/.test(entry.value) || /^\d+%$/.test(entry.value))
+    && (callCards.some((card) => anchorIn(entry, card)) || anchorIn(entry, graph));
+  const isTitle = (entry) => /^(CALLS\b.*|DRAW|TAKEOUT|FREEZE|GUARD|DOUBLE|RAISE|HIT & ROLL|COME-AROUND|WIN % BY END)$/.test(entry.value.trim())
+    || /READS YOU$/.test(entry.value.trim());
+  gateCap('panel-title', panelTexts.filter(isTitle), 15, 6);
+  gateCap('win-pct', panelTexts.filter(isWin), 18, 4);
+  gateCap('panel-subtitle',
+    panelTexts.filter((entry) => !isTitle(entry) && !isWin(entry)), 13, 6);
+
+  const legendTexts = texts.filter((entry) => entry.value === 'SWEPT'
+    || entry.value === 'UNSWEPT'
+    || (entry.value.includes('+GLIDE') && entry.value.includes('+CURL')));
+  gateCap('legend', legendTexts, 13, 3);
+
+  const strip = kindBox(rawBoxes, 'feature-strip');
+  gateCap('feature-chip', texts.filter((entry) => anchorIn(entry, strip)), 13, 4);
+}
+
+// v7-M4 lacquer inlay ice: the cover (end 8) records an inlay patch
+// on the ice and the legend explaining pearl vs eggshell; the staged
+// cover scene derives both tile kinds and an end-2 state none. See
+// the header recording contract.
+function checkV7M4(shot, layout, boxes, fails) {
+  if (shot.kind !== 'cover') return;
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const kindOf = (box) => String((box && box.kind) || '').toLowerCase();
+  const patchRaw = mainBoxes.filter((box) => kindOf(box).includes('inlay')
+    && !/legend|key|label/.test(kindOf(box)));
+  const legendRaw = mainBoxes.filter((box) => kindOf(box).includes('inlay')
+    && /legend|key/.test(kindOf(box)));
+  const patches = patchRaw.map(normBox).filter(Boolean);
+  const legends = legendRaw.map(normBox).filter(Boolean);
+
+  if (!patches.length) {
+    fails.push(`${shot.id} v7m4 inlay-patch-missing no 'inlay-patch' box recorded in main.boxes (pearl/eggshell patch on the cover ice)`);
+  } else {
+    const ice = kindBoxAny(mainBoxes, V7_ICE_KINDS) || normBox(layout && layout.sheet);
+    const readable = patches.some((patch) => patch.r - patch.l >= 12 - 0.6 && patch.b - patch.t >= 8 - 0.6);
+    if (!readable) {
+      fails.push(`${shot.id} v7m4 inlay-patch-size ${patches.map(boxText).join(' ')} want a patch at least 12x8`);
+    }
+    for (const patch of patches) {
+      if (patch.l < -0.6 || patch.t < -0.6 || patch.r > FRAME_W + 0.6 || patch.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m4 inlay-patch-outside-frame ${boxText(patch)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+    }
+    if (ice && !patches.some((patch) => intersectsBox(patch, ice))) {
+      fails.push(`${shot.id} v7m4 inlay-patch-off-ice ${patches.map(boxText).join(' ')} none overlaps the ice ${boxText(ice)}`);
+    }
+    checkInlayKindPair(shot, patchRaw, 'inlay-patch', fails);
+  }
+
+  if (!legends.length) {
+    fails.push(`${shot.id} v7m4 inlay-legend-missing no 'inlay-legend' box recorded in main.boxes (pearl/eggshell legend on the cover)`);
+  } else {
+    const readable = legends.some((legend) => legend.r - legend.l >= 48 - 0.6 && legend.b - legend.t >= 14 - 0.6);
+    if (!readable) {
+      fails.push(`${shot.id} v7m4 inlay-legend-size ${legends.map(boxText).join(' ')} want a legend at least 48x14`);
+    }
+    for (const legend of legends) {
+      if (legend.l < -0.6 || legend.t < -0.6 || legend.r > FRAME_W + 0.6 || legend.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m4 inlay-legend-outside-frame ${boxText(legend)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+    }
+    checkInlayKindPair(shot, legendRaw, 'inlay-legend', fails);
+  }
+
+  // Staged cover is end 8: its derived inlay carries both kinds,
+  // and the same scene rewound to end 2 derives none.
+  const scene = sceneFor('cover', fails);
+  if (!scene) return;
+  try {
+    const tilesOf = (raw) => (Array.isArray(raw) ? raw : raw && Array.isArray(raw.tiles) ? raw.tiles : null);
+    const kindName = (tile) => {
+      if (!tile || typeof tile !== 'object') return null;
+      for (const value of Object.values(tile)) {
+        if (typeof value !== 'string') continue;
+        const text = value.toLowerCase();
+        if (text.includes('pearl')) return 'pearl';
+        if (text.includes('egg')) return 'eggshell';
+      }
+      return null;
+    };
+    const coverTiles = tilesOf(inlayTilesForState(scene));
+    const coverKinds = new Set((coverTiles || []).map(kindName));
+    if (!coverTiles || !coverKinds.has('pearl') || !coverKinds.has('eggshell')) {
+      fails.push(`${shot.id} v7m4 inlay-scene-kinds cover end ${scene.end} derived ${coverTiles ? coverTiles.length : 'no'} tile(s) kinds ${[...coverKinds].join(',') || 'none'}, want pearl+eggshell`);
+    }
+    const { inlayTiles: stagedTiles, ...earlyScene } = scene;
+    void stagedTiles;
+    earlyScene.end = 2;
+    const earlyTiles = tilesOf(inlayTilesForState(earlyScene));
+    if (!earlyTiles || earlyTiles.length !== 0) {
+      fails.push(`${shot.id} v7m4 inlay-scene-end2 derived ${earlyTiles ? earlyTiles.length : 'no'} tile(s), want 0 before end 3`);
+    }
+  } catch (err) {
+    fails.push(`${shot.id} v7m4 inlay-scene-error ${err && err.message ? err.message : err}`);
+  }
+}
+
+// Generic 'inlay-patch'/'inlay-legend' boxes pass as-is; once the
+// painter records kind-specific boxes, both kinds must be present.
+function checkInlayKindPair(shot, rawBoxes, canonical, fails) {
+  const kinds = rawBoxes.map((box) => String((box && box.kind) || '').toLowerCase());
+  const mentions = (word) => kinds.some((kind) => kind.includes(word));
+  if ((mentions('pearl') || mentions('egg')) && !(mentions('pearl') && mentions('egg'))) {
+    fails.push(`${shot.id} v7m4 ${canonical}-kinds recorded [${kinds.join(', ')}] want both pearl and eggshell ${canonical} boxes`);
+  }
+}
+
 function checkFigureProportions(shot, layout, stones, boxes, fails) {
   const parts = figureParts(shot, boxes, []);
   const records = figureMetricRecords(layout);
@@ -1537,7 +2237,8 @@ function checkCoverChrome66(shot, layout, labels, boxes, paths, contractLive, fa
 
   // Legend: one generic legend record, or swept + dry pieces, or a
   // text record naming both SWEPT and DRY.
-  const legendKinds = kindHit(/legend/);
+  // The v7-M4 inlay legend is not the SWEPT/DRY legend.
+  const legendKinds = kindHit(/legend/).filter((kind) => !kind.includes('inlay'));
   const legendKeys = keyHit(/legend/i);
   const sweptPiece = legendKinds.some((kind) => /swept/.test(kind))
     || legendKeys.some((entry) => /swept/i.test(entry.key) && truthyRecorded(entry.value));
@@ -1633,7 +2334,7 @@ function checkWinConsistency(shot, layout, boxes, fails) {
     }
     add('graph', winField(box));
   }
-  for (const box of boxes.filter((entry) => ['hud', 'win-hud', 'hud-win', 'hud-bar', 'bottom-hud']
+  for (const box of boxes.filter((entry) => ['hud', 'win-hud', 'hud-win', ...V7_BOTTOM_KINDS]
     .includes(entry && entry.kind))) {
     add('hud', winField(box));
   }
@@ -1918,9 +2619,12 @@ function stonePairs(shot, stones, fails) {
   }
 }
 
-function labelHits(shot, labels, stones, ghost, fails) {
+function labelHits(shot, labels, stones, ghost, chrome, fails) {
   for (let i = 0; i < labels.length; i++) {
     if (ghost && sameBox(labels[i], ghost)) continue;
+    // Text inside the house cam / panel / bottom bar paints on the
+    // overlay, never on the stone underneath it.
+    if (chromeIndexOf(labels[i], chrome || []) >= 0) continue;
     for (let j = 0; j < stones.length; j++) {
       if (boxDisc(labels[i], stones[j])) {
         fails.push(`${shot} label-overlap ${boxText(labels[i])} stone ${stones[j].team}@${stones[j].x},${stones[j].y}`);
@@ -1992,7 +2696,8 @@ function occupancyBoxes(layout) {
   pushBoxes(boxes, (Array.isArray(main.boxes) ? main.boxes : []).filter((box) => {
     const kind = (box && box.kind) || '';
     return !['visible-ice', 'board', 'board-reserve', 'ribbon',
-      'right-panel', 'analysis-panel', 'feature-strip'].includes(kind);
+      'right-panel', 'analysis-panel', 'feature-strip',
+      ...V7_BOTTOM_KINDS].includes(kind);
   }));
   const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
   const names = Object.keys(paths);
@@ -2155,15 +2860,19 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
       'sweeper-shoulder', 'skip-shoulder', 'thrower-shoulder',
       'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
       'trial-card', 'cup-ladder', 'cup-stats',
-      'ribbon', 'visible-ice', 'board-reserve', 'story-banner', 'right-panel',
+      'ribbon', 'visible-ice', 'ice-rect', 'house-cam-house', 'board-reserve', 'story-banner', 'right-panel',
       'call-card', 'read-card', 'win-graph', 'progress-row', 'feature-strip',
+      ...V7_PANEL_KINDS, ...V7_CAM_KINDS, ...V7_BOTTOM_KINDS, ...V7_TAG_KINDS,
       'figure-sweeper-arm', 'figure-skip-arm', 'figure-thrower-arm',
       'figure-sweeper-hand', 'figure-skip-hand', 'figure-thrower-hand',
       'figure-sweeper-handle', 'figure-skip-handle', 'figure-thrower-handle',
       'sweeper-arm', 'skip-arm', 'thrower-arm',
       'sweeper-hand', 'skip-hand', 'thrower-hand',
       'sweeper-handle', 'skip-handle', 'thrower-handle'];
-    const overlays = labels.map((box) => ({ box, what: 'label' }))
+    const chrome = v7ChromeBoxes(boxes);
+    const overlays = labels
+      .filter((box) => chromeIndexOf(box, chrome) < 0)
+      .map((box) => ({ box, what: 'label' }))
       .concat(boxes.filter((box) => {
         const kind = (box && box.kind) || '';
         // People are not labels: every figure part (body, torso,
@@ -2173,6 +2882,9 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
         // paint under the stones by design.
         return !structural.includes(kind) && !kind.startsWith('figure-')
           && !kind.startsWith('lane-')
+          // v7-M4 inlay patches are ice decoration painted under the
+          // stones, like the lane ribbons, not house labels.
+          && !kind.startsWith('inlay-patch')
           // v6.6 chrome under the stones / in the HUD, not house labels.
           && !/legend|hint|memory/.test(kind);
       }).map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
@@ -2364,8 +3076,8 @@ function checkReplayC(shot, sheet, labels, boxes, paths, fails) {
 }
 
 function checkCupC(shot, boxes, fails) {
-  if (!kindBoxAny(boxes, ['cup-ladder'])) {
-    fails.push(`${shot.id} C cup-ladder-missing 8-skip ladder not recorded`);
+  if (!kindBoxAny(boxes, ['tour-map'])) {
+    fails.push(`${shot.id} C tour-map-missing Vietnam tour map not recorded`);
   }
   if (!kindBoxAny(boxes, ['cup-stats'])) {
     fails.push(`${shot.id} C cup-stats-missing stat block not recorded`);
@@ -2375,7 +3087,7 @@ function checkCupC(shot, boxes, fails) {
   const ladder = (scene.cup && scene.cup.ladder) || [];
   const halls = new Set(ladder.map((row) => row.hall));
   if (ladder.length !== 8) fails.push(`${shot.id} C cup-ladder-rows ${ladder.length} != 8 skips`);
-  if (halls.size !== 4) fails.push(`${shot.id} C cup-halls ${halls.size} != 4 halls`);
+  if (halls.size !== 5) fails.push(`${shot.id} C cup-stops ${halls.size} != 5 tour stops`);
   const tally = scene.tally || {};
   const drawPct = tally.draws ? Math.round((100 * tally.drawGood) / tally.draws) : 0;
   const progress = scene.progress || {};
@@ -2807,6 +3519,7 @@ function checkM4(shot, layout, fails) {
   for (const n of ['scoreboard', 'call-card', 'legend', 'hint-bar'])
     if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
+  if (shot.kind === 'cup' && !names.has('vietnam-tour-map')) fails.push('4-cup 3d-ui-missing vietnam-tour-map');
   const card = ui.find((r) => r.name === 'call-card');
   if (card && card.w > 238) fails.push(`${shot.id} 3d-call-card-width ${card.w} > 238`);
   if (card && (shot.kind === 'cover' || shot.kind === 'replay') && card.y < 276)
@@ -2968,10 +3681,14 @@ function checkM5Pixels(shot, layout, jpg, fails) {
     }
     // Every visible stone carries its team handle colour at its
     // recorded screen position, more of it than the other team's.
+    // The box hugs the handle (above the stone centre): the v7 cover
+    // clusters stones in the house and parks a sweeper beside one, so
+    // a +-16 px box counted neighbouring handles, house rings and
+    // jackets instead of this stone's handle.
     const visible = (layout.stones || []).filter((st) => st.screen && !st.screen.behind
       && st.screen.x >= 0 && st.screen.x <= FRAME_W && st.screen.y >= 0 && st.screen.y <= FRAME_H);
     for (const st of visible) {
-      const box = { x0: st.screen.x - 16, y0: st.screen.y - 16, x1: st.screen.x + 16, y1: st.screen.y + 16 };
+      const box = { x0: st.screen.x - 10, y0: st.screen.y - 14, x1: st.screen.x + 10, y1: st.screen.y + 2 };
       const red = countIn(box, isRed).n;
       const jade = countIn(box, isJade).n;
       const mine = st.team === 'bach' ? jade : red;

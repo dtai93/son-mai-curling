@@ -1,15 +1,16 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
-import { winSeries } from './commentary.js';
+import { commentaryForEvent, winSeries } from './commentary.js';
+import { gradeShotToast, spawnGoldLeafBurst } from './impact-juice-gold-leaf.js';
 import { SHEET } from './config.js';
 import { hallById } from './data-skips.js';
-import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulatePlanOutcomes } from './forecast.js';
-import { seedLane } from './lacquer-lanes.js';
-import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
+import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { seedLane } from './lacquer-lanes-remember-every-path.js';
+import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics-sim.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
-import { analyzePlayerHabits, chooseAiShot } from './skip-ai.js';
-import { createLacquerCup, cupSkipId } from './tournament.js';
+import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
+import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -72,6 +73,10 @@ export function createMatch(seed, mode) {
     lanesUsed: 0,
     shotHits: 0,
     marks: [],
+    juice: null,
+    shotToast: null,
+    commentaryCall: null,
+    streaks: [],
     replayBar: null,
     hitSpeed: 0,
     winningCall: '',
@@ -84,6 +89,18 @@ export function createMatch(seed, mode) {
     match.personality = cupSkipId(match.cup);
   }
   return match;
+}
+
+/** v7-M2 hall art identity per shot (cover Đà Lạt, aim Hà Nội,
+ * replay Huế, cup Cửu Long), art-only: hallArtId/hallBadge drive
+ * halls-art.js via render.js and never feed physics. The physics
+ * hall stays whatever panelState priced the staged plan/forecast/
+ * win% numbers on (Đà Lạt for aim/cover/replay); switching
+ * state.hallId to the art hall would reprice those numbers and
+ * break the staged geometry claims in the builders below. */
+function hallArt(state, id, badge) {
+  state.hallArtId = id;
+  state.hallBadge = badge;
 }
 
 export function buildShotScene(name, seed) {
@@ -187,6 +204,9 @@ function buildAim(state) {
   state.rivalRead = analyzePlayerHabits(state);
   state.rivalName = 'KHÓI';
   state.hallId = 'da-lat'; // panelState re-asserts hall/hallName below
+  // Art hall is Hà Nội; physics hall stays Đà Lạt (plan cards,
+  // landing forecast and win% below are priced on Đà Lạt ice).
+  hallArt(state, 'ha-noi', 'Hà Nội');
   const freezePlan = simulatePlanOutcomes(state).find((plan) => plan.id === 'freeze');
   state.planOutcomes = [
     {
@@ -203,6 +223,10 @@ function buildAim(state) {
     },
   ];
   state.selectedPlanId = state.callId;
+  // v7-M1 landing forecast: 48-sample Monte Carlo of this exact
+  // aim/weight/spin on this house, fixed seed so the aim shot's
+  // heat fan, contours, label and plan-card % are deterministic.
+  state.landingForecast = simulateLandingForecast(state, { seed: 7 });
   state.broomStyleId = 'gold-leaf';
   // v6.2 F2: DRY -> GUARD tag lives on aim (render.js paintDryTag).
   state.dryTag = true;
@@ -229,21 +253,31 @@ function buildSweep(state) {
   state.lastStone = true;
   state.stonesThrown = 15;
   state.callId = 'come';
-  state.weight = 0.27;
-  state.aimY = 1.1;
+  // v7-M0 G2 staging: the delivery freezes RIDING THROUGH the
+  // Gold-Jade Knot on the lacquer lane near frame centre (world
+  // 32.85, screen ~(535, 395) in the G1 cover camera), not in an
+  // empty corner. Weight/aim/sweep searched against the real
+  // physics: swept (0.30 heat) ends 36.18, -0.11 (27 cm from the
+  // tee, inside the 4-ft ring); unswept dies at 33.45, -0.40.
+  // Aim/weight tuned at v7-M0 integration so the dry guard sits
+  // low enough (y -0.39) for both sweepers' brushes and handles
+  // to clear it while the delivery rides the knot.
+  state.weight = 0.32;
+  state.aimY = 1.2;
   state.spin = -1;
   state.personality = 'mai';
-  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
+  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0 });
+  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0.3 });
   // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
-  // (y = yOnPath(previewDry, x) = -0.45 at x 31.60, before the dry stone
-  // would stop at 31.66), so the full dashed dry curve from the hack
-  // terminates smoothly at the guard with no L-hook. The swept line at
-  // the guard's x is y 0.30: 0.75 m (85 px at 113 px/m) above the guard
-  // centre, curving around its upper side into the button (swept end
-  // 36.02, 0.01). Full swept-path screen bow is ~45 px, dry-path sag
-  // ~55 px. House ring stones all clear the swept line by >= 0.92 m;
-  // centres stay at least a stone-diameter apart on screen.
-  const guardX = 31.60;
+  // (y = yOnPath(previewDry, x) = -0.39 at x 33.40, before the dry
+  // stone would stop at 33.45), so the white dashed unswept curve
+  // terminates smoothly at the guard. The swept line at the guard's
+  // x is y 0.17: 0.56 m (61 px at 109 px/m) above the guard centre,
+  // curving around its upper side into the house. The gold swept /
+  // white unswept lines diverge by ~0.46 m at the delivery stone.
+  // House ring stones all clear the swept line; centres stay at
+  // least a stone-diameter apart on screen.
+  const guardX = 33.40;
   const resting = [
     rest(1, 'hong', 37.37, 0, 0.4),
     rest(2, 'bach', 36.923, 1.003, 0.2),
@@ -253,10 +287,10 @@ function buildSweep(state) {
     rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
     rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
-  // Delivery freezes at x 30.82 doing ~1.0 m/s, 0.78 m short of the
-  // guard, so both sweepers bracket it clear of the guard and the house
-  // edge instead of cramming onto the ring or the left ice edge.
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, guardX - 0.78);
+  // Delivery freezes at x 32.85 on the knot (see lanes below),
+  // 0.55 m short of the guard, both sweepers bracketing it clear of
+  // the guard and the house edge.
+  const ride = rideSwept(resting, 1.2, 0.32, -1, 0.3, guardX - 0.55);
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call
@@ -269,7 +303,7 @@ function buildSweep(state) {
   state.particles = [];
   state.impacts = [];
   state.sweeping = true;
-  state.sweepHeat = 0.48;
+  state.sweepHeat = 0.3;
   state.sweepClock = ride.hogSweep;
   state.yHog = ride.yHog;
   state.shotLog = [
@@ -277,19 +311,24 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  // v6.6: living lacquer memory VISIBLE on the cover. One gold hong
-  // lane + one jade bach lane crossing at (32.4, -1.27), inside the
-  // zoomed cover view (x 28.85..38.62), soft ribbons under the
-  // house stones and >= 1 m clear of the delivery path / brush
-  // swath (which run at y >= 0): one Gold-Jade Knot with its glow.
-  // Hong's lane is fresh and strong (laid this end, swept hard),
-  // Bach's is a 4-end-old whisper: lane ownership 74/26 prices into
-  // the plan simulation and makes COME-AROUND the best call.
+  // v7-M0 G2: the signature mechanic IS the focal point. Hong's
+  // fresh lacquer lane follows the real swept trajectory itself
+  // (sampled from previewWet, x 30.0..35.4), so the moving stone is
+  // visibly RIDING the red-gold band; Bach's 4-end-old jade lane
+  // crosses it exactly at the delivery stone (32.85, ~0.30), one
+  // glowing Gold-Jade Knot under the stone near frame centre.
+  // Lane ownership stays 74/26 (strength 1.0 vs 0.35), pricing
+  // into the plan simulation as before.
+  const lanePts = [];
+  for (let lx = 30.0; lx <= 35.41; lx += 0.6) {
+    lanePts.push({ x: +lx.toFixed(2), y: +yOnPath(previewWet, lx).toFixed(3) });
+  }
   state.lanes = [
-    seeded(31, 'hong', bend(29.2, -1.02, 35.6, -1.68, 0.08), 0, 1.0),
-    seeded(32, 'bach', bend(29.2, -1.68, 35.6, -1.02, 0.08), 4, 0.35),
+    seeded(31, 'hong', lanePts, 0, 1.0),
+    seeded(32, 'bach', bend(30.0, 1.22, 35.6, -0.78, 0), 4, 0.35),
   ];
-  state.knots = [{ x: 32.4, y: -1.27, boost: 0.22 }];
+  const knotY = yOnPath(previewWet, guardX - 0.55);
+  state.knots = [{ x: guardX - 0.55, y: +knotY.toFixed(3), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -323,7 +362,7 @@ function buildSweep(state) {
   state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
   state.storyBanner = 'LAST STONE · COME-AROUND FOR THE CUP';
-  state.featureStrip = 'Real curl & sweep physics · 8 skips · 4 halls · 12 trials · Living lacquer memory · Khói reads you';
+  state.featureStrip = '8 SKIPS · 4 HALLS · 12 TRIALS · KHÓI READS YOU';
   // KHÓI READS YOU card: same seeded habit sample as the aim deck,
   // read back through analyzePlayerHabits (72% out-turn, 0.75 conf).
   state.habits = {
@@ -332,6 +371,8 @@ function buildSweep(state) {
   };
   state.rivalRead = analyzePlayerHabits(state);
   state.rivalName = 'KHÓI';
+  // Cover art hall matches the Đà Lạt physics hall panelState sets.
+  hallArt(state, 'da-lat', 'Đà Lạt');
   panelState(state, true);
 }
 
@@ -430,46 +471,96 @@ function buildTakeout(state) {
     shotLogFromRest('E6-8', state.stones[0], 'draw', 0),
     shotLogFromRest('E6-9', state.stones[1], 'draw', 0),
   ];
+  // v7-M5 F6/F7: the replay freezes the collision moment. The
+  // gold-leaf burst re-spawns deterministically at the first real
+  // impact mark (seeded rng, aged 0.14s so flakes are mid-flight),
+  // streaks ride the simulated post-impact velocities, and the
+  // grade toast + caster line are earned by the simulated outcome
+  // (removed count from the physics above), never staged text.
+  // Impacts age out during the run to rest, so the burst anchors
+  // on the recorded impact marks; streak directions come from the
+  // simulated flight tracks through those marks.
+  const firstMark = state.marks[0];
+  if (firstMark) {
+    spawnGoldLeafBurst(state,
+      { x: firstMark.x, y: firstMark.y, power: Math.min(2.2, state.hitSpeed || 1.6) },
+      mulberry32((state.seed || 1) * 7919 + 5));
+    if (state.juice) state.juice.age = 0.14;
+  }
+  state.streaks = [];
+  const deliveryFlight = (state.flights || [])
+    .filter((flight) => flight.team === 'hong')
+    .sort((a, b) => (b.points || []).length - (a.points || []).length)[0];
+  for (const flight of state.flights || []) {
+    const pts = flight.points || [];
+    if (pts.length < 3) continue;
+    if (flight.team === 'bach') {
+      const a = pts[0];
+      const b = pts[Math.min(5, pts.length - 1)];
+      const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      state.streaks.push({
+        x: a.x, y: a.y, team: 'bach',
+        vx: ((b.x - a.x) / d) * 2.1, vy: ((b.y - a.y) / d) * 2.1,
+      });
+    } else if (firstMark && flight === deliveryFlight) {
+      let near = 0;
+      let best = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const d = Math.hypot(pts[i].x - firstMark.x, pts[i].y - firstMark.y);
+        if (d < best) { best = d; near = i; }
+      }
+      const a = pts[Math.max(0, near - 4)];
+      const d = Math.hypot(firstMark.x - a.x, firstMark.y - a.y) || 1;
+      state.streaks.push({
+        x: firstMark.x, y: firstMark.y, team: 'hong',
+        vx: ((firstMark.x - a.x) / d) * 2.4, vy: ((firstMark.y - a.y) / d) * 2.4,
+      });
+    }
+  }
+  const replayEvent = {
+    callId: 'double',
+    removed,
+    hits: sim.hitCount || state.marks.length,
+    bestCm: Math.round((state.analysis.restMeters || 9) * 100),
+    lying: afterScore.team === 'hong',
+    seed: state.seed,
+  };
+  state.shotToast = gradeShotToast(replayEvent);
+  state.commentaryCall = commentaryForEvent(replayEvent);
   state.message = 'Double takeout.';
+  state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
+  // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
+  // the staged double and its win% are priced exactly as before.
+  hallArt(state, 'hue', 'Huế');
   panelState(state, false, false);
 }
 
 function buildSummary(state) {
   state.mode = 'cup';
+  // Tết Cup 2027 played through the real bracket: five stage wins
+  // along the tour route, lì xì envelopes opening as stages fall.
   state.cup = createLacquerCup(state.seed);
-  state.cup.match = 7;
-  state.cup.results.push({
-    match: 0,
-    skip: 'mai',
-    round: 'Opening',
-    winner: 'hong',
-    hong: 7,
-    bach: 4,
-  });
-  state.cup.results.push({
-    match: 1,
-    skip: 'lan',
-    round: 'Semi-Final',
-    winner: 'hong',
-    hong: 6,
-    bach: 5,
-  });
-  // 8-skip championship ladder across the 4 lacquer halls: Hồng beat Mai
-  // (Cửu Long) and Lan (Hà Nội) to reach Khói (Huế) in the final; the
-  // other four skips fell in the earlier rounds at their halls.
-  state.cup.ladder = [
-    { skip: 'mai', name: 'MAI', hall: 'Cửu Long', result: 'W 7–4' },
-    { skip: 'lan', name: 'LAN', hall: 'Hà Nội', result: 'W 6–5' },
-    { skip: 'khoi', name: 'KHÓI', hall: 'Huế', result: 'FINAL W 6–5' },
-    { skip: 'binh', name: 'BÌNH', hall: 'Đà Lạt', result: 'OUT · SF' },
-    { skip: 'tung', name: 'TÙNG', hall: 'Cửu Long', result: 'OUT · QF' },
-    { skip: 'ngoc', name: 'NGỌC', hall: 'Hà Nội', result: 'OUT · QF' },
-    { skip: 'hung', name: 'HÙNG', hall: 'Đà Lạt', result: 'OUT · QF' },
-    { skip: 'son', name: 'SƠN', hall: 'Huế', result: 'OUT · QF' },
-  ];
+  const stageScores = [[7, 4], [6, 5], [7, 3], [6, 4], [6, 5]];
+  for (const [hong, bach] of stageScores) {
+    recordMatchResult(state.cup, { winner: 'hong', hong, bach });
+  }
+  state.tetCup = state.cup;
+  // Roster rows for the three skips outside the bracket path.
+  for (const row of state.cup.ladder) {
+    if (row.skip === 'lan') row.result = 'OUT · SF';
+    if (row.skip === 'binh') row.result = 'OUT · QF';
+    if (row.skip === 'ngoc') row.result = 'OUT · QF';
+  }
+  state.tour = { stars: [3, 3, 2, 3, 3], at: 4 };
   state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
-  state.personality = 'khoi';
+  // Cup art hall is Cửu Long, and no simulation runs after this
+  // builder, so the real hall fields can match the art safely.
+  state.hallId = 'cuu-long';
+  state.hall = hallById(state.hallId);
+  state.hallName = 'Cửu Long';
+  hallArt(state, 'cuu-long', 'Cửu Long');
+  state.personality = 'son';
   state.phase = 'over';
   state.matchFinal = true;
   state.end = 8;
@@ -511,7 +602,7 @@ function buildSummary(state) {
     bestMeters: 0.14,
     bestCall: 'come-around',
   };
-  state.message = 'Hồng Hạc wins the Lacquer Cup.';
+  state.message = 'Hồng Hạc wins the Tết Cup 2027 at Hội An.';
   state.broomPhase = 0.4;
 }
 

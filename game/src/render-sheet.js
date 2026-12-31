@@ -80,21 +80,125 @@ function v6WorldX(sx) {
   return b[0] + ((b[0] - a[0]) / (b[1] - a[1])) * (sx - b[1]);
 }
 
-/** Compact crowd strip (~26px): heads, shoulders, flags, lanterns. */
-export function paintCrowdBand(ctx, rect) {
+
+/** v7-M2 hall art (optional): art = { iceTint, crowd }. iceTint is a
+ * CSS colour (or { color, alpha } / gradient stops); crowd is a colour
+ * list cycled over the figures/flags/lanterns, or an object naming any
+ * of bg/dark/tones/flags/lanterns/trim. Undefined art/palette paints
+ * exactly the pre-M2 colours, so existing callers are unchanged. */
+function colorList(value) {
+  if (typeof value === 'string' && value) return [value];
+  if (Array.isArray(value)) return value.filter((c) => typeof c === 'string' && c);
+  return [];
+}
+
+function firstColor(...values) {
+  for (const value of values) if (typeof value === 'string' && value) return value;
+  return null;
+}
+
+function resolveCrowdPalette(palette) {
+  if (!palette) return null;
+  if (typeof palette === 'string' || Array.isArray(palette)) {
+    const colors = colorList(palette);
+    return colors.length ? { tones: colors, flags: colors, lanterns: colors } : null;
+  }
+  if (typeof palette !== 'object') return null;
+  const generic = colorList(palette.colors || palette.palette);
+  const tones = colorList(palette.tones || palette.people || palette.figures
+    || palette.clothes || palette.clothing || palette.heads || palette.skin);
+  const flags = [...colorList(palette.flags || palette.flag),
+    ...colorList(palette.accents || palette.accent),
+    ...colorList(palette.accent2 || palette.secondary)];
+  const lanterns = colorList(palette.lanterns || palette.lantern
+    || palette.lights || palette.glow);
+  const resolved = {
+    bg: firstColor(palette.bg, palette.background, palette.base, palette.band, palette.wall),
+    dark: firstColor(palette.dark, palette.shadow, palette.edge, palette.baseDark),
+    tones: tones.length ? tones : generic,
+    flags: flags.length ? flags : generic,
+    lanterns: lanterns.length ? lanterns : generic,
+    trim: firstColor(palette.trim, palette.gold, palette.outline, palette.lanternTrim),
+  };
+  const any = resolved.bg || resolved.dark || resolved.trim
+    || resolved.tones.length || resolved.flags.length || resolved.lanterns.length;
+  return any ? resolved : null;
+}
+
+function paletteAt(colors, i, fallback) {
+  if (!colors || !colors.length) return fallback;
+  return colors[((i % colors.length) + colors.length) % colors.length];
+}
+
+function colorLuminance(color) {
+  if (typeof color !== 'string') return null;
+  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  let rgb = null;
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+    rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  } else {
+    const m = color.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+    if (m) rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+  }
+  if (!rgb) return null;
+  return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+}
+
+/** Subtle ice tint wash, painted over the ice base but UNDER pebble,
+ * rings, rules and markings so they stay fully readable. A pale tint
+ * can wash stronger and stay bright; a saturated/dark tint is capped
+ * low so the ice never muddies. */
+function paintIceTint(ctx, art, x, y, w, h) {
+  if (!art || typeof art !== 'object' || w <= 0 || h <= 0) return;
+  const tint = art.iceTint;
+  let colors = colorList(tint);
+  let alpha = null;
+  if (tint && typeof tint === 'object' && !Array.isArray(tint)) {
+    colors = colorList(tint.colors || tint.gradient || tint.stops);
+    const single = firstColor(tint.color, tint.base, tint.overlay, tint.tint);
+    if (!colors.length && single) colors = [single];
+    if (typeof tint.alpha === 'number') alpha = tint.alpha;
+    else if (typeof tint.opacity === 'number') alpha = tint.opacity;
+  }
+  if (!colors.length) return;
+  ctx.save();
+  if (alpha != null && Number.isFinite(alpha)) {
+    ctx.globalAlpha = Math.max(0, Math.min(0.25, alpha));
+  } else {
+    const lum = colorLuminance(colors[0]);
+    ctx.globalAlpha = lum == null ? 0.12
+      : Math.min(0.45, Math.max(0.07, (lum - 0.15) * 0.55));
+  }
+  if (colors.length > 1) {
+    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    colors.forEach((color, i) => grad.addColorStop(i / (colors.length - 1), color));
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = colors[0];
+  }
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+/** Compact crowd strip (~26px): heads, shoulders, flags, lanterns.
+ * Optional crowd palette (art.crowd) recolours bg/figures/flags/lanterns. */
+export function paintCrowdBand(ctx, rect, palette) {
+  const crowd = resolveCrowdPalette(palette);
   ctx.save();
   ctx.beginPath();
   ctx.rect(rect.x, rect.y, rect.w, rect.h);
   ctx.clip();
-  ctx.fillStyle = '#8C3A22';
+  ctx.fillStyle = (crowd && crowd.bg) || '#8C3A22';
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.fillStyle = '#5A1410';
+  ctx.fillStyle = (crowd && crowd.dark) || '#5A1410';
   ctx.fillRect(rect.x, rect.y + rect.h - 4, rect.w, 4);
   const n = 64;
+  let flagIndex = 0;
   for (let i = 0; i < n; i++) {
     const x = rect.x + 12 + ((rect.w - 24) * i) / (n - 1);
     const raised = i % 3 === 0;
-    const tone = i % 2 === 0 ? '#C46A45' : '#E2B07A';
+    const tone = paletteAt(crowd && crowd.tones, i, i % 2 === 0 ? '#C46A45' : '#E2B07A');
     const hy = rect.y + (raised ? 9 : 12);
     ctx.fillStyle = tone;
     ctx.beginPath();
@@ -111,22 +215,19 @@ export function paintCrowdBand(ctx, rect) {
       ctx.lineTo(x + 8, hy - 5);
       ctx.stroke();
     }
-    if (i % 8 === 2) {
-      ctx.fillStyle = '#D7263D';
-      ctx.fillRect(x + 6, rect.y + 2, 11, 6);
-    }
-    if (i % 8 === 6) {
-      ctx.fillStyle = '#1FA88B';
+    if (i % 8 === 2 || i % 8 === 6) {
+      ctx.fillStyle = paletteAt(crowd && crowd.flags, flagIndex++,
+        i % 8 === 2 ? '#D7263D' : '#1FA88B');
       ctx.fillRect(x + 6, rect.y + 2, 11, 6);
     }
   }
   for (let i = 0; i < 10; i++) {
     const x = rect.x + 64 + i * ((rect.w - 128) / 9);
-    ctx.fillStyle = i % 2 === 0 ? '#F2D16B' : '#D7263D';
+    ctx.fillStyle = paletteAt(crowd && crowd.lanterns, i, i % 2 === 0 ? '#F2D16B' : '#D7263D');
     ctx.beginPath();
     ctx.ellipse(x, rect.y + 7, 6, 7, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#C9A227';
+    ctx.strokeStyle = (crowd && crowd.trim) || '#C9A227';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
@@ -243,8 +344,8 @@ function makeCam(ppmX, x0, midY, xStart, xEnd, rect, ppmY) {
   };
 }
 
-export function paintIceBed(ctx, cam, state, detailed) {
-  if (cam.v6) return paintV6Bed(ctx, cam, state);
+export function paintIceBed(ctx, cam, state, detailed, art) {
+  if (cam.v6) return paintV6Bed(ctx, cam, state, art);
   const rect = cam.rect;
   ctx.save();
   ctx.beginPath();
@@ -254,32 +355,97 @@ export function paintIceBed(ctx, cam, state, detailed) {
     ctx.fillStyle = PALETTE.ivory;
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   } else {
-    paintLetterbox(ctx, cam, rect);
+    paintLetterbox(ctx, cam, rect, art && art.crowd);
   }
-  const marks = paintBed(ctx, cam, state, detailed);
+  const marks = paintBed(ctx, cam, state, detailed, art);
   ctx.restore();
   return marks;
 }
 
 /** Cover crowd band in the space the isotropic sheet does not reach. */
-function paintLetterbox(ctx, cam, rect) {
+function paintLetterbox(ctx, cam, rect, palette) {
   const top = cam.toScreen(0, SHEET.halfWidth)[1];
   const bot = cam.toScreen(0, -SHEET.halfWidth)[1];
-  if (top > rect.y) paintCrowdRows(ctx, rect.x, rect.y, rect.w, top - rect.y);
-  if (bot < rect.y + rect.h) paintCrowdRows(ctx, rect.x, bot, rect.w, rect.y + rect.h - bot);
+  if (top > rect.y) paintCrowdRows(ctx, rect.x, rect.y, rect.w, top - rect.y, palette);
+  if (bot < rect.y + rect.h) paintCrowdRows(ctx, rect.x, bot, rect.w, rect.y + rect.h - bot, palette);
 }
 
-function paintCrowdRows(ctx, x, y, w, h) {
+function paintCrowdRows(ctx, x, y, w, h, palette) {
   const row = 40;
+  const crowd = resolveCrowdPalette(palette);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
-  for (let yy = y; yy < y + h; yy += row) paintCrowd(ctx, { x, y: yy, w, h: row });
+  for (let yy = y; yy < y + h; yy += row) {
+    // No palette: the original paintCrowd, byte-for-byte. With a hall
+    // palette, the same row geometry recoloured (paintCrowd itself
+    // takes no palette, so the row is painted here).
+    if (crowd) paintCrowdRow(ctx, { x, y: yy, w, h: row }, crowd);
+    else paintCrowd(ctx, { x, y: yy, w, h: row });
+  }
   ctx.restore();
 }
 
-function paintBed(ctx, cam, state, detailed) {
+/** One 40px crowd row, geometry mirroring render-players paintCrowd
+ * (42 figures, flags, lanterns) in the hall crowd palette. */
+function paintCrowdRow(ctx, rect, crowd) {
+  ctx.fillStyle = crowd.bg || '#8C3A22';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  const n = 42;
+  let flagIndex = 0;
+  for (let i = 0; i < n; i++) {
+    const x = rect.x + 16 + ((rect.w - 32) * i) / (n - 1);
+    const raised = i % 3 === 0;
+    const tone = paletteAt(crowd.tones, i, i % 2 === 0 ? '#C46A45' : '#E2B07A');
+    ctx.fillStyle = tone;
+    ctx.beginPath();
+    ctx.arc(x, rect.y + (raised ? 14 : 18), 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(x - 5, rect.y + (raised ? 18 : 22), 10, raised ? 16 : 14);
+    if (raised) {
+      ctx.strokeStyle = tone;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x - 4, rect.y + 20);
+      ctx.lineTo(x - 8, rect.y + 8);
+      ctx.moveTo(x + 4, rect.y + 20);
+      ctx.lineTo(x + 8, rect.y + 8);
+      ctx.stroke();
+    }
+    if (i % 7 === 2 || i % 7 === 5) {
+      const fx = x + 8;
+      const fy = rect.y + 8;
+      ctx.strokeStyle = crowd.trim || '#F2D16B';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx, fy + 16);
+      ctx.stroke();
+      ctx.fillStyle = paletteAt(crowd.flags, flagIndex++,
+        i % 7 === 2 ? '#D7263D' : '#1FA88B');
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + 12, fy + 4);
+      ctx.lineTo(fx, fy + 8);
+      ctx.fill();
+    }
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = rect.x + 70 + i * ((rect.w - 140) / 7);
+    ctx.fillStyle = paletteAt(crowd.lanterns, i, x % 140 < 70 ? '#F2D16B' : '#D7263D');
+    ctx.beginPath();
+    ctx.ellipse(x, rect.y + 14, 8, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = crowd.trim || PALETTE.gold;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = crowd.dark || '#7A1712';
+    ctx.fillRect(x - 2, rect.y + 4, 4, 4);
+  }
+}
+
+function paintBed(ctx, cam, state, detailed, art) {
   const rect = cam.rect;
   let left;
   let right;
@@ -301,16 +467,19 @@ function paintBed(ctx, cam, state, detailed) {
   if (cam.fillIce) {
     const sheetTop = cam.toScreen(0, SHEET.halfWidth)[1];
     const sheetBot = cam.toScreen(0, -SHEET.halfWidth)[1];
-    if (sheetTop - y >= 30) paintCrowdRows(ctx, left, y, right - left, sheetTop - y);
-    if (y + h - sheetBot >= 30) paintCrowdRows(ctx, left, sheetBot, right - left, y + h - sheetBot);
+    if (sheetTop - y >= 30) paintCrowdRows(ctx, left, y, right - left, sheetTop - y, art && art.crowd);
+    if (y + h - sheetBot >= 30) paintCrowdRows(ctx, left, sheetBot, right - left, y + h - sheetBot, art && art.crowd);
     const grad = ctx.createLinearGradient(left, 0, right, 0);
     grad.addColorStop(0, '#EEF4F8');
     grad.addColorStop(1, '#F7FAFC');
     ctx.fillStyle = grad;
     ctx.fillRect(left, Math.max(y, sheetTop), right - left, Math.min(y + h, sheetBot) - Math.max(y, sheetTop));
+    paintIceTint(ctx, art, left, Math.max(y, sheetTop), right - left,
+      Math.min(y + h, sheetBot) - Math.max(y, sheetTop));
   } else {
     ctx.fillStyle = '#F3F8FB';
     ctx.fillRect(left, y, right - left, h);
+    paintIceTint(ctx, art, left, y, right - left, h);
   }
   if (detailed) paintPebble(ctx, left, y, right - left, h, (state.seed || 1) + 3);
   const board = 6;
@@ -354,7 +523,7 @@ function paintBed(ctx, cam, state, detailed) {
 
 /** V6 ice: one pale sheet the full width, no ruled lines, no FGZ fill.
  * Only the real markings: hack, hog lines, FGZ ticks, tee, back, end board. */
-function paintV6Bed(ctx, cam, state) {
+function paintV6Bed(ctx, cam, state, art) {
   const rect = cam.rect;
   const top = cam.toScreen(0, SHEET.halfWidth)[1];
   const bot = cam.toScreen(0, -SHEET.halfWidth)[1];
@@ -367,6 +536,7 @@ function paintV6Bed(ctx, cam, state) {
   grad.addColorStop(1, '#F9FCFE');
   ctx.fillStyle = grad;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  paintIceTint(ctx, art, rect.x, rect.y, rect.w, rect.h);
   paintPebble(ctx, rect.x, rect.y, rect.w, rect.h, (state.seed || 1) + 3);
   // Red lacquer sideboards with gold studs, flush against the crowd
   // bands at both ice edges: zero white dead-zone margin.

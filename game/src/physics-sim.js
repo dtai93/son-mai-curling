@@ -1,10 +1,11 @@
 /** Stone motion: linear pebble drag, curl that blooms as the rock slows, asymmetric by turn. */
 
+import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes-remember-every-path.js';
+import { generateInlayTiles, inlayBiasAt, inlayTilesForState, mergeIceBias } from './lacquer-inlay-ice.js';
 import { HALLS, BROOM_STYLES } from './data-skips.js';
-import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes.js';
-import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
-import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping.js';
 import { PHYSICS, SHEET, weightToSpeed } from './config.js';
+import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
+import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
 
 export function computeCurlAcceleration(speed, spin, sweep, env) {
   const ice = iceProfile(env);
@@ -101,9 +102,24 @@ export function predictShotTrajectory(shot) {
     stone.vy = vel.vy;
   }
   const sweep = shot.sweep || 0;
+  // Inlay tiles (End 3+): explicit shot.inlayTiles wins, else derive from
+  // shot.seed/end so previews match live ice; neither given, no inlay.
+  const inlayTiles = Array.isArray(shot.inlayTiles)
+    ? shot.inlayTiles
+    : shot.seed != null || shot.end != null
+      ? generateInlayTiles(
+        shot.seed != null ? shot.seed : 1,
+        shot.end != null ? shot.end : 1,
+        shot.inlayWear != null ? shot.inlayWear : shot.wear,
+      )
+      : [];
   const points = [];
   for (let i = 0; i < 1600; i++) {
-    stepStoneMotion(stone, 1 / 40, sweep, laneBiasCached(shot.lanes, stone), shotEnv(shot));
+    const bias = mergeIceBias(
+      laneBiasCached(shot.lanes, stone),
+      inlayBiasAt(inlayTiles, stone.x, stone.y),
+    );
+    stepStoneMotion(stone, 1 / 40, sweep, bias, shotEnv(shot));
     if (i % 2 === 0) {
       points.push({
         x: stone.x,
@@ -143,12 +159,17 @@ function stepWorldOnce(state, dt) {
   const sweepPower = state.sweepPower != null ? state.sweepPower : 1;
   const sweepAmt = sweeping ? Math.min(1, Math.max(0.42, state.sweepHeat) * sweepPower) : 0;
   const env = shotEnv(state);
+  const inlayTiles = inlayTilesForState(state);
   const delivery = state.delivery;
   for (let i = 0; i < state.stones.length; i++) {
     const stone = state.stones[i];
     if (!stone.alive || !stone.moving) continue;
     const sweep = stone === delivery ? sweepAmt : 0;
-    stepStoneMotion(stone, dt, sweep, cachedLaneBias(state.lanes, stone), env);
+    const bias = mergeIceBias(
+      cachedLaneBias(state.lanes, stone),
+      inlayBiasAt(inlayTiles, stone.x, stone.y),
+    );
+    stepStoneMotion(stone, dt, sweep, bias, env);
     if (stone.x >= SHEET.hogX) {
       stone.crossedHog = true;
       polishFromStone(state, stone, sweep > 0.2);

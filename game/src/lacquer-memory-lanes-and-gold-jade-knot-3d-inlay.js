@@ -1,7 +1,7 @@
 /** Gold-Jade Knot: glowing 3D lacquer inlay where gold and jade memory lanes cross; the fastest ice on the sheet. */
 
 import * as THREE from '../vendor/three.module.min.js';
-import { findLacquerKnots } from './lacquer-lanes.js';
+import { findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
 import { mulberry32 } from './random.js';
 
 export {

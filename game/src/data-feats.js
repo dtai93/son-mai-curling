@@ -1,6 +1,6 @@
 /** 18 Lacquer Feats: medals earned from real match, trial, cup and lane state. */
 
-import { findLacquerKnots, laneOwnership } from './lacquer-lanes.js';
+import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
 
 export function checkFeats(state) {
   if (!state) return [];
@@ -19,7 +19,7 @@ export const FEATS = [
   { id: 'steal-two', name: 'Steal Two', desc: 'Steal 2 points without the hammer', test: (s) => stat(s, 'stealTwo') >= 1 || endRows(s).some((r) => r.hong >= 2 && r.hammer === 'bach') },
   { id: 'freeze-15cm', name: 'Freeze Frame', desc: 'Freeze within 15 cm of the shot rock', test: (s) => stat(s, 'bestFreezeCm', 999) <= 15 },
   { id: 'resurface-flip', name: 'Resurface Flip', desc: 'Resurface the ice and win the end', test: (s) => stat(s, 'resurfaceFlips') >= 1 },
-  { id: 'eight-skip-champ', name: 'Eight-Skip Champion', desc: 'Beat all 8 rival skips in the Lacquer Cup', test: (s) => !!(s.cup && (s.cup.champion === 'hong' || (s.cup.results || []).filter((r) => r.winner === 'hong').length >= 8)) },
+  { id: 'eight-skip-champ', name: 'Eight-Skip Champion', desc: 'Win the Tết Cup 2027 at Hội An', test: (s) => !!(s.cup && (s.cup.champion === 'hong' || (s.cup.results || []).filter((r) => r.winner === 'hong').length >= 8)) },
   { id: 'thirty-six-stars', name: 'Thirty-Six Stars', desc: 'Earn all 36 Tactical Trial stars', test: (s) => trialStars(s) >= 36 },
   { id: 'button-kisser', name: 'Button Kisser', desc: 'Stop within 10 cm of the button', test: (s) => stat(s, 'bestDrawCm', 999) <= 10 },
   { id: 'guard-wall', name: 'Guard Wall', desc: 'Hold 3 guards in front of the house at once', test: (s) => stat(s, 'maxGuards') >= 3 },

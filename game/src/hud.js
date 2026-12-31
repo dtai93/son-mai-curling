@@ -1,9 +1,24 @@
-/** Broadcast top bar, full-sheet ribbon, cover right panel, feature
- * strip, 3-column cover HUD and the aim plan deck (v6.5 layout). */
+/** Broadcast top bar, full-sheet ribbon, cover calls card, feature
+ * chips, one-row cover HUD and the aim plan deck.
+ * v7-M0 G1 declutter: ice first. Ribbon 40px, calls panel a 224px
+ * semi-transparent lacquer card overlaid on the right ice edge with
+ * the win graph merged in, feature strip reduced to 4 chips on the
+ * bottom ice edge, bottom bar ONE slim 44px row. Every v6.6 piece
+ * of information (ribbon, calls, rival read, win %, progress,
+ * weight/spin/sweep/resurface/memory/hammer/rocks/hints) is kept,
+ * smaller, on an 8px grid.
+ * v7-M6 F9 readability: spec cap heights are DRAWN glyph heights,
+ * not font sizes (cap ~0.69-0.72 x font size), so the cover type
+ * is sized up to meet them: ribbon labels 21px font (cap ~14.5),
+ * panel titles 22px (cap ~15), win % 27px bold (cap ~18.6),
+ * subtitles/legend/feature chips 20px (cap ~13.8). theme.js text()
+ * records the measured cap height of every draw and shots-check
+ * checkV7M6 gates it; rows that no longer fit condense
+ * horizontally (fitText/text maxW) rather than shrink. */
 
 import { PALETTE, SHEET, SKIPS, TEAMS } from './config.js';
-import { weightZoneBounds } from './physics.js';
-import { CALLS, activeCall, callById, callOdds, simulatePlanOutcomes } from './forecast.js';
+import { weightZoneBounds } from './physics-sim.js';
+import { CALLS, activeCall, callById, callOdds, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { pathBend, shotPaths, formatClock } from './commentary.js';
 import { paintLineScore, remainingRocks } from './scoreboard.js';
 import { SANS, button, panel, roundRect, text } from './theme.js';
@@ -32,18 +47,33 @@ export function paintTop(ctx, state) {
 
 /** v6.5 geometry shared with render.js: ribbon directly under the
  * 56px top HUD, cover right panel, feature strip above the bottom HUD. */
-export const RIBBON = { x: 12, y: 60, w: 1256, h: 48 };
-export const COVER_PANEL = { x: 980, y: 112, w: 288, h: 520 };
-export const FEATURE_STRIP = { x: 12, y: 638, w: 1256, h: 22 };
+export const RIBBON = { x: 8, y: 56, w: 1264, h: 48 };
+// Calls card overlaid on the right ice edge (ice x 8..1272), not a
+// separate column: 224px wide (<= 230), semi-transparent lacquer.
+// v7-M0 G3 integration: the HOUSE CAM PiP (260x170) owns the
+// top-right ice corner (x 1004..1264, y 112..282), so the calls
+// card sits directly below it. v7-M6 F9 type needs the room:
+// 230px wide (the G1 cap) and y 290..748, ending above the 44px
+// bottom bar (y 756).
+export const COVER_PANEL = { x: 1034, y: 290, w: 230, h: 458 };
+// Feature strip: max 4 chips, bottom ice edge, one 32px row. Moved
+// to the left (x 216..704) so it clears the SWEPT/UNSWEPT legend
+// (x 16..200) and never runs under the calls card (x 1040..1264,
+// now ending y 714, above the old right-hand chip row).
+export const FEATURE_STRIP = { x: 216, y: 688, w: 488, h: 32 };
+export const BOTTOM_BAR = { x: 0, y: 756, w: 1280, h: 44 };
 
 /** Full-sheet ribbon (hack to back board) under the top HUD: HOG /
  * HOUSE labels, stone dots at their real sheet positions (moving
  * stone ringed in gold), and the viewport rectangle for the zoomed
  * main view. viewport is { x0, x1 } in sheet metres.
  * v6.6 readability (cover shrinks x0.6): dark lacquer ground, every
- * label >= 14px bold gold/white, stone dots r >= 5px, viewport a
+ * label bold gold/white, stone dots r >= 5px, viewport a
  * 2px gold rectangle. FULL SHEET / HACK sit in the left margin,
- * clear of the track, so no label ever sits on the pale ice strip. */
+ * clear of the track, so no label ever sits on the pale ice strip.
+ * v7-M6 F9: labels are 21px font so the DRAWN cap height reaches
+ * the spec's 14px; the ribbon grows to 48px (sheet top is y 104)
+ * and the track starts at x 152, clear of FULL SHEET at 21px. */
 export function paintSheetRibbon(ctx, state, viewport) {
   const box = RIBBON;
   noteBox('main', { l: box.x, t: box.y, r: box.x + box.w, b: box.y + box.h, kind: 'ribbon' });
@@ -56,10 +86,10 @@ export function paintSheetRibbon(ctx, state, viewport) {
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#C9A227';
   ctx.stroke();
-  const trackL = 132;
+  const trackL = 152;
   const trackR = 1252;
-  const trackT = box.y + 22;
-  const trackH = 18;
+  const trackT = box.y + 28;
+  const trackH = 16;
   const midY = trackT + trackH / 2;
   const mapX = (wx) => trackL + ((Math.max(0.4, Math.min(39.4, wx)) - 0.4) / 39) * (trackR - trackL);
   ctx.fillStyle = '#DCE9F2';
@@ -100,10 +130,10 @@ export function paintSheetRibbon(ctx, state, viewport) {
     const vx0 = mapX(viewport.x0);
     const vx1 = mapX(viewport.x1);
     ctx.fillStyle = 'rgba(242,209,107,0.20)';
-    ctx.fillRect(vx0, box.y + 19, vx1 - vx0, 24);
+    ctx.fillRect(vx0, box.y + 25, vx1 - vx0, 22);
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#F2D16B';
-    ctx.strokeRect(vx0, box.y + 19, vx1 - vx0, 24);
+    ctx.strokeRect(vx0, box.y + 25, vx1 - vx0, 22);
   }
   // Stone dots at real positions; the moving stone is ringed in gold.
   const stones = ((state && state.stones) || []).filter((stone) => stone && stone.alive);
@@ -128,78 +158,93 @@ export function paintSheetRibbon(ctx, state, viewport) {
     ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
   }
-  text(ctx, 'FULL SHEET', 20, box.y + 3, 14, '#F2D16B', 'left');
-  text(ctx, 'HACK', 20, box.y + 26, 14, '#FFF8EC', 'left');
-  text(ctx, 'HOG', mapX(SHEET.nearHogX), box.y + 3, 14, '#FFF8EC', 'center');
-  text(ctx, 'HOG', mapX(SHEET.hogX), box.y + 3, 14, '#FFF8EC', 'center');
-  text(ctx, 'HOUSE', teeX, box.y + 3, 14, '#F2D16B', 'center');
+  text(ctx, 'FULL SHEET', 16, box.y + 2, 21, '#F2D16B', 'left', '700', 130);
+  text(ctx, 'HACK', 16, box.y + 26, 21, '#FFF8EC', 'left');
+  text(ctx, 'HOG', mapX(SHEET.nearHogX), box.y + 2, 21, '#FFF8EC', 'center');
+  text(ctx, 'HOG', mapX(SHEET.hogX), box.y + 2, 21, '#FFF8EC', 'center');
+  text(ctx, 'HOUSE', teeX, box.y + 2, 21, '#F2D16B', 'center');
 }
 
-/** Cover right panel (x 980..1268): CALLS 3 real plan cards, the
- * rival read with confidence bar, WIN % BY END graph E1-E8 and the
- * cup/trials/feats/hall progress row. v6.6: one grid, 9px gaps
- * between every card, padding 10px, titles >= 15px, subtitles
- * >= 13px, every WIN % >= 16px bold (text() defaults to 700). */
+/** Cover calls card (v7-M0 G1): 230px semi-transparent lacquer card
+ * overlaid on the right ice edge, win graph merged into it.
+ * v7-M6 F9 drawn cap heights: titles 22px font (cap ~15), win %
+ * 27px bold (cap ~18.6), subtitles 20px (cap ~13.8); layout pad 8,
+ * title row 38, three 60px call cards, 64px rival read, 96px win
+ * graph, 42px progress. Recorded kinds keep the v6.6 names
+ * (right-panel / call-card / read-card / win-graph /
+ * progress-row) plus a calls-panel alias for the G1 gate. */
 export function paintCoverPanel(ctx, state) {
   const p = COVER_PANEL;
   noteBox('main', { l: p.x, t: p.y, r: p.x + p.w, b: p.y + p.h, kind: 'right-panel' });
-  panel(ctx, p.x, p.y, p.w, p.h);
-  const ix = p.x + 10;
-  const iw = p.w - 20;
+  noteBox('main', { l: p.x, t: p.y, r: p.x + p.w, b: p.y + p.h, kind: 'calls-panel' });
+  roundRect(ctx, p.x, p.y, p.w, p.h, 12);
+  ctx.fillStyle = 'rgba(42,14,10,0.86)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  const ix = p.x + 8;
+  const iw = p.w - 16;
   const team = TEAMS[state.thrower] || TEAMS.hong;
-  text(ctx, `CALLS · ${team.name}`, ix, p.y + 8, 16, PALETTE.lacquer, 'left');
+  text(ctx, `CALLS · ${team.name}`, ix, p.y + 6, 22, '#F2D16B', 'left', '700', iw);
   const plans = coverPlans(state);
-  let y = p.y + 32;
+  let y = p.y + 38;
   for (const plan of plans) {
-    noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 54, kind: 'call-card' });
-    roundRect(ctx, ix, y, iw, 54, 9);
-    ctx.fillStyle = plan.selected ? '#F2D16B' : '#FFFFFF';
+    noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 60, kind: 'call-card' });
+    roundRect(ctx, ix, y, iw, 60, 8);
+    ctx.fillStyle = plan.selected ? 'rgba(242,209,107,0.96)' : 'rgba(255,248,236,0.92)';
     ctx.fill();
     ctx.lineWidth = plan.selected ? 3 : 1.5;
     ctx.strokeStyle = plan.selected ? PALETTE.lacquer : PALETTE.gold;
     ctx.stroke();
-    fitText(ctx, plan.name, ix + 10, y + 6, 17, PALETTE.ink, iw - 96, 15);
-    text(ctx, `WIN ${plan.win}%`, ix + iw - 10, y + 6, 17, PALETTE.lacquer, 'right');
-    if (plan.detail) fitText(ctx, plan.detail, ix + 10, y + 30, 14, '#5A3A28', iw - 20, 13);
-    if (plan.id) button(state.ui && state.ui.buttons, `call:${plan.id}`, ix, y, iw, 54);
-    y += 63;
+    text(ctx, plan.name, ix + 8, y + 5, 22, PALETTE.ink, 'left', '700', iw - 142);
+    text(ctx, `WIN ${plan.win}%`, ix + iw - 8, y + 4, 27, PALETTE.lacquer, 'right', '700', 112);
+    if (plan.detail) {
+      const detail = plan.detail.replace(/ cm from tee/g, ' cm').replace(/ Bạch/g, '');
+      fitText(ctx, detail, ix + 8, y + 36, 20, '#5A3A28', iw - 16, 20);
+    }
+    if (plan.id) button(state.ui && state.ui.buttons, `call:${plan.id}`, ix, y, iw, 60);
+    y += 66;
   }
   // Rival read card.
   const read = rivalRead(state);
-  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 66, kind: 'read-card' });
-  roundRect(ctx, ix, y, iw, 66, 9);
-  ctx.fillStyle = 'rgba(31,168,139,0.14)';
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 64, kind: 'read-card' });
+  roundRect(ctx, ix, y, iw, 64, 8);
+  ctx.fillStyle = 'rgba(31,168,139,0.22)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#1FA88B';
   ctx.stroke();
-  fitText(ctx, read.title, ix + 10, y + 6, 16, '#0B6B5C', iw - 20, 15);
-  fitText(ctx, read.line, ix + 10, y + 28, 14, PALETTE.ink, iw - 20, 13);
-  roundRect(ctx, ix + 10, y + 48, iw - 62, 10, 5);
-  ctx.fillStyle = '#D8E8E2';
+  fitText(ctx, read.title, ix + 8, y + 5, 22, '#5FE3D2', iw - 16, 22);
+  const readLine = read.line.replace(/ lane$/, '')
+    .replace('out-turn', 'OUT').replace('in-turn', 'IN')
+    .replace('guards right', 'guards R').replace('guards left', 'guards L');
+  text(ctx, readLine, ix + 8, y + 30, 20, '#FFF8EC', 'left', '700', iw - 66);
+  roundRect(ctx, ix + 8, y + 54, iw - 64, 8, 4);
+  ctx.fillStyle = 'rgba(216,232,226,0.35)';
   ctx.fill();
-  const confW = Math.max(6, (iw - 62) * read.confidence);
-  roundRect(ctx, ix + 10, y + 48, confW, 10, 5);
+  const confW = Math.max(6, (iw - 64) * read.confidence);
+  roundRect(ctx, ix + 8, y + 54, confW, 8, 4);
   ctx.fillStyle = '#1FA88B';
   ctx.fill();
-  text(ctx, `${Math.round(read.confidence * 100)}%`, ix + iw - 10, y + 45, 15, '#0B6B5C', 'right');
-  y += 75;
-  // Win % by end graph.
+  text(ctx, `${Math.round(read.confidence * 100)}%`, ix + iw - 8, y + 46, 20, '#5FE3D2', 'right');
+  y += 70;
+  // Win % by end graph, merged into the calls card.
   const selected = plans.find((plan) => plan.selected) || plans[0];
   const values = winByEnd(state, selected ? selected.win : 50);
-  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 138, kind: 'win-graph' });
-  roundRect(ctx, ix, y, iw, 138, 9);
-  ctx.fillStyle = '#FFFFFF';
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 96, kind: 'win-graph' });
+  roundRect(ctx, ix, y, iw, 96, 8);
+  ctx.fillStyle = 'rgba(255,248,236,0.94)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = PALETTE.gold;
   ctx.stroke();
-  text(ctx, 'WIN % BY END', ix + 10, y + 7, 16, PALETTE.ink, 'left');
-  text(ctx, `${values[7]}%`, ix + iw - 10, y + 6, 17, PALETTE.lacquer, 'right');
-  const gx0 = ix + 14;
-  const gx1 = ix + iw - 14;
+  text(ctx, 'WIN % BY END', ix + 8, y + 5, 22, PALETTE.ink, 'left', '700', iw - 76);
+  text(ctx, `${values[7]}%`, ix + iw - 8, y + 3, 27, PALETTE.lacquer, 'right', '700', 64);
+  const gx0 = ix + 12;
+  const gx1 = ix + iw - 12;
   const gy0 = y + 36;
-  const gy1 = y + 106;
+  const gy1 = y + 76;
   const px = (i) => gx0 + (i * (gx1 - gx0)) / 7;
   const py = (v) => gy1 - (Math.max(0, Math.min(100, v)) / 100) * (gy1 - gy0);
   ctx.lineWidth = 1;
@@ -226,36 +271,50 @@ export function paintCoverPanel(ctx, state) {
   ctx.stroke();
   for (let i = 0; i < 8; i++) {
     ctx.beginPath();
-    ctx.arc(px(i), py(values[i]), i === 7 ? 5.5 : 3.5, 0, Math.PI * 2);
+    ctx.arc(px(i), py(values[i]), i === 7 ? 5 : 3.5, 0, Math.PI * 2);
     ctx.fillStyle = i === 7 ? '#F2D16B' : '#FFFFFF';
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = PALETTE.lacquer;
     ctx.stroke();
-    text(ctx, `E${i + 1}`, px(i), gy1 + 5, 13, '#5A3A28', 'center');
+    text(ctx, `E${i + 1}`, px(i), gy1 + 2, 20, '#5A3A28', 'center');
   }
-  y += 147;
-  // Progress row: cup, trials, feats, hall (two centred lines so the
-  // full row stays readable at >= 13px inside the 288px panel).
+  y += 102;
+  // Progress row: cup, trials, feats, hall (two centred lines).
   const prog = progressRow(state);
-  noteBox('main', { l: ix, t: y, r: ix + iw, b: p.y + p.h - 10, kind: 'progress-row' });
-  roundRect(ctx, ix, y, iw, p.y + p.h - 10 - y, 9);
-  ctx.fillStyle = '#5A1410';
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 42, kind: 'progress-row' });
+  roundRect(ctx, ix, y, iw, 42, 8);
+  ctx.fillStyle = 'rgba(90,20,16,0.92)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = PALETTE.gold;
   ctx.stroke();
-  text(ctx, prog.line1, p.x + p.w / 2, y + 10, 15, '#F2D16B', 'center');
-  text(ctx, prog.line2, p.x + p.w / 2, y + 35, 15, '#FFF8EC', 'center');
+  text(ctx, prog.line1, p.x + p.w / 2, y + 2, 20, '#F2D16B', 'center', '700', iw - 12);
+  text(ctx, prog.line2, p.x + p.w / 2, y + 22, 20, '#FFF8EC', 'center', '700', iw - 12);
 }
 
-/** Feature strip above the bottom HUD, clear of it. */
+/** Feature strip (v7-M0 G1): max 4 chips on the bottom ice edge,
+ * semi-transparent lacquer, 20px labels (F9 legend cap ~13.8,
+ * condensed to the chip where needed). Recorded as one
+ * feature-strip box plus one feature-chip box per chip. */
 export function paintFeatureStrip(ctx, state) {
   const s = FEATURE_STRIP;
   noteBox('main', { l: s.x, t: s.y, r: s.x + s.w, b: s.y + s.h, kind: 'feature-strip' });
-  text(ctx,
-    'Real curl & sweep physics · 8 skips · 4 halls · 12 trials · Living lacquer memory · Khói reads you',
-    640, s.y + 3, 15, '#F2D16B', 'center');
+  const chips = [
+    ['8 SKIPS', 96], ['4 HALLS', 96], ['12 TRIALS', 112], ['KHÓI READS YOU', 160],
+  ];
+  let x = s.x;
+  for (const [label, w] of chips) {
+    noteBox('main', { l: x, t: s.y, r: x + w, b: s.y + s.h, kind: 'feature-chip' });
+    roundRect(ctx, x, s.y, w, s.h, 16);
+    ctx.fillStyle = 'rgba(42,14,10,0.82)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#C9A227';
+    ctx.stroke();
+    text(ctx, label, x + w / 2, s.y + 5, 20, '#F2D16B', 'center', '700', w - 12);
+    x += w + 8;
+  }
 }
 
 const PLAN_NAMES = {
@@ -382,62 +441,68 @@ function hallShort(state) {
   return String(name).replace(/ Ice Hall| Pine Sheet| Red Pavilion| Imperial Rink/i, '').toUpperCase();
 }
 
+/** Bottom bar (v7-M0 G1): ONE slim row, 44px (y 756..800), 8px
+ * grid. All v6.6 HUD information kept in one line of segments:
+ * call + weight bar, spin chips, sweep bar, resurface, lacquer
+ * memory, hammer, win/steal, rocks left, control hints. */
 export function paintHud(ctx, state) {
-  const hud = ctx.createLinearGradient(0, 666, 0, 800);
+  const bar = BOTTOM_BAR;
+  noteBox('main', { l: bar.x, t: bar.y, r: bar.x + bar.w, b: bar.y + bar.h, kind: 'bottom-bar' });
+  const hud = ctx.createLinearGradient(0, bar.y, 0, bar.y + bar.h);
   hud.addColorStop(0, '#5A1410');
   hud.addColorStop(1, '#2A0E0A');
   ctx.fillStyle = hud;
-  ctx.fillRect(0, 666, 1280, 134);
+  ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
   ctx.fillStyle = '#C9A227';
-  ctx.fillRect(0, 666, 1280, 2);
-  for (const x of [435, 835]) {
-    ctx.fillStyle = 'rgba(201,162,39,0.35)';
-    ctx.fillRect(x, 680, 2, 106);
-  }
+  ctx.fillRect(bar.x, bar.y, bar.w, 2);
   const call = activeCall(state);
   const pct = Math.round((state.weight || 0) * 100);
-  // Column 1: call, weight bar, spin dial.
-  text(ctx, `${call.name.toUpperCase()} · ${pct}%`, 18, 676, 18, '#F2D16B', 'left');
-  paintWeightBar(ctx, state, 18, 706, 282, 20);
-  paintDial(ctx, state, 318, 682);
-  // Column 2: sweep, resurface, lacquer memory.
+  // Call + weight bar.
+  text(ctx, `${call.name.toUpperCase()} · ${pct}%`, 16, bar.y + 4, 14, '#F2D16B', 'left');
+  paintWeightBar(ctx, state, 16, bar.y + 24, 176, 12, false);
+  // Spin chips.
+  const out = (state.spin || 1) < 0;
+  chip(ctx, state, 'IN', 200, bar.y + 6, 40, 32, !out, 'spin:1');
+  chip(ctx, state, 'OUT', 248, bar.y + 6, 48, 32, out, 'spin:-1');
+  // Sweep bar.
   const paths = shotPaths(state);
   const bend = pathBend(paths.wet, paths.dry);
   const sweep = Math.round((state.sweepHeat || 0) * 100);
-  text(ctx, `SWEEP ${sweep}% · +${bend.toFixed(1)} m`, 450, 676, 17, '#40E0D0', 'left');
-  roundRect(ctx, 450, 704, 370, 16, 6);
+  text(ctx, `SWEEP ${sweep}% · +${bend.toFixed(1)} m`, 304, bar.y + 4, 14, '#40E0D0', 'left');
+  roundRect(ctx, 304, bar.y + 24, 160, 12, 6);
   ctx.fillStyle = '#1A0C09';
   ctx.fill();
-  const sweepW = 370 * Math.max(0, Math.min(1, state.sweepHeat || 0));
+  const sweepW = 160 * Math.max(0, Math.min(1, state.sweepHeat || 0));
   if (sweepW > 4) {
-    const grad = ctx.createLinearGradient(450, 0, 820, 0);
+    const grad = ctx.createLinearGradient(304, 0, 464, 0);
     grad.addColorStop(0, '#14B8D4');
     grad.addColorStop(1, '#F2D16B');
-    roundRect(ctx, 450, 704, sweepW, 16, 6);
+    roundRect(ctx, 304, bar.y + 24, sweepW, 12, 6);
     ctx.fillStyle = grad;
     ctx.fill();
   }
+  // Resurface button.
   const resurfaces = state.resurfacesLeft == null ? 2 : state.resurfacesLeft;
-  roundRect(ctx, 450, 732, 196, 34, 8);
+  roundRect(ctx, 472, bar.y + 6, 144, 32, 8);
   ctx.fillStyle = resurfaces > 0 ? '#F2D16B' : '#6B5A4A';
   ctx.fill();
-  text(ctx, `RESURFACE ×${resurfaces} [R]`, 466, 739, 15, '#2A0E0A', 'left');
-  button(state.ui && state.ui.buttons, 'resurface', 450, 732, 196, 34);
+  text(ctx, `RESURFACE ×${resurfaces} [R]`, 544, bar.y + 14, 13, '#2A0E0A', 'center');
+  button(state.ui && state.ui.buttons, 'resurface', 472, bar.y + 6, 144, 32);
+  // Lacquer memory.
   const memory = laneMemory(state);
-  text(ctx, `${memory.depth}-END MEMORY · HỒNG ${memory.hongPct}%`, 662, 740, 13, '#F2D16B', 'left');
-  // Column 3: hammer, stones left, win/steal.
+  text(ctx, `${memory.depth}-END MEMORY`, 624, bar.y + 4, 13, '#F2D16B', 'left');
+  text(ctx, `HỒNG ${memory.hongPct}%`, 624, bar.y + 22, 13, '#FFF8EC', 'left');
+  // Hammer chip.
   const hammerTeam = TEAMS[state.hammer] || TEAMS.hong;
-  roundRect(ctx, 850, 674, 214, 36, 9);
+  roundRect(ctx, 744, bar.y + 6, 120, 32, 8);
   ctx.fillStyle = '#B3261E';
   ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#F2D16B';
   ctx.stroke();
-  text(ctx, `HAMMER: ${hammerTeam.short}`, 866, 681, 17, '#F2D16B', 'left');
-  // v6.6 single WIN % source: state.winPct is the selected plan's
-  // simulated win % (shots.js panelState), the same value the
-  // selected call card and the WIN % BY END last point show. Live
-  // play carries no staged winPct and falls back to callOdds.
+  text(ctx, `HAMMER ${hammerTeam.short}`, 804, bar.y + 13, 14, '#F2D16B', 'center');
+  // Win / steal: single WIN % source (state.winPct, the selected
+  // plan's simulated value the call card and graph last point read).
   const odds = callOdds(state, call);
   const staged = state.winSteal || {};
   const selected = (state.planOutcomes || [])
@@ -450,15 +515,16 @@ export function paintHud(ctx, state) {
     : staged.steal != null ? staged.steal
       : selected && selected.stealPct != null ? selected.stealPct
         : odds.stealPct;
-  text(ctx, `WIN ${win}% · STEAL ${steal}%`, 1262, 680, 17, '#FFF8EC', 'right');
-  paintRocks(ctx, state, 850, 724);
-  // Control hint, one readable line in the HUD's free bottom strip
-  // (below every column, no new box): >= 12px, centred.
-  const hint = 'AIM mouse · THROW hold · CURL A/D · SWEEP space · R resurface';
-  text(ctx, hint, 640, 779, 13, '#FFF8EC', 'center', '600');
+  text(ctx, `WIN ${win}% · STEAL ${steal}%`, 872, bar.y + 4, 15, '#FFF8EC', 'left');
+  paintRocks(ctx, state, 872, bar.y + 24);
+  // Control hints, two short lines inside the same 44px row.
+  const hint1 = 'AIM mouse · THROW hold · CURL A/D';
+  const hint2 = 'SWEEP space · R resurface';
+  text(ctx, hint1, 1264, bar.y + 5, 13, '#FFF8EC', 'right', '600');
+  text(ctx, hint2, 1264, bar.y + 23, 13, '#FFF8EC', 'right', '600');
   ctx.font = `600 13px ${SANS}`;
-  const hintW = ctx.measureText(hint).width;
-  const hintBox = { l: 640 - hintW / 2, t: 779, r: 640 + hintW / 2, b: 792 };
+  const hintW = Math.max(ctx.measureText(hint1).width, ctx.measureText(hint2).width);
+  const hintBox = { l: 1264 - hintW, t: bar.y + 5, r: 1264, b: bar.y + 36 };
   noteBox('main', { ...hintBox, kind: 'control-hint' });
   noteLabel('main', hintBox);
 }
@@ -526,6 +592,23 @@ export function paintAimPlanDeck(ctx, state) {
   }
 }
 
+/** v7-M1 forecast % for plan card 1, from the Monte Carlo landing
+ * forecast buildAim stamped on the state (inHousePct / shotRockPct,
+ * each 0-100 or 0-1). Empty when the scene carries no forecast. */
+function forecastCardText(state) {
+  const fc = state && state.landingForecast;
+  if (!fc) return '';
+  const pct = (value) => (value == null || !Number.isFinite(value)
+    ? null
+    : Math.round(value <= 1 ? value * 100 : value));
+  const inHouse = pct(fc.inHousePct);
+  const shot = pct(fc.shotRockPct);
+  const parts = [];
+  if (inHouse != null) parts.push(`In house ${inHouse}%`);
+  if (shot != null) parts.push(`Shot ${shot}%`);
+  return parts.join(' · ');
+}
+
 function planCards(state) {
   const rival = state.rivalRead || state.habits || {};
   const rivalName = (state.rivalName || 'KHÓI').toUpperCase();
@@ -536,17 +619,24 @@ function planCards(state) {
     confidence: rival.confidence == null ? 0.75 : rival.confidence,
   };
   const supplied = state.planOutcomes || state.plans;
+  const forecast = forecastCardText(state);
   if (supplied && supplied.length >= 3) {
-    return [...supplied.slice(0, 3).map((plan, i) => ({
-      title: `${i + 1} · ${String(plan.name || plan.id || '').toUpperCase()}`,
-      line1: plan.summary || planLine(plan),
-      line2: plan.id === 'freeze' && plan.stealPct != null
+    return [...supplied.slice(0, 3).map((plan, i) => {
+      const line2 = plan.id === 'freeze' && plan.stealPct != null
         ? `Steal ${plan.stealPct}%`
         : plan.winPct != null ? `Win ${plan.winPct}%`
           : plan.stealPct != null ? `Steal ${plan.stealPct}%`
-            : plan.grade ? `grade ${plan.grade}` : '',
-      callId: plan.id,
-    })), readCard];
+            : plan.grade ? `grade ${plan.grade}` : '';
+      return {
+        title: `${i + 1} · ${String(plan.name || plan.id || '').toUpperCase()}`,
+        line1: plan.summary || planLine(plan),
+        // Card 1 carries the landing-forecast % beside its win %.
+        line2: i === 0 && forecast
+          ? (line2 ? `${line2} · ${forecast}` : forecast)
+          : line2,
+        callId: plan.id,
+      };
+    }), readCard];
   }
   const wet = shotPaths(state).wet;
   const end = wet[wet.length - 1] || { x: SHEET.teeX, y: 0 };
@@ -559,7 +649,7 @@ function planCards(state) {
   const shot = (state.stones || []).filter((stone) => stone.alive && stone.team !== (state.thrower || 'hong')
     && Math.hypot(stone.x - SHEET.teeX, stone.y) <= SHEET.houseR).length;
   return [
-    { title: '1 · DRAW TO BUTTON', line1: `${stopCm} cm from tee · lying ${lying}`, line2: `Win ${drawOdds.win}%`, callId: 'draw' },
+    { title: '1 · DRAW TO BUTTON', line1: `${stopCm} cm from tee · lying ${lying}`, line2: forecast ? `Win ${drawOdds.win}% · ${forecast}` : `Win ${drawOdds.win}%`, callId: 'draw' },
     { title: '2 · TAKEOUT SHOT', line1: `removes ${Math.max(1, shot)} Bạch`, line2: `Win ${takeOdds.win}%`, callId: 'takeout' },
     { title: '3 · FREEZE ON SHOT', line1: '16 cm bite', line2: `Steal ${freezeOdds.steal == null ? 24 : freezeOdds.steal}%`, callId: 'freeze' },
     readCard,
@@ -649,51 +739,24 @@ function paintWeightBar(ctx, state, x, y, w, h, named) {
   button(state.ui && state.ui.buttons, 'meter', x, y - 2, w, h + (named === false ? 6 : 22));
 }
 
-function paintDial(ctx, state, x, y) {
-  const out = (state.spin || 1) < 0;
-  const cx = x + 52;
-  const cy = y + 34;
-  const r = 24;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2);
-  ctx.fillStyle = out ? '#3A221C' : '#F2D16B';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2);
-  ctx.fillStyle = out ? '#F2D16B' : '#3A221C';
-  ctx.fill();
-  ctx.strokeStyle = '#F2D16B';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.stroke();
-  text(ctx, 'IN', cx - r - 24, cy - 7, 13, '#F2D16B', 'left');
-  text(ctx, 'OUT', cx + r + 6, cy - 7, 13, '#F2D16B', 'left');
-  text(ctx, out ? 'OUT-TURN' : 'IN-TURN', cx, y + 66, 14, '#FFF8EC', 'center');
-  button(state.ui && state.ui.buttons, 'spin:1', cx - r, cy - r, r, r * 2);
-  button(state.ui && state.ui.buttons, 'spin:-1', cx, cy - r, r, r * 2);
-}
-
 function paintRocks(ctx, state, x, y) {
-  const teams = [['hong', 'HỒNG'], ['bach', 'BẠCH']];
+  const teams = [['hong', '#D7263D'], ['bach', '#1FA88B']];
   for (let t = 0; t < 2; t++) {
     const left = remainingRocks(state, teams[t][0]);
-    const colX = x + t * 212;
-    text(ctx, teams[t][1], colX, y, 16, '#FFF8EC', 'left');
     for (let i = 0; i < SHEET.rocksPerTeam; i++) {
-      const cx = colX + 10 + i * 23;
-      const cy = y + 40;
+      const cx = x + 6 + i * 13;
+      const cy = y + 4 + t * 11;
       ctx.beginPath();
-      ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
       if (i < left) {
-        ctx.fillStyle = teams[t][0] === 'hong' ? '#D7263D' : '#1FA88B';
+        ctx.fillStyle = teams[t][1];
         ctx.fill();
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1;
         ctx.strokeStyle = '#F2D16B';
         ctx.stroke();
       } else {
-        ctx.strokeStyle = '#F2D16B';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(242,209,107,0.7)';
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
     }
@@ -763,7 +826,9 @@ function fitText(ctx, value, x, y, size, color, maxW, floor) {
     s -= 0.5;
     ctx.font = `700 ${s}px ${SANS}`;
   }
-  text(ctx, value, x, y, s, color, 'left');
+  // At the readability floor, condense horizontally to maxW
+  // (theme text maxW) rather than shrink the cap height further.
+  text(ctx, value, x, y, s, color, 'left', '700', maxW);
 }
 
 export function paintTitle(ctx, state) {

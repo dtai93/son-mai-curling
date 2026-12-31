@@ -5,7 +5,7 @@ import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H } from 
 import { buildLacquerLanes3D, updateLacquerLanes3D, knotWorldPositions } from './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
-import { predictShotTrajectory } from './physics.js';
+import { predictShotTrajectory } from './physics-sim.js';
 import { SHEET } from './config.js';
 import { buildArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';

@@ -1,7 +1,7 @@
 /** Shot staging effects: replay collision gold flakes, motion streak and before/after ghosts with an S-grade toast, cup trophy podium with frozen fireworks, eight skip plates and final banner, and a bold aim forecast line; all deterministic from fixed seeds. */
 
 import * as THREE from '../vendor/three.module.min.js';
-import { predictShotTrajectory } from './physics.js';
+import { predictShotTrajectory } from './physics-sim.js';
 import { SHEET } from './config.js';
 
 export { buildShotStaging3D, drawShotStagingHud };
@@ -372,6 +372,85 @@ function text(g, value, x, y, size, color = '#F2D16B', align = 'center', weight 
 }
 
 /**
+ * Compact Vietnam tour map for the cup shot: recognizable S-shaped
+ * country (wide north, long thin central coast, wider Mekong delta
+ * foot), gold outline on deep red lacquer, dashed route and markers
+ * north to south (Hà Nội, Huế, Hội An, Đà Lạt, Cửu Long) with leader
+ * lines to labels that never overlap.
+ */
+function drawVietnamTourMap(g, addRect, out) {
+  const x = 12; const y = 64; const w = 150; const h = 360;
+  panel(g, x, y, w, h, 0.97);
+  text(g, 'VIETNAM TOUR', x + w / 2, y + 16, 14);
+  // Country box inside the panel; labels live in the right column.
+  const box = { x: x + 8, y: y + 28, w: 72, h: 292 };
+  const px = (nx) => box.x + nx * box.w;
+  const py = (ny) => box.y + ny * box.h;
+  // S-curve outline, normalized 0..1 (x east, y south): broad
+  // northern bulge, pinched central coast, delta foot flaring west.
+  const outline = [
+    [0.02, 0.04], [0.34, 0.00], [0.70, 0.01], [0.98, 0.07], [0.94, 0.16],
+    [0.72, 0.24], [0.60, 0.33], [0.64, 0.43], [0.76, 0.53], [0.80, 0.62],
+    [0.68, 0.72], [0.60, 0.80], [0.78, 0.89], [0.62, 0.98], [0.32, 1.00],
+    [0.06, 0.95], [0.08, 0.87], [0.30, 0.80], [0.44, 0.71], [0.46, 0.60],
+    [0.44, 0.50], [0.46, 0.40], [0.36, 0.30], [0.18, 0.21], [0.04, 0.12],
+  ];
+  g.beginPath();
+  outline.forEach(([nx, ny], i) => {
+    if (i) g.lineTo(px(nx), py(ny)); else g.moveTo(px(nx), py(ny));
+  });
+  g.closePath();
+  g.fillStyle = '#A52A1B';
+  g.fill();
+  g.lineWidth = 2.5;
+  g.strokeStyle = '#F2D16B';
+  g.lineJoin = 'round';
+  g.stroke();
+  // Markers north to south at each city's real relative spot.
+  const stops = [
+    { name: 'HÀ NỘI', nx: 0.66, ny: 0.10 },
+    { name: 'HUẾ', nx: 0.60, ny: 0.42 },
+    { name: 'HỘI AN', nx: 0.70, ny: 0.54, final: true },
+    { name: 'ĐÀ LẠT', nx: 0.50, ny: 0.74 },
+    { name: 'CỬU LONG', nx: 0.36, ny: 0.92 },
+  ];
+  // Dashed gold route through the markers in north-to-south order.
+  g.save();
+  g.setLineDash([4, 4]);
+  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(242,209,107,0.85)';
+  g.beginPath();
+  stops.forEach((stop, i) => {
+    if (i) g.lineTo(px(stop.nx), py(stop.ny)); else g.moveTo(px(stop.nx), py(stop.ny));
+  });
+  g.stroke();
+  g.restore();
+  const labelX = x + 92;
+  stops.forEach((stop) => {
+    const cx = px(stop.nx);
+    const cy = py(stop.ny);
+    // Leader line from the marker to its label, clear of the country.
+    g.beginPath();
+    g.moveTo(cx + 6, cy);
+    g.lineTo(labelX - 4, cy);
+    g.lineWidth = 1.5;
+    g.strokeStyle = 'rgba(255,243,214,0.8)';
+    g.stroke();
+    g.beginPath();
+    g.arc(cx, cy, stop.final ? 7 : 5.5, 0, Math.PI * 2);
+    g.fillStyle = stop.final ? '#F2D16B' : '#FFF8EC';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#8A6A12';
+    g.stroke();
+    text(g, stop.name, labelX, cy, 11, stop.final ? '#F2D16B' : CREAM, 'left');
+  });
+  text(g, 'HỘI AN · FINAL', x + w / 2, y + h - 14, 11);
+  addRect('vietnam-tour-map', x, y, w, h);
+  out.tags.push({ text: 'VIETNAM TOUR', x, y, w, h });
+}
+
+/**
  * HUD staging drawn over the clean HUD: replay grade toast + ghost tags,
  * cup final banner / scoreboard / roster strip, aim forecast tag.
  * Returns layout rects, tags and extra opaque area (px^2) for ice fraction.
@@ -420,40 +499,50 @@ function drawShotStagingHud(g, state, project) {
   if (state.shotName === 'cup') {
     const totals = state.totals || { hong: 6, bach: 5 };
     const progress = state.progress || {};
-    panel(g, 310, 60, 640, 62, 0.98);
+    panel(g, 360, 60, 540, 62, 0.98);
     text(g, 'HỒNG HẠC WINS THE LACQUER CUP', 630, 82, 31);
     text(g, `FINAL ${totals.hong}–${totals.bach} · ★ TRIALS ${progress.trials || 28}/${progress.trialsTotal || 36}`
       + ` · FEATS ${progress.feats || 12}/${progress.featsTotal || 18} · KNOTS ${progress.knots || 3}`,
     630, 108, 16, CREAM);
-    addRect('final-banner', 310, 60, 640, 62);
-    out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 310, y: 60, w: 640, h: 62 });
+    addRect('final-banner', 360, 60, 540, 62);
+    out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 360, y: 60, w: 540, h: 62 });
 
     // Final scoreboard panel replaces the live call card (same rect).
     panel(g, 1030, 64, 238, 342, 1);
-    text(g, 'FINAL SCORE', 1149, 92, 22);
+    text(g, 'FINAL SCORE', 1149, 92, 24);
     text(g, `${totals.hong} – ${totals.bach}`, 1149, 128, 40, CREAM);
-    text(g, 'HỒNG HẠC · BẠCH NGỌC', 1149, 158, 16, CREAM);
+    text(g, 'HỒNG HẠC · BẠCH NGỌC', 1149, 158, 18, CREAM);
     (state.endScores || []).slice(0, 8).forEach((end, i) => {
       const y = 188 + i * 23;
-      text(g, `END ${i + 1}`, 1062, y, 17, CREAM, 'left');
-      text(g, `${end.hong} – ${end.bach}`, 1236, y, 17, '#F2D16B', 'right');
+      text(g, `END ${i + 1}`, 1062, y, 19, CREAM, 'left');
+      text(g, `${end.hong} – ${end.bach}`, 1236, y, 19, '#F2D16B', 'right');
     });
-    text(g, 'TẾT CUP 2027', 1149, 384, 17);
+    text(g, 'TẾT CUP 2027', 1149, 384, 19);
     addRect('final-scoreboard', 1030, 64, 238, 342, false);
 
-    // Eight-skip roster strip.
+    // Eight-skip roster strip as the single celebratory footer,
+    // inside the hint-bar band: the cup shot needs no gameplay
+    // control hints, and folding the roster into that band frees
+    // the UI area the Vietnam tour map panel occupies.
     const ladder = (state.cup && state.cup.ladder) || [];
-    panel(g, 12, 668, 1256, 34, 0.96);
+    panel(g, 12, 760, 1256, 34, 1);
     ladder.slice(0, 8).forEach((entry, i) => {
       const cx = 12 + (i + 0.5) * (1256 / 8);
       if (i > 0) {
         g.strokeStyle = 'rgba(201,162,39,0.55)'; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(12 + i * (1256 / 8), 674); g.lineTo(12 + i * (1256 / 8), 696); g.stroke();
+        g.beginPath(); g.moveTo(12 + i * (1256 / 8), 766); g.lineTo(12 + i * (1256 / 8), 788); g.stroke();
       }
-      text(g, entry.name, cx, 681, 15);
-      text(g, entry.result, cx, 697, 12, CREAM);
+      g.font = 'bold 22px system-ui, sans-serif';
+      const nameW = g.measureText(entry.name).width;
+      g.font = 'bold 16px system-ui, sans-serif';
+      const resultW = g.measureText(entry.result).width;
+      const startX = cx - (nameW + 6 + resultW) / 2;
+      text(g, entry.name, startX, 778, 22, '#F2D16B', 'left');
+      text(g, entry.result, startX + nameW + 6, 779, 16, CREAM, 'left');
     });
-    addRect('skip-roster', 12, 668, 1256, 34);
+    addRect('skip-roster', 12, 760, 1256, 34);
+
+    drawVietnamTourMap(g, addRect, out);
   }
 
   if (state.shotName === 'aim') {

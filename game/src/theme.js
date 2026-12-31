@@ -1,6 +1,7 @@
 /** Shared lacquer drawing. Colours are the v5 palette. */
 
 import { PALETTE } from './config.js';
+import { noteText } from './layout-log.js';
 
 export const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 
@@ -44,12 +45,50 @@ export function panel(ctx, x, y, w, h) {
   ctx.stroke();
 }
 
-export function text(ctx, value, x, y, size, color, align, weight) {
-  ctx.font = `${weight || '700'} ${size}px ${SANS}`;
+// v7-M6 F9 legend floor: the SWEPT/UNSWEPT and inlay legend labels
+// are painted by render.js at 13px (cap height ~9px at cover
+// scale, unreadable at x0.6); the spec wants legend cap height
+// >= 13px, i.e. a 20px font (cap ~13.8-14.4px). Bump those exact
+// labels here, the one text path every painter shares. The inlay
+// chip box is sized for 13px text, so that label is condensed
+// horizontally to the chip's inner width; cap height is kept.
+const LEGEND_MIN_SIZE = 20;
+const LEGEND_LABELS = new Set(['SWEPT', 'UNSWEPT']);
+const INLAY_LEGEND_LABEL = 'X\u00c0 C\u1eea +GLIDE \u00b7 V\u1ece TR\u1ee8NG +CURL';
+const INLAY_LEGEND_MAX_W = 212;
+
+/** Draw text and record its measured cap height for the F9 gate:
+ * capH = actualBoundingBoxAscent + actualBoundingBoxDescent
+ * (real glyph height; baseline is 'top' so ascent alone is tiny), fallback size * 0.72 where
+ * the metric is unavailable. Optional maxW condenses the draw
+ * horizontally to fit (cap height unchanged) instead of
+ * shrinking the font below its readability floor. */
+export function text(ctx, value, x, y, size, color, align, weight, maxW) {
+  const label = String(value == null ? '' : value);
+  let px = size;
+  let fitW = maxW;
+  if (LEGEND_LABELS.has(label) || label === INLAY_LEGEND_LABEL) {
+    px = Math.max(px, LEGEND_MIN_SIZE);
+    if (label === INLAY_LEGEND_LABEL && !(fitW > 0)) fitW = INLAY_LEGEND_MAX_W;
+  }
+  ctx.font = `${weight || '700'} ${px}px ${SANS}`;
   ctx.fillStyle = color;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(value, x, y);
+  const metrics = ctx.measureText(label);
+  const glyphH = metrics ? (metrics.actualBoundingBoxAscent || 0) + (metrics.actualBoundingBoxDescent || 0) : NaN;
+  const capH = Number.isFinite(glyphH) && glyphH > px * 0.3 ? glyphH : px * 0.72;
+  noteText({ value: label, size: px, capH, x, y });
+  const width = metrics ? metrics.width : 0;
+  if (fitW > 0 && width > fitW) {
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.scale(fitW / width, 1);
+    ctx.fillText(label, 0, y);
+    ctx.restore();
+  } else {
+    ctx.fillText(label, x, y);
+  }
 }
 
 export function pill(ctx, label, x, y, size, ink) {

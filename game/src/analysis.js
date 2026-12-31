@@ -1,6 +1,7 @@
 /** Replay shot-analysis panel. Every number is the staged simulation. */
 
 import { PALETTE, SHEET } from './config.js';
+import { paintHouseCam } from './house-cam-measures-cm.js';
 import { noteBox } from './layout-log.js';
 import { drawStone } from './render-stones.js';
 import { SANS, labelWidth, panel, text } from './theme.js';
@@ -42,6 +43,17 @@ export function paintAnalysis(ctx, state, rect) {
   y += 34;
   y = paintTrialCard(ctx, rect, y, info);
   paintRemoved(ctx, rect, y + 10, info);
+  if (state.houseCamRect) paintReplayHouseCam(ctx, state, state.houseCamRect);
+}
+
+/** Replay HOUSE CAM PiP (G3): measures the AFTER pose, i.e. the
+ * staged analysis.afterStones when present, else the live stones.
+ * Coordinator may call this directly with a rect over the replay ice,
+ * or set state.houseCamRect and let paintAnalysis draw it last. */
+export function paintReplayHouseCam(ctx, state, rect) {
+  const after = state && state.analysis && state.analysis.afterStones;
+  const pose = after && after.length ? { ...state, stones: after } : state;
+  return paintHouseCam(ctx, pose, rect);
 }
 
 

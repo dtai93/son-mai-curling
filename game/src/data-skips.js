@@ -1,4 +1,4 @@
-/** Championship content: 4 lacquer halls with real ice profiles, 8 rival skips, 3 broom rigs. */
+/** Championship content: 4 lacquer halls, 8 rival skips with real signature-shot AI parameters, 3 broom rigs. */
 
 export const HALLS = [
   { id: 'cuu-long', name: 'Cửu Long Ice Hall', iceSpeed: 1.00, curlFactor: 1.00, accent: '#C9A227', character: 'Classic balanced lacquer ice' },
@@ -7,15 +7,30 @@ export const HALLS = [
   { id: 'hue', name: 'Huế Imperial Rink', iceSpeed: 1.02, curlFactor: 1.16, accent: '#7A3E9D', character: 'Swingy double-curl ice, dramatic come-arounds' },
 ];
 
+// Signature shots are real AI parameter sets, consumed by
+// khoi-ai-reads-your-habits.js (evaluateSignatureShot): `kind` picks the
+// candidate family, aim/weight/spin biases shape the delivery, `commit`
+// is how many score points of competitiveness the signature is worth
+// against the generic best shot, `sweepFrom` (metres past the hog line,
+// null = dry) arms the sweepers. Jacket/hair/skin drive the portrait
+// busts on the tour roster cards.
 export const RIVAL_SKIPS = [
-  { id: 'mai', name: 'Mai', role: 'The Lacquer Draw', hall: 'cuu-long', accuracy: 0.93, aggression: 0.30, guardBias: 0.64, sweepPower: 0.80, laneRide: 0.90, style: 'draw' },
-  { id: 'lan', name: 'Lan', role: 'The Gambler', hall: 'hue', accuracy: 0.84, aggression: 0.66, guardBias: 0.34, sweepPower: 0.72, laneRide: 0.58, style: 'hammer' },
-  { id: 'khoi', name: 'Khôi', role: 'The Peel', hall: 'ha-noi', accuracy: 0.88, aggression: 0.90, guardBias: 0.18, sweepPower: 0.86, laneRide: 0.44, style: 'peel' },
-  { id: 'binh', name: 'Bình', role: 'The Patient Wall', hall: 'da-lat', accuracy: 0.82, aggression: 0.24, guardBias: 0.86, sweepPower: 0.68, laneRide: 0.52, style: 'guard' },
-  { id: 'tung', name: 'Tùng', role: 'The Pine Sweeper', hall: 'da-lat', accuracy: 0.85, aggression: 0.46, guardBias: 0.50, sweepPower: 0.96, laneRide: 0.62, style: 'sweep' },
-  { id: 'ngoc', name: 'Ngọc', role: 'The Jade Freeze', hall: 'cuu-long', accuracy: 0.90, aggression: 0.38, guardBias: 0.58, sweepPower: 0.76, laneRide: 0.74, style: 'freeze' },
-  { id: 'hung', name: 'Hùng', role: 'The Granite Hammer', hall: 'ha-noi', accuracy: 0.86, aggression: 0.82, guardBias: 0.26, sweepPower: 0.92, laneRide: 0.40, style: 'takeout' },
-  { id: 'son', name: 'Sơn', role: 'The Imperial Knot-Rider', hall: 'hue', accuracy: 0.95, aggression: 0.58, guardBias: 0.52, sweepPower: 0.88, laneRide: 0.97, style: 'knot' },
+  { id: 'mai', name: 'Mai', role: 'Lotus Draw', hall: 'cuu-long', stop: 'Cửu Long', accuracy: 0.93, aggression: 0.30, guardBias: 0.64, sweepPower: 0.80, laneRide: 0.90, style: 'draw', jacket: '#B3261E', hair: 'bun', skin: '#F4D2B0',
+    signature: { name: 'Lotus Draw', kind: 'draw', aimBias: 0, weightBias: -0.01, spin: 0, commit: 14, sweepFrom: 2.2 } },
+  { id: 'khoi', name: 'Khói', role: 'Smoke Freeze', hall: 'ha-noi', stop: 'Hà Nội', accuracy: 0.90, aggression: 0.55, guardBias: 0.42, sweepPower: 0.86, laneRide: 0.58, style: 'freeze', jacket: '#37474F', hair: 'cap', skin: '#E8B98F',
+    signature: { name: 'Smoke Freeze', kind: 'freeze', aimBias: 0, weightBias: 0.015, spin: 0, commit: 14, sweepFrom: 0.6 } },
+  { id: 'lan', name: 'Lan', role: 'Jade Raise', hall: 'hue', stop: 'Huế', accuracy: 0.86, aggression: 0.62, guardBias: 0.36, sweepPower: 0.78, laneRide: 0.66, style: 'raise', jacket: '#0E7A66', hair: 'long', skin: '#F4D2B0',
+    signature: { name: 'Jade Raise', kind: 'raise', aimBias: 0, weightBias: 0.10, spin: 0, commit: 14, sweepFrom: null } },
+  { id: 'binh', name: 'Bình', role: 'River Takeout', hall: 'cuu-long', stop: 'Cửu Long', accuracy: 0.87, aggression: 0.84, guardBias: 0.28, sweepPower: 0.90, laneRide: 0.48, style: 'takeout', jacket: '#1565C0', hair: 'short', skin: '#DFA878',
+    signature: { name: 'River Takeout', kind: 'takeout', aimBias: 0, weightBias: 0.16, spin: 0, commit: 12, sweepFrom: null } },
+  { id: 'tung', name: 'Tùng', role: 'Pine Guard', hall: 'da-lat', stop: 'Đà Lạt', accuracy: 0.85, aggression: 0.34, guardBias: 0.88, sweepPower: 0.96, laneRide: 0.62, style: 'guard', jacket: '#2E7D5B', hair: 'short', skin: '#E8B98F',
+    signature: { name: 'Pine Guard', kind: 'guard', aimBias: 0.45, weightBias: -0.06, spin: 1, commit: 14, sweepFrom: 1.4 } },
+  { id: 'ngoc', name: 'Ngọc', role: 'Pearl Tick', hall: 'ha-noi', stop: 'Hà Nội', accuracy: 0.92, aggression: 0.44, guardBias: 0.56, sweepPower: 0.76, laneRide: 0.74, style: 'tick', jacket: '#7A3E9D', hair: 'bun', skin: '#F7DCC0',
+    signature: { name: 'Pearl Tick', kind: 'tick', aimBias: 0.34, weightBias: 0.05, spin: 0, commit: 14, sweepFrom: null } },
+  { id: 'hung', name: 'Hùng', role: 'Drum Double', hall: 'hue', stop: 'Huế', accuracy: 0.86, aggression: 0.88, guardBias: 0.24, sweepPower: 0.92, laneRide: 0.44, style: 'double', jacket: '#E65100', hair: 'cap', skin: '#DFA878',
+    signature: { name: 'Drum Double', kind: 'double', aimBias: 0, weightBias: 0.20, spin: 0, commit: 12, sweepFrom: null } },
+  { id: 'son', name: 'Sơn', role: 'Lacquer Corner', hall: 'hue', stop: 'Hội An', accuracy: 0.95, aggression: 0.58, guardBias: 0.52, sweepPower: 0.88, laneRide: 0.97, style: 'corner', jacket: '#8A6A12', hair: 'long', skin: '#E8B98F',
+    signature: { name: 'Lacquer Corner', kind: 'corner', aimBias: 0.95, weightBias: 0.05, spin: -1, commit: 16, sweepFrom: 0.8 } },
 ];
 
 export const BROOM_STYLES = [

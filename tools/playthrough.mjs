@@ -7,10 +7,132 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertShotScenes } from './shots-check.mjs';
 import { TRIALS, evaluateTrial } from '../game/src/data-trials.js';
-import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes.js';
+import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes-remember-every-path.js';
+import { RIVAL_SKIPS } from '../game/src/data-skips.js';
+import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../game/src/khoi-ai-reads-your-habits.js';
+import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
+import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
+import { buildShotScene } from '../game/src/shots.js';
+import { mulberry32 } from '../game/src/random.js';
+import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
+import { predictShotTrajectory } from '../game/src/physics-sim.js';
+import { simulateLandingForecast } from '../game/src/landing-forecast-monte-carlo.js';
+import { SHEET } from '../game/src/config.js';
+import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/commentary.js';
+import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/impact-juice-gold-leaf.js';
+import { resolveStoneCollisions, spawnImpactBurst } from '../game/src/collisions.js';
 
+// Inlay first: its INLAY_OK / failure is readable even while the cover
+// sidecar is still waiting on the inlay painter + recapture.
+assertInlayIce();
+assertJuiceCommentary();
 assertShotScenes();
 assertTrial8KnotRide();
+assertTourTetSignatures();
+
+/**
+ * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
+ * collision wiring, camera shake live-only, earned grade toasts,
+ * >= 40 bilingual commentary lines picked from real events, and
+ * the staged replay earning S \u00b7 CLEAN DOUBLE.
+ */
+function assertJuiceCommentary() {
+  if (COMMENTARY_LINES.length < 40) {
+    throw new Error(`commentary bank ${COMMENTARY_LINES.length} lines, want >= 40`);
+  }
+  for (const line of COMMENTARY_LINES) {
+    if (!line.kind || !line.vi || !line.en) {
+      throw new Error(`commentary line not bilingual: ${JSON.stringify(line)}`);
+    }
+  }
+  const kinds = new Set(COMMENTARY_LINES.map((line) => line.kind));
+  for (const kind of ['double', 'takeout', 'draw', 'guard', 'freeze', 'come-around', 'steal', 'sweep', 'knot', 'miss']) {
+    if (!kinds.has(kind)) throw new Error(`commentary bank missing kind ${kind}`);
+  }
+  const callA = commentaryForEvent({ callId: 'double', removed: 2, seed: 7 });
+  const callB = commentaryForEvent({ callId: 'double', removed: 2, seed: 7 });
+  if (callA.kind !== 'double' || JSON.stringify(callA) !== JSON.stringify(callB)) {
+    throw new Error(`commentary pick not deterministic double: ${JSON.stringify(callA)}`);
+  }
+  if (commentaryForEvent({ callId: 'guard', seed: 1 }).kind !== 'guard') {
+    throw new Error('commentary guard event misrouted');
+  }
+  if (commentaryForEvent({ sweep: true, seed: 1 }).kind !== 'sweep') {
+    throw new Error('commentary sweep event misrouted');
+  }
+  const grades = [
+    [{ callId: 'double', removed: 2 }, 'S \u00b7 CLEAN DOUBLE'],
+    [{ callId: 'double', removed: 1 }, 'B \u00b7 HALF THE DOUBLE'],
+    [{ callId: 'draw', bestCm: 8, lying: true }, 'S \u00b7 PERFECT WEIGHT'],
+    [{ callId: 'takeout', removed: 1, bestCm: 60 }, 'A \u00b7 HIT AND STICK'],
+    [{ callId: 'guard', centreGuard: true }, 'A \u00b7 GUARD HOLDS'],
+    [{ callId: 'freeze', freezeGapCm: 4 }, 'S \u00b7 FROZEN SOLID'],
+    [{ callId: 'draw', bestCm: 400, lying: false }, 'C \u00b7 HEAVY HANDED'],
+  ];
+  for (const [event, want] of grades) {
+    const got = gradeShotToast(event).text;
+    if (got !== want) throw new Error(`grade toast ${JSON.stringify(event)} = "${got}", want "${want}"`);
+  }
+  // Burst: 20-30 flakes + sparks + ring, deterministic per seed.
+  const mk = () => {
+    const state = { rng: mulberry32(42), particles: [], impacts: [] };
+    spawnGoldLeafBurst(state, { x: 35.5, y: 0.2, power: 1.8 });
+    return state.juice;
+  };
+  const burstA = mk();
+  const burstB = mk();
+  if (burstA.flakes.length < 20 || burstA.flakes.length > 30) {
+    throw new Error(`gold flakes ${burstA.flakes.length}, want 20-30`);
+  }
+  if (!burstA.sparks.length || !(burstA.ringLife > 0) || !(burstA.shake > 0)) {
+    throw new Error(`burst missing sparks/ring/shake: ${JSON.stringify({ sparks: burstA.sparks.length, ring: burstA.ringLife, shake: burstA.shake })}`);
+  }
+  if (JSON.stringify(burstA.flakes) !== JSON.stringify(burstB.flakes)) {
+    throw new Error('gold-leaf burst not deterministic for same seed');
+  }
+  // Real collision wiring: resolve + spawnImpactBurst bursts gold.
+  const a = { id: 1, team: 'hong', x: 35.0, y: 0, vx: 2.2, vy: 0, spin: 1, handle: 0, r: SHEET.stoneR, alive: true, moving: true };
+  const b = { id: 2, team: 'bach', x: 35.5, y: 0.05, vx: 0, vy: 0, spin: -1, handle: 0, r: SHEET.stoneR, alive: true, moving: false };
+  const hits = resolveStoneCollisions([a, b]);
+  if (!hits.length) throw new Error('staged collision produced no hit');
+  const live = { rng: mulberry32(3), particles: [], impacts: [] };
+  spawnImpactBurst(live, hits[0]);
+  if (!live.juice || live.juice.flakes.length < 20) {
+    throw new Error('collision did not spawn gold-leaf burst');
+  }
+  // Camera shake: live only, never on staged screenshot scenes.
+  const stagedShake = cameraShakeOffset({ shotName: 'replay', juice: { age: 0.05, shake: 4 } });
+  const liveShake = cameraShakeOffset({ juice: { age: 0.05, shake: 4 } });
+  if (stagedShake.x !== 0 || stagedShake.y !== 0) {
+    throw new Error(`staged shake ${JSON.stringify(stagedShake)}, want zero`);
+  }
+  if (liveShake.x === 0 && liveShake.y === 0) throw new Error('live shake is zero');
+  // Staged replay earns its toast/call from the simulation.
+  const scene = buildShotScene('replay', 1);
+  const again = buildShotScene('replay', 1);
+  if (scene.analysis.removed < 2 || scene.shotToast.text !== 'S \u00b7 CLEAN DOUBLE') {
+    throw new Error(`replay toast "${scene.shotToast && scene.shotToast.text}" removed ${scene.analysis.removed}`);
+  }
+  if (scene.commentaryCall.kind !== 'double' || !scene.commentaryCall.vi || !scene.commentaryCall.en) {
+    throw new Error(`replay commentary ${JSON.stringify(scene.commentaryCall)}`);
+  }
+  if (scene.juice.flakes.length < 20 || scene.juice.flakes.length > 30 || scene.streaks.length < 2) {
+    throw new Error(`replay juice flakes ${scene.juice.flakes.length} streaks ${scene.streaks.length}`);
+  }
+  if (JSON.stringify(scene.juice.flakes) !== JSON.stringify(again.juice.flakes)
+    || scene.shotToast.text !== again.shotToast.text
+    || scene.commentaryCall.text !== again.commentaryCall.text) {
+    throw new Error('replay juice/toast/call not deterministic for seed 1');
+  }
+  console.log('JUICE_OK', JSON.stringify({
+    lines: COMMENTARY_LINES.length,
+    kinds: [...kinds].length,
+    flakes: scene.juice.flakes.length,
+    streaks: scene.streaks.length,
+    toast: scene.shotToast.text,
+    call: scene.commentaryCall.text,
+  }));
+}
 
 /**
  * F5: Trial 8 Gold-Jade Knot Ride must require the stone path to actually
@@ -52,6 +174,367 @@ function assertTrial8KnotRide() {
     knot: { x: Number(knot.x.toFixed(2)), y: Number(knot.y.toFixed(2)) },
     stars: cases.map((entry) => entry[1].stars),
   }));
+}
+
+
+/**
+ * v7-M3: tour route order, Tết Cup 5-stage bracket completing with
+ * all 9 lì xì unlocks, every skip's signature shot evaluating
+ * deterministically, celebration particles deterministic, drum synth
+ * present (silent headless). 
+ */
+function assertTourTetSignatures() {
+  const wantRoute = ['Cửu Long', 'Hà Nội', 'Đà Lạt', 'Huế', 'Hội An'];
+  if (JSON.stringify(TOUR_ROUTE) !== JSON.stringify(wantRoute)) {
+    throw new Error(`tour route ${TOUR_ROUTE.join('>')} != ${wantRoute.join('>')}`);
+  }
+  const cup = createLacquerCup(1);
+  let freshTotal = 0;
+  for (let stage = 0; stage < 5; stage++) {
+    freshTotal += recordMatchResult(cup, { winner: 'hong', hong: 6, bach: 4 }).length;
+  }
+  if (!cup.complete || cup.champion !== 'hong' || cup.results.length !== 5) {
+    throw new Error(`tet cup did not complete: ${JSON.stringify({ complete: cup.complete, champion: cup.champion, results: cup.results.length })}`);
+  }
+  if (cup.unlocks.length !== 9 || freshTotal !== 9) {
+    throw new Error(`li xi unlocks ${cup.unlocks.length} fresh ${freshTotal}, want 9/9`);
+  }
+  const scene = buildShotScene('cup', 1);
+  const sum = tourSummary(scene);
+  if (sum.starsTotal !== 14 || sum.unlocks !== 9 || sum.feats !== 12) {
+    throw new Error(`tour summary ${JSON.stringify(sum)}`);
+  }
+  // Signature shots: a mid-end state with stones to freeze/raise/tick.
+  const base = buildShotScene('aim', 1);
+  const signatures = [];
+  for (const skip of RIVAL_SKIPS) {
+    const state = {
+      ...base, personality: skip.id, thrower: 'bach', stonesThrown: 8,
+      stones: [
+        { id: 1, team: 'hong', x: 36.1, y: 0.2, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 2, team: 'hong', x: 35.4, y: -0.7, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 3, team: 'hong', x: 32.4, y: 0.5, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+        { id: 4, team: 'bach', x: 32.8, y: -0.4, vx: 0, vy: 0, alive: true, moving: false, r: 0.292 },
+      ],
+    };
+    const profile = selectAiPersonality(skip.id);
+    const first = evaluateSignatureShot(state, profile);
+    const second = evaluateSignatureShot(state, profile);
+    if (!first || JSON.stringify(first) !== JSON.stringify(second)) {
+      throw new Error(`signature ${skip.id} not deterministic: ${JSON.stringify(first)}`);
+    }
+    if (first.signature !== skip.signature.name || first.kind !== skip.signature.kind) {
+      throw new Error(`signature ${skip.id} wired wrong: ${first.signature}/${first.kind}`);
+    }
+    const shot = chooseAiShot(state, mulberry32(7));
+    if (!shot || !Number.isFinite(shot.aimY) || !Number.isFinite(shot.weight)) {
+      throw new Error(`chooseAiShot ${skip.id} invalid`);
+    }
+    signatures.push(`${skip.name}:${first.kind}@${first.weight.toFixed(2)}`);
+  }
+  const frameA = celebrationFrame(1, 26, 844, 196);
+  const frameB = celebrationFrame(1, 26, 844, 196);
+  if (!frameA.length || JSON.stringify(frameA) !== JSON.stringify(frameB)) {
+    throw new Error('celebration frame not deterministic');
+  }
+  if (playDrumHit(1) !== false) throw new Error('drum should be silent without window');
+  console.log('TOUR_TET_OK', JSON.stringify({
+    route: TOUR_ROUTE.join('>'), unlocks: cup.unlocks.length,
+    stars: `${sum.starsTotal}/${sum.starsMax}`, signatures,
+    particles: frameA.length,
+  }));
+}
+
+/**
+ * v7-M4 lacquer inlay ice: mother-of-pearl patches carry the stone
+ * farther (less drag), eggshell patches bite harder (more curl).
+ * Tiles appear from end 3 on, never in end 2, and generation is
+ * deterministic per seed/end/wear. The explicit-tile physics and
+ * forecast gates clone the generator's own tile shape (kind field,
+ * radius/rect fields) and blanket the predicted path with one kind
+ * at a time, so the gate does not hard-code the tile record layout.
+ */
+function assertInlayIce() {
+  // Wear scale is the generator's business (0..1 fraction, stones
+  // thrown, ...): probe for a wear that satisfies the whole contract
+  // (end 2 empty, ends 3 and 8 carrying both kinds) and gate on it.
+  // No such wear = the feature is absent or broken; fail with counts.
+  const wearCandidates = [1, undefined, 0.85, 0.5, 8, 16, 128];
+  const probed = [];
+  let wear = null;
+  let end3 = null;
+  let end8 = null;
+  for (const candidate of wearCandidates) {
+    const e2 = asInlayTiles(generateInlayTiles(1, 2, candidate));
+    const e3 = asInlayTiles(generateInlayTiles(1, 3, candidate));
+    const e8 = asInlayTiles(generateInlayTiles(1, 8, candidate));
+    probed.push(`wear=${candidate} end2=${e2 && e2.length} end3=${e3 && e3.length} end8=${e8 && e8.length}`);
+    if (e2 && e3 && e8 && e2.length === 0 && hasBothInlayKinds(e3) && hasBothInlayKinds(e8)) {
+      wear = candidate;
+      end3 = e3;
+      end8 = e8;
+      break;
+    }
+  }
+  if (!end8) {
+    throw new Error(`inlay generation contract unmet (want end2 empty, end3+ both pearl+eggshell): ${probed.join('; ')}`);
+  }
+  // Deterministic: same seed/end/wear, byte-identical tiles.
+  const again = asInlayTiles(generateInlayTiles(1, 8, wear));
+  if (JSON.stringify(again) !== JSON.stringify(end8)) {
+    throw new Error('inlay tiles not deterministic for same seed/end/wear');
+  }
+  const again3 = asInlayTiles(generateInlayTiles(1, 3, wear));
+  if (JSON.stringify(again3) !== JSON.stringify(end3)) {
+    throw new Error('inlay tiles not deterministic at end 3');
+  }
+  for (const tile of end8) {
+    const x = Number.isFinite(tile.x) ? tile.x : tile.cx;
+    const y = Number.isFinite(tile.y) ? tile.y : tile.cy;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > SHEET.backBoard + 1 || Math.abs(y) > SHEET.halfWidth + 1) {
+      throw new Error(`inlay tile off sheet: ${JSON.stringify(tile)}`);
+    }
+    if (!inlayKindOf(tile)) throw new Error(`inlay tile kind unreadable: ${JSON.stringify(tile)}`);
+  }
+
+  // State derivation: end 2 clean, end 8 both kinds, deterministic.
+  const stateFor = (end) => ({
+    seed: 1, end, aimY: -0.6, weight: 0.36, spin: 1, sweep: 0,
+    thrower: 'hong', hammer: 'bach', stones: [], lanes: [],
+    stonesThrown: 15, stonesThrownTotal: end * 16 - 1, wear: 1,
+    hallId: 'cuu-long', rng: mulberry32(1),
+  });
+  const stateEnd2 = asInlayTiles(inlayTilesForState(stateFor(2)));
+  if (!stateEnd2 || stateEnd2.length !== 0) {
+    throw new Error(`inlayTilesForState end2 ${stateEnd2 && stateEnd2.length} tiles, want 0`);
+  }
+  const stateEnd8 = asInlayTiles(inlayTilesForState(stateFor(8)));
+  const stateEnd8Again = asInlayTiles(inlayTilesForState(stateFor(8)));
+  if (!stateEnd8 || !hasBothInlayKinds(stateEnd8)) {
+    throw new Error(`inlayTilesForState end8 kinds ${stateEnd8 && stateEnd8.map(inlayKindOf).join(',')}, want pearl+eggshell`);
+  }
+  if (JSON.stringify(stateEnd8) !== JSON.stringify(stateEnd8Again)) {
+    throw new Error('inlayTilesForState not deterministic at end 8');
+  }
+
+  // Physics effect: one draw, no inlay vs the path blanketed in
+  // pearl vs blanketed in eggshell. Baseline stops ~34.9 m, so pearl
+  // carry has headroom before the back board; eggshell curl is read
+  // as y at a fixed x both stones reach, so extra drag cannot mask it.
+  const shot = { x: SHEET.hackX, y: 0, aimY: -0.6, weight: 0.36, spin: 1, sweep: 0, lanes: [] };
+  const nonePath = predictShotTrajectory({ ...shot, inlayTiles: [] });
+  const noneStop = nonePath[nonePath.length - 1];
+  const pearlTemplate = end8.find((tile) => inlayKindOf(tile) === 'pearl');
+  const eggTemplate = end8.find((tile) => inlayKindOf(tile) === 'eggshell');
+  const pearlTiles = inlayTilesAlongPath(pearlTemplate, nonePath);
+  const eggTiles = inlayTilesAlongPath(eggTemplate, nonePath);
+  const pearlPath = predictShotTrajectory({ ...shot, inlayTiles: pearlTiles });
+  const eggPath = predictShotTrajectory({ ...shot, inlayTiles: eggTiles });
+  const pearlStop = pearlPath[pearlPath.length - 1];
+  const eggStop = eggPath[eggPath.length - 1];
+  if (!(pearlStop.x > noneStop.x + 0.05)) {
+    throw new Error(`inlay pearl carry stop x ${pearlStop.x.toFixed(2)} vs none ${noneStop.x.toFixed(2)}, want > +0.05 m farther`);
+  }
+  const readX = Math.min(32, noneStop.x - 1, eggStop.x - 0.5);
+  const noneY = yOnInlayPath(nonePath, readX);
+  const eggY = yOnInlayPath(eggPath, readX);
+  if (noneY == null || eggY == null || !(eggY > noneY + 0.03)) {
+    throw new Error(`inlay eggshell curl y@${readX.toFixed(1)} ${eggY && eggY.toFixed(2)} vs none ${noneY && noneY.toFixed(2)}, want > +0.03 m more curl (spin +1)`);
+  }
+
+  // Bias readout at a covered point: pearl drag below neutral,
+  // eggshell curl above neutral, whichever fields the bias carries.
+  const probe = nonePath.reduce((best, pt) => (Math.abs(pt.x - 20) < Math.abs(best.x - 20) ? pt : best), nonePath[0]);
+  const bias = readInlayBias(pearlTiles, eggTiles, probe.x, probe.y);
+
+  // Forecast accounts for inlay: end 8 on pearl-blanketed ice vs
+  // end 2 clean (explicit tiles in state and options, so either
+  // wiring is exercised), same seed; and the forecast stays
+  // deterministic on the inlaid ice.
+  const forecastFor = (end, tiles) => simulateLandingForecast(
+    { ...stateFor(end), inlayTiles: tiles },
+    { seed: 7, inlayTiles: tiles },
+  );
+  const fcNone = forecastFor(2, []);
+  const fcPearl = forecastFor(8, pearlTiles);
+  const fcPearlAgain = forecastFor(8, pearlTiles);
+  if (JSON.stringify(fcPearl.samples) !== JSON.stringify(fcPearlAgain.samples)) {
+    throw new Error('inlay forecast not deterministic on inlaid ice');
+  }
+  let maxDisp = 0;
+  for (let i = 0; i < Math.min(fcNone.samples.length, fcPearl.samples.length); i++) {
+    maxDisp = Math.max(maxDisp, Math.hypot(
+      fcPearl.samples[i].x - fcNone.samples[i].x,
+      fcPearl.samples[i].y - fcNone.samples[i].y,
+    ));
+  }
+  const meanShift = Math.hypot(fcPearl.mean.x - fcNone.mean.x, fcPearl.mean.y - fcNone.mean.y);
+  if (!(maxDisp > 0.01)) {
+    throw new Error(`inlay forecast ignores inlay: end8/pearl vs end2/clean max sample shift ${maxDisp.toFixed(4)} m, mean shift ${meanShift.toFixed(4)} m`);
+  }
+
+  const countKind = (tiles, kind) => tiles.filter((tile) => inlayKindOf(tile) === kind).length;
+  const round2 = (n) => Number(n.toFixed(2));
+  console.log('INLAY_OK', JSON.stringify({
+    wear: wear == null ? 'default' : wear,
+    end3: { pearl: countKind(end3, 'pearl'), eggshell: countKind(end3, 'eggshell') },
+    end8: { pearl: countKind(end8, 'pearl'), eggshell: countKind(end8, 'eggshell') },
+    stopNone: { x: round2(noneStop.x), y: round2(noneStop.y) },
+    stopPearl: { x: round2(pearlStop.x), y: round2(pearlStop.y) },
+    stopEggshell: { x: round2(eggStop.x), y: round2(eggStop.y) },
+    curlYatReadX: { x: round2(readX), none: round2(noneY), eggshell: round2(eggY) },
+    bias,
+    forecastMeanNone: { x: round2(fcNone.mean.x), y: round2(fcNone.mean.y) },
+    forecastMeanPearl: { x: round2(fcPearl.mean.x), y: round2(fcPearl.mean.y) },
+    forecastMaxShift: round2(maxDisp),
+  }));
+}
+
+function asInlayTiles(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && Array.isArray(raw.tiles)) return raw.tiles;
+  return null;
+}
+
+function inlayKindOf(tile) {
+  if (!tile || typeof tile !== 'object') return null;
+  const fields = ['kind', 'type', 'material', 'inlay', 'surface', 'name', 'id'];
+  const values = fields.map((field) => tile[field]).concat(Object.values(tile));
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const text = value.toLowerCase();
+    if (text.includes('pearl')) return 'pearl';
+    if (text.includes('egg')) return 'eggshell';
+  }
+  return null;
+}
+
+function hasBothInlayKinds(tiles) {
+  const kinds = new Set(tiles.map(inlayKindOf));
+  return kinds.has('pearl') && kinds.has('eggshell');
+}
+
+// Clone the generator's tile of the wanted kind onto centres spaced
+// ~0.8 m along the baseline path (plus a run-out past its stop, for
+// the pearl stone that carries beyond it), widening whatever size
+// fields the tile carries to ~0.8 m radii so coverage along the path
+// is continuous without stacking many tiles on one point (the bias
+// stacks multiplicatively where tiles overlap).
+function inlayTilesAlongPath(template, path) {
+  const tiles = [];
+  let last = null;
+  for (const pt of path) {
+    if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 0.8) continue;
+    tiles.push(inlayTileAt(template, pt.x, pt.y));
+    last = pt;
+  }
+  const stop = path[path.length - 1];
+  for (let x = stop.x + 0.7; x <= SHEET.backBoard; x += 0.7) {
+    tiles.push(inlayTileAt(template, x, stop.y));
+  }
+  return tiles;
+}
+
+function inlayTileAt(template, x, y) {
+  const tile = JSON.parse(JSON.stringify(template));
+  const R = 0.9;
+  tile.x = x;
+  tile.y = y;
+  if ('cx' in tile) tile.cx = x;
+  if ('cy' in tile) tile.cy = y;
+  if (tile.center && typeof tile.center === 'object') tile.center = { ...tile.center, x, y };
+  if (tile.centre && typeof tile.centre === 'object') tile.centre = { ...tile.centre, x, y };
+  if (['l', 't', 'r', 'b'].every((field) => Number.isFinite(tile[field]))) {
+    tile.l = x - R;
+    tile.t = y - R;
+    tile.r = x + R;
+    tile.b = y + R;
+  } else {
+    let sized = false;
+    for (const field of ['rx', 'ry']) {
+      if (Number.isFinite(tile[field])) {
+        tile[field] = Math.max(tile[field], 0.8);
+        sized = true;
+      }
+    }
+    for (const field of ['r', 'radius', 'rad', 'half', 'halfW', 'halfH', 'extent']) {
+      if (Number.isFinite(tile[field]) && tile[field] < 5) {
+        tile[field] = Math.max(tile[field], R);
+        sized = true;
+      }
+    }
+    for (const field of ['w', 'h', 'width', 'height']) {
+      if (Number.isFinite(tile[field])) {
+        tile[field] = Math.max(tile[field], 2 * R);
+        sized = true;
+      }
+    }
+    if (!sized) tile.radius = R;
+  }
+  return tile;
+}
+
+function yOnInlayPath(path, x) {
+  for (let i = 1; i < path.length; i++) {
+    if (path[i].x >= x && path[i - 1].x <= x) {
+      const span = path[i].x - path[i - 1].x || 1e-6;
+      const t = (x - path[i - 1].x) / span;
+      return path[i - 1].y + (path[i].y - path[i - 1].y) * t;
+    }
+  }
+  return null;
+}
+
+// inlayBiasAt signature is the inlay module's to choose; accept the
+// plausible shapes and gate on the numbers it returns. No shape
+// yielding drag/curl numbers fails closed naming the export.
+function readInlayBias(pearlTiles, eggTiles, x, y) {
+  const stone = { x, y, vx: 1, vy: 0, spin: 1, moving: true, r: SHEET.stoneR };
+  const attempts = [
+    (tiles) => inlayBiasAt(tiles, x, y),
+    (tiles) => inlayBiasAt(tiles, stone),
+    (tiles) => inlayBiasAt(x, y, tiles),
+    (tiles) => inlayBiasAt(stone, tiles),
+    (tiles) => inlayBiasAt({ seed: 1, end: 8, inlayTiles: tiles }, x, y),
+  ];
+  const numbers = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const pick = (...values) => values.find((value) => Number.isFinite(value));
+    const drag = pick(raw.drag, raw.dragMul, raw.friction, raw.frictionMul);
+    const curl = pick(raw.curl, raw.curlMul, raw.curlFactor);
+    return drag == null && curl == null ? null : { drag: drag ?? null, curl: curl ?? null };
+  };
+  for (const attempt of attempts) {
+    let pearl;
+    let egg;
+    let empty;
+    try {
+      pearl = numbers(attempt(pearlTiles));
+      egg = numbers(attempt(eggTiles));
+      empty = numbers(attempt([]));
+    } catch (err) {
+      void err;
+      continue;
+    }
+    if (!pearl || !egg) continue;
+    // Neutral is whatever empty ice reads; if empty reads null the
+    // bias may be absolute (friction ~0.1), so compare pearl against
+    // eggshell instead of assuming neutral multipliers of 1.
+    const neutral = empty ? { drag: empty.drag, curl: empty.curl } : null;
+    const dragRef = neutral && neutral.drag != null ? neutral.drag : egg.drag;
+    const curlRef = neutral && neutral.curl != null ? neutral.curl : pearl.curl;
+    const differs = (pearl.drag != null && dragRef != null && Math.abs(pearl.drag - dragRef) > 0.002)
+      || (egg.curl != null && curlRef != null && Math.abs(egg.curl - curlRef) > 0.005);
+    if (!differs) continue;
+    if (pearl.drag != null && dragRef != null && !(pearl.drag < dragRef - 0.002)) {
+      throw new Error(`inlay pearl bias drag ${pearl.drag} vs ${neutral ? 'neutral' : 'eggshell'} ${dragRef}, want lower (carries farther)`);
+    }
+    if (egg.curl != null && curlRef != null && !(egg.curl > curlRef + 0.005)) {
+      throw new Error(`inlay eggshell bias curl ${egg.curl} vs ${neutral ? 'neutral' : 'pearl'} ${curlRef}, want higher (more curl)`);
+    }
+    return { pearl, eggshell: egg, neutral };
+  }
+  throw new Error('inlayBiasAt yielded no drag/curl numbers at a covered point under any of (tiles,x,y), (tiles,stone), (x,y,tiles), (stone,tiles), (state,x,y)');
 }
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';

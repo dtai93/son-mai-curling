@@ -1,10 +1,15 @@
 /**
  * Broadcast frame: cover, aim deck, replay and the playable match.
- * v6.5 layout (spec A/B): top HUD, full-sheet ribbon under it on
- * cover/aim/replay, cover main view x 12..968 zoomed far-hog to
- * back board (house 415px) with story banner, right panel
- * x 980..1268 (calls / rival read / win graph / progress), feature
- * strip above the bottom HUD. This file owns WHERE every figure
+ * v7-M0 G1/G2 layout: ice first. Top HUD 56px, ribbon 40px, cover
+ * ice x 8..1272 y 104..752 (1264x648 = 80.0% of the 1280x800
+ * frame, house 400px), calls card 224px semi-transparent lacquer
+ * overlaid on the right ice edge (win graph merged in), 4 feature
+ * chips on the bottom ice edge, bottom bar ONE slim 44px row.
+ * G2: the moving stone rides through the Gold-Jade Knot on a
+ * bright glossy red-gold lacquer lane near frame centre, SWEPT
+ * gold 6px solid vs UNSWEPT white dashed 4px diverging, one
+ * "LACQUER LANE: +GLIDE" tag (max 3 on-ice tags with the HURRY
+ * HARD bubble and the speed/bend pill). This file owns WHERE every figure
  * stands; render-players.js owns how a figure looks (shoulder
  * S = 1.8x stoneD) and records tight partBoxes (arms, hands, whole
  * broom handle) that placement scores here.
@@ -24,16 +29,21 @@
  * Cover clutter budget: stones + 3 figures + max 3 tags + lanes.
  */
 
-import { pathBend, shotPaths, travelReadout } from './commentary.js';
+import { paintCommentatorBubble, pathBend, shotPaths, travelReadout } from './commentary.js';
+import { cameraShakeOffset, paintImpactJuice, paintMotionStreaks, paintShotGradeToast } from './impact-juice-gold-leaf.js';
 import { SHEET } from './config.js';
 import { paintCup } from './cup.js';
-import { COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
-import { paintAnalysis } from './analysis.js';
+import { paintTetReplayBanner } from './tet-cup.js';
+import { BOTTOM_BAR, COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
+import { paintAnalysis, paintReplayHouseCam } from './analysis.js';
+import { paintHouseCam } from './house-cam-measures-cm.js';
 import * as players from './render-players.js';
+import { hallArtForShot, paintHallBackdrop, paintHallBadge, paintHallLight } from './halls-art.js';
 import { paintIceBed, paintLanes, paintSpray, paintVignette } from './render-sheet.js';
 import { drawStone, paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, labelWidth, ribbon, roundRect, text } from './theme.js';
 import { beginLayout, finishLayout, noteBox, noteGame, noteLabel, notePath, noteSheet, noteStone, noteThrower } from './layout-log.js';
+import { INLAY_LEGEND, inlayTilesForState } from './lacquer-inlay-ice.js';
 
 export function renderFrame(ctx, state) {
   const kind = sceneKind(state);
@@ -50,9 +60,24 @@ export function renderFrame(ctx, state) {
   }
   if (kind === 'cup') {
     state.ui = { buttons: [], view: { sheet: null }, cam: null };
+    // Hall backdrop band behind the cup panels (paintCup's opaque
+    // ground covers it; the badge after paintCup is the visible
+    // hall mark here, top-left corner clear of every recorded box).
+    // No light wash on cup: paintCup is one monolith, so a late
+    // overlay could only sit OVER its text.
+    const cupArt = paintHallFrame(ctx, state, kind);
     paintCup(ctx, state);
+    paintHallBadgeAt(ctx, cupArt, 8, 8);
     state.layout = finishLayout();
     return;
+  }
+  // v7-M5 F6 camera micro-shake: live game only (offset is zero
+  // for staged screenshot scenes), restored before finishLayout.
+  const shake = cameraShakeOffset(state);
+  const shaking = shake.x !== 0 || shake.y !== 0;
+  if (shaking) {
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
   }
   const replay = kind === 'replay';
   const aim = kind === 'aim';
@@ -64,6 +89,12 @@ export function renderFrame(ctx, state) {
   const boxes = stoneScreenBoxes(cam, state);
   ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
+  // v7-M2 hall art, keyed by scene (cover Đà Lạt, aim Hà Nội,
+  // replay Huế, cup Cửu Long) regardless of the physics hall the
+  // staged numbers were priced on. Backdrop paints first, full
+  // frame behind the top HUD, ribbon, ice and panels, showing in
+  // the frame margins around the play view.
+  const art = paintHallFrame(ctx, state, kind);
   paintTop(ctx, state);
   // Full-sheet ribbon directly under the top HUD on cover/aim/replay,
   // viewport rectangle showing the span the main view is zoomed to.
@@ -71,12 +102,33 @@ export function renderFrame(ctx, state) {
     x0: cam.xStart,
     x1: Math.min(cam.xEnd, SHEET.backBoard),
   });
-  const markingBoxes = paintIceBed(ctx, cam, state, true) || [];
+  // Art rides as paintIceBed's optional 5th arg: iceTint tints the
+  // bed, crowd recolours any crowd band, geometry unchanged.
+  const markingBoxes = paintIceBed(ctx, cam, state, true, art || undefined) || [];
+  // v7-M4 lacquer inlay (xà cừ pearl / vỏ trứng eggshell) patches on
+  // the ice bed itself: under the markings, lanes, paths and stones
+  // painted from here on, on cover/aim/replay alike (tiles outside
+  // the zoomed view are skipped). `boxes` still holds only the stone
+  // screen boxes at this point, which the painter clips around so a
+  // patch never paints over a stone disc.
+  paintInlayPatches(ctx, cam, state, boxes);
   // Sheet = the MAIN VIEW rect (cover x 12..968, replay x 12..800);
   // visible ice (inside the decorative sideboards/board) and the
   // board strip itself are recorded as their own boxes, and figure
   // parts are gated against visible-ice/board, not the main view.
   noteSheet({ l: iceRect.x, t: iceRect.y, r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h });
+  // G1 gate boxes: ice rect (area ratio = w*h / 1280*800) and the
+  // one-row bottom bar, recorded every frame that has an ice view.
+  noteBox('main', {
+    l: iceRect.x, t: iceRect.y,
+    r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h, kind: 'ice-rect',
+  });
+  if (!aim && !replay) {
+    noteBox('main', {
+      l: BOTTOM_BAR.x, t: BOTTOM_BAR.y,
+      r: BOTTOM_BAR.x + BOTTOM_BAR.w, b: BOTTOM_BAR.y + BOTTOM_BAR.h, kind: 'bottom-bar',
+    });
+  }
   noteBox('main', { ...cam.visibleIce, kind: 'visible-ice' });
   noteBox('main', {
     l: cam.visibleIce.r, t: iceRect.y,
@@ -106,12 +158,27 @@ export function renderFrame(ctx, state) {
       r: FEATURE_STRIP.x + FEATURE_STRIP.w, b: FEATURE_STRIP.y + FEATURE_STRIP.h,
       kind: 'feature-strip',
     });
+    // HOUSE CAM PiP top-right ice corner: reserved before placement
+    // so figures/tags never slide under it (gate: figure parts may
+    // not intersect the house-cam box).
+    boxes.push({
+      l: COVER_HOUSE_CAM.x, t: COVER_HOUSE_CAM.y,
+      r: COVER_HOUSE_CAM.x + COVER_HOUSE_CAM.w,
+      b: COVER_HOUSE_CAM.y + COVER_HOUSE_CAM.h,
+      kind: 'house-cam',
+    });
   }
   if (replay) {
     boxes.push({
       l: REPLAY_PANEL.x, t: REPLAY_PANEL.y,
       r: REPLAY_PANEL.x + REPLAY_PANEL.w, b: REPLAY_PANEL.y + REPLAY_PANEL.h,
       kind: 'hud',
+    });
+    boxes.push({
+      l: REPLAY_HOUSE_CAM.x, t: REPLAY_HOUSE_CAM.y,
+      r: REPLAY_HOUSE_CAM.x + REPLAY_HOUSE_CAM.w,
+      b: REPLAY_HOUSE_CAM.y + REPLAY_HOUSE_CAM.h,
+      kind: 'house-cam',
     });
   }
   const paths = shotPaths(state);
@@ -121,13 +188,52 @@ export function renderFrame(ctx, state) {
   // (label-*) so it never counts against the max-3 on-ice tags.
   const legend = (!aim && !replay) ? sweptDryLegendBox(cam) : null;
   if (legend) boxes.push({ ...legend, kind: 'label-swept-dry-legend' });
+  // v7-M4 inlay legend chip stacked directly above the SWEPT/DRY
+  // legend (same left edge, bottom-left ice corner, clear of the
+  // feature strip, stones, house and the max-3 on-ice tags).
+  // Reserved before placement like the SWEPT/DRY legend; recorded
+  // as kind 'inlay-legend' plus a label at the same coords, so the
+  // shots-check legend exclusion keeps it out of the tag count.
+  const inlayLegend = legend ? inlayLegendBox(ctx, cam, legend) : null;
+  if (inlayLegend) boxes.push({ ...inlayLegend, kind: 'inlay-legend' });
+  // Hall badge, top-left corner of the play view over the ice
+  // border: a frame/HUD element, not an on-ice tag, so it never
+  // counts against the cover max-3 tags and the ice rect (the
+  // >= 72% gate) is untouched. Reserved before placement at a
+  // generous 320x48 so figures and tags route around whatever
+  // size paintHallBadge actually returns (labels run ~245-296px
+  // wide, 30px tall); clear of the cover
+  // story banner (l ~287), both house cams and every stone.
+  // Replay drops below its headline banner (t 120..152, l ~49),
+  // which owns the replay ice top-left corner.
+  const badgeAt = replay
+    ? { x: REPLAY_ICE.x + 4, y: 156 }
+    : { x: iceRect.x + 4, y: iceRect.y + 4 };
+  if (art) {
+    boxes.push({
+      l: badgeAt.x - 4, t: badgeAt.y - 4,
+      r: badgeAt.x + 320, b: badgeAt.y + 48, kind: 'hall-badge-reserve',
+    });
+  }
   // Placement reserves figure body + part boxes before lanes/labels
   // paint, so every tag routes around people.
   const cast = placePlayers(cam, state, kind, paths, boxes);
   // Memory lanes under the stones, only when a lane actually enters
   // the zoomed view (off-view lanes would record off-sheet boxes).
-  if (!replay && lanesInView(cam, state)) paintLanes(ctx, cam, state, boxes, []);
+  if (!replay && lanesInView(cam, state)) {
+    // G2: cover lanes are the signature mechanic, painted here as a
+    // bright glossy red-gold band with gold flecks and a glowing
+    // knot (no knot label: the LACQUER LANE tag is the one callout).
+    // Aim keeps the softer render-sheet lanes.
+    if (aim) paintLanes(ctx, cam, state, boxes, []);
+    else paintCoverLanes(ctx, cam, state, boxes);
+  }
+  let forecastFan = null;
   if (aim) {
+    // v7-M1 landing forecast heat fan under the aim/dry lines and
+    // the stones (stones paint over it, so it never covers a house
+    // stone); its label pill paints after the cast below.
+    forecastFan = paintForecastFan(ctx, cam, state);
     paintDryLine(ctx, cam, state, paths, false);
     paintHackStone(ctx, cam, state);
     // Cast boxes are already reserved by placePlayers, so STOPS
@@ -139,15 +245,18 @@ export function renderFrame(ctx, state) {
     paintDryTag(ctx, cam, state, paths, boxes);
   } else if (!replay) {
     // Cover keeps the dry curve but NOT its tag (max 3 on-ice tags:
-    // HURRY HARD bubble, speed/bend pill, knot label when in view).
+    // LACQUER LANE callout, HURRY HARD bubble, speed/bend pill).
     state.suppressDryTag = true;
-    paintDryLine(ctx, cam, state, paths, true);
     // cam.v6 selects the broadcast brush-swath / predicted-arc /
     // speed-pill painters in render-stones; the ice bed above is the
     // zoom bed, so the flag is only on for those painters.
     cam.v6 = true;
     paintPaths(ctx, cam, state, paths, boxes);
     cam.v6 = false;
+    // G2 divergence, drawn over the swath/arc so the two lines read
+    // at thumbnail size: SWEPT gold 6px solid, UNSWEPT white
+    // dashed 4px (dark underlay so white reads on pale ice).
+    paintCoverPaths(ctx, cam, state, paths);
   }
   if (replay) paintBeforeGhosts(ctx, cam, state);
   if (replay) {
@@ -162,21 +271,38 @@ export function renderFrame(ctx, state) {
     paintMotion(ctx, cam, state);
     paintFlightArrows(ctx, arrowCam, state.flights, state);
     paintStarbursts(ctx, cam, state.marks, state);
+    // v7-M5 collision moment: gold-leaf burst + motion streaks.
+    paintMotionStreaks(ctx, cam, state);
+    paintImpactJuice(ctx, cam, state);
   } else {
     paintStones(ctx, cam, state);
     if (!aim) cam.v6 = true;
     paintMotion(ctx, cam, state);
     cam.v6 = false;
+    if (!aim) {
+      paintMotionStreaks(ctx, cam, state);
+      paintImpactJuice(ctx, cam, state);
+    }
   }
   paintSpray(ctx, cam, state);
   // Cast over the stones: on aim this puts the thrower's grip
   // hand visibly on the hack stone handle (see above).
   drawCast(ctx, cam, state, kind, cast, boxes);
+  // Hall light wash over ice, lanes, stones and cast, but under
+  // every label, tag, banner and HUD panel painted from here on.
+  if (art) paintHallLight(ctx, art, iceRect);
+  // Forecast label last on the ice: placement reserves every stone,
+  // figure (thrower/skip), marking and path box already in `boxes`,
+  // so the pill never covers a house stone, the thrower or the HUD.
+  if (aim && forecastFan) paintForecastLabel(ctx, cam, state, paths, boxes, forecastFan);
   if (!aim && !replay) {
+    if (inlayLegend) paintInlayLegend(ctx, inlayLegend);
     if (legend) paintSweptDryLegend(ctx, legend);
     paintStoryBanner(ctx, state, banner);
-    // Cover tags, max 3: knot whisper (lanes, when in view), HURRY
-    // HARD! bubble from the skip, speed/bend pill last.
+    // Cover tags, max 3: LACQUER LANE callout first (the signature
+    // mechanic, G2), HURRY HARD! bubble from the skip, speed/bend
+    // pill last. Each pushes its box so the next routes around it.
+    paintLacquerTag(ctx, cam, state, boxes);
     if (state.sweeping || state.lastStone) paintHurryBubble(ctx, cam, state, cast, boxes, paths);
     const readout = travelReadout(state);
     readout.bend = pathBend(paths.wet, paths.dry);
@@ -184,35 +310,117 @@ export function renderFrame(ctx, state) {
     paintReadout(ctx, cam, state, readout, boxes);
     cam.v6 = false;
   }
+  // Hall badge over the light wash and cover tags, under the
+  // panels / house cams / HUD painted next (none reach its corner).
+  paintHallBadgeAt(ctx, art, badgeAt.x, badgeAt.y);
   if (replay) {
     paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
     noteLabel('main', banner);
-    ribbon(ctx, REPLAY_ICE.x + REPLAY_ICE.w / 2, banner.t, headline(state), 18);
+    ribbon(ctx, (banner.l + banner.r) / 2, banner.t, headline(state), 18);
     paintAnalysis(ctx, state, REPLAY_PANEL);
+    // HOUSE CAM PiP top-right of the replay ice (x 532..792,
+    // y 120..290): clear of the analysis panel (x 812..) and of
+    // the banner, which now centres over the left ice.
+    paintReplayHouseCam(ctx, state, REPLAY_HOUSE_CAM);
     paintReplayBar(ctx, state);
+    // v7-M5 F6/F7: earned grade toast bottom-centre of the ice,
+    // caster bubble top-left under the hall badge.
+    if (state.shotToast) {
+      paintShotGradeToast(ctx, state.shotToast, { x: 316, y: 634, w: 296, h: 48 });
+    }
+    if (state.commentaryCall) {
+      paintCommentatorBubble(ctx, { x: 14, y: 190, w: 316, h: 40 }, state.commentaryCall);
+    }
+    // Tết Cup celebration banner riding the scrubber row.
+    if (state.tetBanner || state.mode === 'cup') {
+      paintTetReplayBanner(ctx, state, { x: 330, y: 766, w: 800, h: 26 });
+    }
   } else if (aim) paintAimPlanDeck(ctx, state);
   else {
     paintCoverPanel(ctx, state);
     paintFeatureStrip(ctx, state);
+    // HOUSE CAM PiP top-right ice corner, above the calls card.
+    paintHouseCam(ctx, state, COVER_HOUSE_CAM);
     paintHud(ctx, state);
   }
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
+  // Live play (never staged shots): grade toast + caster bubble.
+  if (!state.shotName && !replay) {
+    if (state.shotToast) {
+      paintShotGradeToast(ctx, state.shotToast, { x: 490, y: 118, w: 300, h: 48 });
+    }
+    if (state.commentaryCall) {
+      paintCommentatorBubble(ctx, { x: 16, y: 664, w: 430, h: 44 }, state.commentaryCall);
+    }
+  }
+  if (shaking) ctx.restore();
   state.layout = finishLayout();
 }
 
-// v6.5 broadcast geometry (1280x800). Top HUD 0..56, full-sheet
-// ribbon 60..104 (44px, x 12..1268). Cover: main view x 12..968,
-// y 112..632 (house 415px), right panel x 980..1268 y 112..632,
-// feature strip 638..660, bottom HUD 666..800. Aim: ice x 12..1268
-// y 108..638, plan deck 646..800. Replay: ice x 12..800 y 112..708,
-// analysis/trial panel x 812..1268 y 112..708, scrubber 716..800.
-const ICE = { x: 12, y: 112, w: 956, h: 520 };
-const COVER_VISIBLE = { l: 12, t: 118, r: 962, b: 626 };
+// v7-M2 hall art: the backdrop paints the full frame behind the
+// HUD/ribbon/ice/panels (sky band on top, border bands down the
+// sides and along the bottom, showing in the frame margins); the
+// recorded 'hall-art' box is its 64px top band.
+const HALL_FRAME = { x: 0, y: 0, w: 1280, h: 800 };
+const HALL_BAND = { x: 0, y: 0, w: 1280, h: 64 };
+
+/** Resolve this scene's hall art and paint its backdrop.
+ * Art is keyed by scene via hallArtForShot(kind), never by the
+ * physics hall (state.hallId): the staged aim/replay numbers are
+ * priced on Đà Lạt ice while their art is Hà Nội / Huế. Syncs
+ * the art-only state fields to the art actually painted, so
+ * shots and live play both carry them. Returns art, or null. */
+function paintHallFrame(ctx, state, kind) {
+  const art = hallArtForShot(kind);
+  if (!art) return null;
+  if (art.id) state.hallArtId = art.id;
+  if (art.badge) state.hallBadge = art.badge;
+  else if (!state.hallBadge) state.hallBadge = art.name || art.id;
+  paintHallBackdrop(ctx, art, HALL_FRAME);
+  noteBox('main', { ...HALL_BAND, kind: 'hall-art' });
+  return art;
+}
+
+/** Paint the hall badge at (x, y) and record its returned box as
+ * kind 'hall-badge'. Tolerates a { w, h }-only or missing return
+ * so the recorded box never silently vanishes. */
+function paintHallBadgeAt(ctx, art, x, y) {
+  if (!art) return;
+  const badge = paintHallBadge(ctx, art, x, y);
+  let box = null;
+  if (badge && Number.isFinite(badge.w) && Number.isFinite(badge.h)) {
+    box = {
+      x: Number.isFinite(badge.x) ? badge.x : x,
+      y: Number.isFinite(badge.y) ? badge.y : y,
+      w: badge.w, h: badge.h,
+    };
+  } else if (badge && [badge.l, badge.t, badge.r, badge.b].every(Number.isFinite)) {
+    box = badge;
+  }
+  noteBox('main', { ...(box || { x, y, w: 180, h: 36 }), kind: 'hall-badge' });
+}
+
+// v7-M0 G1 geometry (1280x800, 8px grid). Top HUD 0..56, ribbon
+// 56..96 (40px). Cover ice x 8..1272, y 104..752: 1264x648 =
+// 819072px = 80.0% of the frame (>= 72% gate). Calls card
+// x 1040..1264, y 290..714 overlaid on the right ice edge below
+// the HOUSE CAM PiP (x 1004..1264, y 112..282), feature chips
+// x 216..704, y 688..720 on the bottom ice edge, bottom bar 756..800
+// (44px, one row). Aim: ice x 12..1268 y 108..638, plan deck
+// 646..800. Replay: ice x 12..800 y 112..708, analysis panel
+// x 812..1268 y 112..708, scrubber 716..800.
+const ICE = { x: 8, y: 104, w: 1264, h: 648 };
+const COVER_VISIBLE = { l: 8, t: 110, r: 1266, b: 746 };
 const AIM_ICE = { x: 12, y: 108, w: 1256, h: 530 };
 const AIM_VISIBLE = { l: 12, t: 114, r: 1234, b: 632 };
 const REPLAY_ICE = { x: 12, y: 112, w: 788, h: 596 };
 const REPLAY_VISIBLE = { l: 12, t: 118, r: 778, b: 702 };
 const REPLAY_PANEL = { x: 812, y: 112, w: 456, h: 596 };
+// HOUSE CAM PiPs (G3, 260x170): cover top-right ice corner above
+// the calls card; replay top-right of the replay ice, left of the
+// analysis panel and right of the shifted banner.
+const COVER_HOUSE_CAM = { x: 1004, y: 112, w: 260, h: 170 };
+const REPLAY_HOUSE_CAM = { x: 532, y: 120, w: 260, h: 170 };
 
 export const SCENE = {
   ribbon: RIBBON,
@@ -225,7 +433,9 @@ export const SCENE = {
   replayIce: REPLAY_ICE,
   replayVisibleIce: REPLAY_VISIBLE,
   replayPanel: REPLAY_PANEL,
-  hud: { x: 0, y: 666, w: 1280, h: 134 },
+  houseCam: COVER_HOUSE_CAM,
+  replayHouseCam: REPLAY_HOUSE_CAM,
+  hud: { x: 0, y: 756, w: 1280, h: 44 },
   aimDeck: { x: 0, y: 646, w: 1280, h: 154 },
 };
 
@@ -271,18 +481,25 @@ function knotCamera(rect, ppm, midY, knots, board, visibleIce) {
   };
 }
 
-/** Cover zoom: just before the far hog line to the back board,
- * house 415px diameter centred (650, 372) in x 12..968. */
+/** Cover zoom (v7-M0 G1/G2): approach opened up so the moving
+ * stone rides the lacquer lane/knot near frame centre (staged
+ * delivery screen ~(523, 406), frame centre (640, 400), inside the
+ * central third), house 400px diameter centred (812, 428) clear of
+ * the calls card at x 1040, back board sliding under the card's
+ * semi-transparent edge. Tee shifted 12px left at v7-M0
+ * integration: with the HOUSE CAM PiP at x 1004..1264, that opens
+ * the skip's clean slot left of the PiP (every part outside the
+ * ring) and moves the guard clear of the lower sweeper's brush. */
 function coverCamera(rect) {
-  const ppm = 415 / (SHEET.houseR * 2);
-  const teeCx = 650;
+  const ppm = 400 / (SHEET.houseR * 2);
+  const teeCx = 812;
   const knots = [
-    [28.85, 12],
-    [SHEET.hogX, 86],
+    [28.7, 120],
+    [SHEET.hogX, 320],
     [SHEET.teeX - SHEET.houseR, teeCx - SHEET.houseR * ppm],
     [SHEET.teeX, teeCx],
     [SHEET.teeX + SHEET.houseR, teeCx + SHEET.houseR * ppm],
-    [SHEET.backBoard, 962],
+    [SHEET.backBoard, 1108],
   ];
   return knotCamera(rect, ppm, rect.y + rect.h / 2, knots, 6, COVER_VISIBLE);
 }
@@ -340,15 +557,285 @@ function lanesInView(cam, state) {
   return false;
 }
 
+// ---------------------------------------------------------------------
+// v7-M0 G2: signature mechanic as cover focal point. The lacquer
+// memory lane is a bright glossy red-gold band with gold flecks, the
+// Gold-Jade Knot glows where the jade lane crosses it, and the
+// moving stone rides through both near frame centre (staging in
+// shots.js buildSweep). One callout tag points at it.
+// ---------------------------------------------------------------------
+
+/** Cover lanes: jade lane thinner underneath, hong lane as a glossy
+ * red-gold band (red body, gold core, white gloss streak, gold
+ * flecks), knot glow at each hong/jade crossing. Recorded
+ * lane-hong / lane-bach / knot boxes; NO knot label (the LACQUER
+ * LANE tag is the single callout, max-3-tags budget). */
+function paintCoverLanes(ctx, cam, state, boxes) {
+  const drawn = [];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Jade first so the red-gold band rides on top at the crossing.
+  const lanes = [...(state.lanes || [])]
+    .sort((a, b) => (a.team === 'bach' ? 0 : 1) - (b.team === 'bach' ? 0 : 1));
+  for (const lane of lanes) {
+    const points = lane.points || [];
+    if (points.length < 2) continue;
+    const team = lane.team === 'bach' ? 'bach' : 'hong';
+    const screen = smoothLine(points.map((point) => cam.toScreen(point.x, point.y)));
+    if (screen.length < 2) continue;
+    drawn.push({ team, screen });
+    const strength = Math.max(0.15, Math.min(1,
+      lane.strength == null ? (lane.heat == null ? 0.9 : lane.heat) : lane.strength));
+    const age = Math.max(0, lane.age || 0);
+    const eff = Math.min(1, strength * Math.pow(0.92, age) + 0.35);
+    const layers = team === 'hong'
+      ? [[34, `rgba(179,38,30,${(0.38 * eff).toFixed(3)})`],
+         [24, `rgba(215,38,61,${(0.72 * eff).toFixed(3)})`],
+         [13, `rgba(230,120,40,${(0.85 * eff).toFixed(3)})`],
+         [7, `rgba(242,209,107,${(0.96 * eff).toFixed(3)})`]]
+      : [[26, `rgba(31,168,139,${(0.30 * eff).toFixed(3)})`],
+         [16, `rgba(22,156,128,${(0.55 * eff).toFixed(3)})`],
+         [7, `rgba(120,238,216,${(0.85 * eff).toFixed(3)})`]];
+    for (const [width, color] of layers) {
+      traceScreenLine(ctx, screen);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    if (team === 'hong') {
+      // Gloss streak offset toward the top edge of the band.
+      ctx.save();
+      ctx.translate(0, -6);
+      traceScreenLine(ctx, screen);
+      ctx.strokeStyle = `rgba(255,248,220,${(0.55 * eff).toFixed(3)})`;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
+      // Gold flecks scattered deterministically in the band.
+      for (let i = 2; i < screen.length - 2; i += 2) {
+        const a = screen[i - 1];
+        const b = screen[i + 1];
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const wobble = Math.sin(i * 12.9898) * 8;
+        const fx = screen[i][0] + (-dy / len) * wobble;
+        const fy = screen[i][1] + (dx / len) * wobble;
+        ctx.fillStyle = `rgba(255,240,180,${(0.9 * eff).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, 4, 2, Math.atan2(dy, dx), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const xs = screen.map((pt) => pt[0]);
+    const ys = screen.map((pt) => pt[1]);
+    const laneBox = {
+      l: Math.min(...xs) - 18, t: Math.min(...ys) - 18,
+      r: Math.max(...xs) + 18, b: Math.max(...ys) + 18, kind: `lane-${team}`,
+    };
+    noteBox('main', laneBox);
+    // Tags painted after the lanes (lacquer callout, hurry bubble,
+    // speed pill) route around the focal red-gold band instead of
+    // covering it. Placement already ran, so figures are unaffected.
+    if (team === 'hong' && boxes) boxes.push({ ...laneBox, kind: 'lane-reserve' });
+  }
+  // Knot glow at hong/jade crossings (the staged crossing sits
+  // under the moving stone, glow ring visible around it).
+  const knots = [];
+  for (const a of drawn.filter((lane) => lane.team === 'hong')) {
+    for (const b of drawn.filter((lane) => lane.team === 'bach')) {
+      for (let i = 1; i < a.screen.length; i++) {
+        for (let j = 1; j < b.screen.length; j++) {
+          const hit = segCrossPoint(a.screen[i - 1], a.screen[i], b.screen[j - 1], b.screen[j]);
+          if (hit && !knots.some((k) => Math.hypot(k[0] - hit[0], k[1] - hit[1]) < 56)) knots.push(hit);
+        }
+      }
+    }
+  }
+  for (const [kx, ky] of knots.slice(0, 4)) {
+    const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, 58);
+    glow.addColorStop(0, 'rgba(255,250,224,0.95)');
+    glow.addColorStop(0.35, 'rgba(242,209,107,0.65)');
+    glow.addColorStop(0.7, 'rgba(95,227,210,0.32)');
+    glow.addColorStop(1, 'rgba(31,168,139,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201,162,39,0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(31,168,139,0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 29, 0.4, 2.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(kx, ky, 29, Math.PI + 0.4, Math.PI + 2.6);
+    ctx.stroke();
+    noteBox('main', { l: kx - 20, t: ky - 20, r: kx + 20, b: ky + 20, kind: 'knot' });
+    noteBox('main', { l: kx - 58, t: ky - 58, r: kx + 58, b: ky + 58, kind: 'knot-glow' });
+  }
+  ctx.restore();
+}
+
+function traceScreenLine(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+}
+
+function segCrossPoint(a, b, c, d) {
+  const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+  const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+/** G2 path divergence on the cover: SWEPT gold 6px solid along the
+ * wet trajectory, UNSWEPT white dashed 4px along the dry curve to
+ * the guard (dark dashed underlay so the white reads on pale ice).
+ * Recorded as the swept / unswept paths, replacing the swath/arc
+ * polylines paintPaths recorded. */
+function paintCoverPaths(ctx, cam, state, paths) {
+  const clipX = (pts) => {
+    const lo = cam.rect.x - 4;
+    const hi = cam.rect.x + cam.rect.w + 4;
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      if (pt[0] < lo || pt[0] > hi) {
+        const prev = pts[i - 1];
+        const next = pts[i + 1];
+        const edge = pt[0] < lo ? lo : hi;
+        const other = prev && prev[0] >= lo && prev[0] <= hi ? prev
+          : next && next[0] >= lo && next[0] <= hi ? next : null;
+        if (other) {
+          const t = (edge - other[0]) / ((pt[0] - other[0]) || 1e-9);
+          out.push([edge, other[1] + (pt[1] - other[1]) * t]);
+        }
+        continue;
+      }
+      out.push(pt);
+    }
+    return out;
+  };
+  const wet = clipX(smoothLine((paths.wet || []).map((pt) => cam.toScreen(pt.x, pt.y))));
+  const dry = clipX(dryScreenPts(cam, state, paths, true));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (dry.length >= 2) {
+    traceScreenLine(ctx, dry);
+    ctx.setLineDash([10, 7]);
+    ctx.strokeStyle = 'rgba(42,52,68,0.85)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    traceScreenLine(ctx, dry);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    notePath('unswept', dry);
+  }
+  if (wet.length >= 2) {
+    traceScreenLine(ctx, wet);
+    ctx.strokeStyle = 'rgba(90,40,10,0.45)';
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    traceScreenLine(ctx, wet);
+    ctx.strokeStyle = '#E6B83A';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    notePath('swept', wet);
+  }
+  ctx.restore();
+}
+
+/** The one G2 callout: "LACQUER LANE: +GLIDE" with a leader line
+ * pointing at the lane/knot under the moving stone. Grid search
+ * near the stone: never over a stone (+6px), figure, panel, banner,
+ * legend, chips or the house circle. Painted before the HURRY
+ * bubble and speed pill so they route around it (max 3 tags). */
+function paintLacquerTag(ctx, cam, state, boxes) {
+  const stone = state.delivery;
+  if (!stone || !stone.alive) return;
+  const [sx, sy] = cam.toScreen(stone.x, stone.y);
+  const label = 'LACQUER LANE: +GLIDE';
+  const w = labelWidth(15, label) + 24;
+  const h = 32;
+  const discs = stoneDiscs(cam, state);
+  const [teeSx, teeSy] = cam.toScreen(SHEET.teeX, 0);
+  const houseR = SHEET.houseR * cam.ppm;
+  let chosen = null;
+  let bestScore = Infinity;
+  for (let x = cam.visibleIce.l + 8; x <= cam.visibleIce.r - 8 - w; x += 8) {
+    for (let y = cam.visibleIce.t + 8; y <= cam.visibleIce.b - 8 - h; y += 8) {
+      const box = { l: x, t: y, r: x + w, b: y + h };
+      const cx = Math.max(box.l, Math.min(teeSx, box.r));
+      const cy = Math.max(box.t, Math.min(teeSy, box.b));
+      if (Math.hypot(cx - teeSx, cy - teeSy) < houseR + 2) continue;
+      if (discs.some((disc) => boxDiscGap(box, disc) < 6)) continue;
+      if (boxes.some((other) => other && boxesOverlap(box, other))) continue;
+      // Prefer below-left of the stone, close enough for a short
+      // leader, clear of the banner band at the top.
+      const score = Math.hypot(x + w / 2 - sx, y + h / 2 - sy)
+        + (y + h / 2 < sy ? 90 : 0)
+        + (x + w / 2 > sx ? 60 : 0);
+      if (score < bestScore) { bestScore = score; chosen = box; }
+    }
+  }
+  if (!chosen) return;
+  // Leader from the tag edge nearest the stone to the lane point
+  // just behind the stone (the knot glow centre).
+  const anchorX = Math.max(chosen.l, Math.min(sx - 18, chosen.r));
+  const anchorY = sy > chosen.b ? chosen.b : chosen.t;
+  ctx.save();
+  ctx.strokeStyle = '#B3261E';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(anchorX, anchorY);
+  ctx.lineTo(sx - 20, sy + 14);
+  ctx.stroke();
+  ctx.fillStyle = '#F2D16B';
+  ctx.beginPath();
+  ctx.arc(sx - 20, sy + 14, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#B3261E';
+  ctx.stroke();
+  ctx.restore();
+  roundRect(ctx, chosen.l, chosen.t, w, h, 8);
+  ctx.fillStyle = 'rgba(179,38,30,0.95)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.stroke();
+  text(ctx, label, chosen.l + 12, chosen.t + 7, 15, '#FFF8EC', 'left');
+  boxes.push(chosen);
+  noteLabel('main', chosen);
+  noteBox('main', { ...chosen, kind: 'lacquer-lane-tag' });
+}
+
 /** Story banner centred at the top of the cover main view, clear of
  * the house (banner bottom 152, house top 164.5). */
 function storyBannerBox(state) {
   const label = storyLabel(state);
-  const w = labelWidth(19, label) + 34;
-  const cx = ICE.x + ICE.w / 2;
-  // v6.6 clutter check: banner height 32px (<= 34), clear of the
-  // house top (164.5) and the ribbon bottom (108).
-  return { l: cx - w / 2, t: 120, r: cx + w / 2, b: 152 };
+  const w = labelWidth(18, label) + 32;
+  // Centred over the approach (cx 512), clear of the skip's
+  // top-right corner and the calls card; height 32px on the grid.
+  return { l: 512 - w / 2, t: 112, r: 512 + w / 2, b: 144 };
 }
 
 function storyLabel(state) {
@@ -364,7 +851,7 @@ function paintStoryBanner(ctx, state, box) {
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = '#F2D16B';
   ctx.stroke();
-  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 6, 19, '#FFF8EC', 'center');
+  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 6, 18, '#FFF8EC', 'center');
 }
 
 /** SWEPT/DRY legend box: bottom-left inside the cover play view,
@@ -372,70 +859,355 @@ function paintStoryBanner(ctx, state, box) {
 function sweptDryLegendBox(cam) {
   return {
     l: cam.rect.x + 8,
-    t: cam.rect.y + cam.rect.h - 70,
-    r: cam.rect.x + 164,
-    b: cam.rect.y + cam.rect.h - 26,
+    t: cam.rect.y + cam.rect.h - 64,
+    r: cam.rect.x + 192,
+    b: cam.rect.y + cam.rect.h - 20,
   };
 }
 
-/** Small ivory legend (no new panel): gold-white ribbed sample =
- * SWEPT brush swath, dark dashed sample = DRY unswept line, the
- * exact two marks painted on the ice. Labels 13px bold. */
+/** Dark lacquer legend chip, bottom-left ice edge: the exact two
+ * G2 marks painted on the ice -- SWEPT gold 6px solid, UNSWEPT
+ * white dashed 4px. Labels 13px bold. */
 function paintSweptDryLegend(ctx, box) {
   noteBox('main', { ...box, kind: 'label-swept-dry-legend' });
   noteLabel('main', box);
   roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 8);
-  ctx.fillStyle = 'rgba(255,248,236,0.94)';
+  ctx.fillStyle = 'rgba(42,14,10,0.86)';
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = '#C9A227';
   ctx.stroke();
   const sx0 = box.l + 10;
-  const sx1 = box.l + 54;
-  // SWEPT: gold band, white core, dark ribs (matches the swath).
-  const sweptY = box.t + 13;
+  const sx1 = box.l + 58;
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(230,184,58,0.85)';
-  ctx.lineWidth = 11;
+  // SWEPT: gold 6px solid.
+  const sweptY = box.t + 13;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(sx0, sweptY);
   ctx.lineTo(sx1, sweptY);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,248,220,0.95)';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(sx0, sweptY);
-  ctx.lineTo(sx1, sweptY);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(90,40,10,0.6)';
-  ctx.lineWidth = 2;
-  for (let x = sx0 + 5; x < sx1; x += 8) {
-    ctx.beginPath();
-    ctx.moveTo(x, sweptY - 5);
-    ctx.lineTo(x, sweptY + 5);
-    ctx.stroke();
-  }
-  // DRY: dark dashed line (matches the unswept curve).
+  // UNSWEPT: white dashed 4px.
   const dryY = box.t + 33;
-  ctx.setLineDash([7, 5]);
-  ctx.strokeStyle = 'rgba(42,52,68,0.85)';
-  ctx.lineWidth = 3.5;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(sx0, dryY);
   ctx.lineTo(sx1, dryY);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
-  text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#2A0E0A', 'left');
-  text(ctx, 'DRY', sx1 + 9, box.t + 26, 13, '#2A0E0A', 'left');
+  text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#F2D16B', 'left');
+  text(ctx, 'UNSWEPT', sx1 + 9, box.t + 26, 13, '#FFF8EC', 'left');
+}
+
+// ---------------------------------------------------------------------
+// v7-M4 lacquer inlay ice: mother-of-pearl (xà cừ, +GLIDE) and
+// eggshell (vỏ trứng, +CURL) patches inlaid in the sheet, from
+// lacquer-inlay-ice.js tiles { kind, x, y, rx, ry, angle, strength }
+// in sheet metres (x from the hack, y lateral, radii in metres,
+// angle in radians). Painted on the ice bed under lanes, paths and
+// stones; each patch is clipped to the visible ice and around every
+// stone disc, so it never covers a stone. Recorded as
+// 'inlay-patch-pearl' / 'inlay-patch-eggshell' boxes (not reserved
+// in `boxes`: patches are ice decoration, figures/tags paint over).
+// ---------------------------------------------------------------------
+
+const INLAY_LEGEND_TEXT = 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL';
+
+/** Inlay legend chip box: stacked 6px above the SWEPT/DRY legend,
+ * same left edge, 30px tall, sized to the exact legend text plus a
+ * pearl and an eggshell swatch. */
+function inlayLegendBox(ctx, cam, legend) {
+  ctx.font = `700 13px ${SANS}`;
+  const label = INLAY_LEGEND === INLAY_LEGEND_TEXT ? INLAY_LEGEND : INLAY_LEGEND_TEXT;
+  const w = Math.ceil(10 + 40 + ctx.measureText(label).width + 12);
+  return {
+    l: cam.rect.x + 8,
+    t: legend.t - 36,
+    r: cam.rect.x + 8 + w,
+    b: legend.t - 6,
+  };
+}
+
+/** Dark lacquer chip matching the SWEPT/DRY legend: pearl swatch,
+ * eggshell swatch, then the exact legend text in one text call. */
+function paintInlayLegend(ctx, box) {
+  noteBox('main', { ...box, kind: 'inlay-legend' });
+  noteLabel('main', box);
+  roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 8);
+  ctx.fillStyle = 'rgba(42,14,10,0.86)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  const cy = (box.t + box.b) / 2;
+  // Pearl swatch: iridescent ellipse.
+  const pearl = ctx.createLinearGradient(box.l + 6, cy - 7, box.l + 26, cy + 7);
+  pearl.addColorStop(0, '#FFF4E6');
+  pearl.addColorStop(0.38, '#F8C4D6');
+  pearl.addColorStop(0.68, '#A8E6D6');
+  pearl.addColorStop(1, '#FAE096');
+  ctx.fillStyle = pearl;
+  ctx.beginPath();
+  ctx.ellipse(box.l + 16, cy, 10, 7, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(201,162,39,0.9)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  // Eggshell swatch: cream ellipse with crackle lines.
+  ctx.fillStyle = '#FFF6E2';
+  ctx.beginPath();
+  ctx.ellipse(box.l + 38, cy, 9, 7, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,132,92,0.95)';
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(146,118,82,0.75)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(box.l + 32, cy - 4);
+  ctx.lineTo(box.l + 37, cy);
+  ctx.lineTo(box.l + 34, cy + 5);
+  ctx.moveTo(box.l + 37, cy);
+  ctx.lineTo(box.l + 44, cy - 3);
+  ctx.stroke();
+  const label = INLAY_LEGEND === INLAY_LEGEND_TEXT ? INLAY_LEGEND : INLAY_LEGEND_TEXT;
+  text(ctx, label, box.l + 52, box.t + 8, 13, '#FFF8EC', 'left');
+}
+
+/** Deterministic per-tile RNG so crackle/shimmer never flickers
+ * between frames. */
+function inlayRng(tile) {
+  let seed = Math.floor(Math.abs(Math.sin(tile.x * 127.1 + tile.y * 311.7) * 43758.5453)) >>> 0;
+  if (tile.kind === 'eggshell') seed = (seed ^ 0x9e3779b9) >>> 0;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function paintInlayPatches(ctx, cam, state, stoneBoxes) {
+  let tiles = [];
+  try {
+    tiles = inlayTilesForState(state) || [];
+  } catch {
+    tiles = [];
+  }
+  if (!Array.isArray(tiles) || !tiles.length) return;
+  const vi = cam.visibleIce
+    || { l: cam.rect.x, t: cam.rect.y, r: cam.rect.x + cam.rect.w, b: cam.rect.y + cam.rect.h };
+  for (const tile of tiles) {
+    if (!tile || (tile.kind !== 'pearl' && tile.kind !== 'eggshell')) continue;
+    if (![tile.x, tile.y, tile.rx, tile.ry].every(Number.isFinite)) continue;
+    if (tile.rx <= 0 || tile.ry <= 0) continue;
+    // Sheet metres are the contract; values far outside the sheet
+    // (screen px) are taken at face value so a px tile still paints.
+    const screenTile = tile.x > 60 && tile.y > 60;
+    const [cx, cy] = screenTile ? [tile.x, tile.y] : cam.toScreen(tile.x, tile.y);
+    const rxPx = tile.rx > 4 ? tile.rx
+      : Math.abs(cam.toScreen(tile.x + tile.rx, tile.y)[0] - cx);
+    const ryPx = tile.ry > 4 ? tile.ry : tile.ry * (cam.ppmY || cam.ppm || 100);
+    if (rxPx < 6 || ryPx < 5) continue;
+    let angle = Number.isFinite(tile.angle) ? tile.angle : 0;
+    if (Math.abs(angle) > Math.PI * 2) angle = (angle * Math.PI) / 180;
+    const rot = screenTile ? angle : -angle;
+    // Rotated-ellipse bounding box, for the view test and the record.
+    const ex = Math.hypot(rxPx * Math.cos(rot), ryPx * Math.sin(rot));
+    const ey = Math.hypot(rxPx * Math.sin(rot), ryPx * Math.cos(rot));
+    if (cx + ex < vi.l || cx - ex > vi.r || cy + ey < vi.t || cy - ey > vi.b) continue;
+    const strength = Math.max(0, Math.min(1,
+      Number.isFinite(tile.strength) ? tile.strength : 0.7));
+    const rng = inlayRng(tile);
+    // Soft halo just outside the inlay edge, under everything else.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.fillStyle = tile.kind === 'pearl'
+      ? `rgba(190,230,214,${(0.10 + 0.10 * strength).toFixed(3)})`
+      : `rgba(250,236,200,${(0.12 + 0.10 * strength).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx * 1.07 + 3, ryPx * 1.07 + 3, rot, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Patch body, clipped to the ellipse minus every stone disc
+    // (even-odd), so the inlay reads around a resting stone and
+    // never paints over it; stones also paint over the patch later.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx, ryPx, rot, 0, Math.PI * 2);
+    for (const stone of stoneBoxes || []) {
+      const sx = (stone.l + stone.r) / 2;
+      const sy = (stone.t + stone.b) / 2;
+      const sr = (stone.r - stone.l) / 2;
+      if (Math.hypot(sx - cx, sy - cy) < ex + sr) {
+        ctx.moveTo(sx + sr, sy);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      }
+    }
+    ctx.clip('evenodd');
+    if (tile.kind === 'pearl') paintPearlInlay(ctx, cx, cy, rxPx, ryPx, rot, strength, rng);
+    else paintEggshellInlay(ctx, cx, cy, rxPx, ryPx, rot, strength, rng);
+    ctx.restore();
+    // Rim, with the same stone cut-outs.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx, ryPx, rot, 0, Math.PI * 2);
+    for (const stone of stoneBoxes || []) {
+      const sx = (stone.l + stone.r) / 2;
+      const sy = (stone.t + stone.b) / 2;
+      const sr = (stone.r - stone.l) / 2;
+      if (Math.hypot(sx - cx, sy - cy) < ex + sr) {
+        ctx.moveTo(sx + sr, sy);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      }
+    }
+    ctx.clip('evenodd');
+    ctx.strokeStyle = tile.kind === 'pearl'
+      ? `rgba(201,162,39,${(0.45 + 0.35 * strength).toFixed(3)})`
+      : `rgba(160,132,92,${(0.5 + 0.35 * strength).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx - 1, ryPx - 1, rot, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(2, rxPx * 0.93), Math.max(2, ryPx * 0.9), rot, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    noteBox('main', {
+      l: Math.max(vi.l, cx - ex),
+      t: Math.max(vi.t, cy - ey),
+      r: Math.min(vi.r, cx + ex),
+      b: Math.min(vi.b, cy + ey),
+      kind: `inlay-patch-${tile.kind}`,
+    });
+  }
+}
+
+/** Xà cừ: iridescent mother-of-pearl sheen along the major axis,
+ * a soft top-left highlight and deterministic shimmer flecks. */
+function paintPearlInlay(ctx, cx, cy, rx, ry, rot, strength, rng) {
+  const a = 0.22 + 0.33 * strength;
+  const dx = Math.cos(rot) * rx;
+  const dy = Math.sin(rot) * rx;
+  const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  grad.addColorStop(0, `rgba(255,244,230,${a.toFixed(3)})`);
+  grad.addColorStop(0.30, `rgba(248,196,214,${a.toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(168,230,214,${a.toFixed(3)})`);
+  grad.addColorStop(0.78, `rgba(186,204,248,${a.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(250,224,150,${a.toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  // Glossy highlight, offset toward the top-left of the patch.
+  const sheen = ctx.createRadialGradient(
+    cx - rx * 0.32, cy - ry * 0.38, 2, cx - rx * 0.32, cy - ry * 0.38, rx * 0.85);
+  sheen.addColorStop(0, `rgba(255,255,255,${(0.28 + 0.25 * strength).toFixed(3)})`);
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  // Shimmer flecks in pearl tints, seeded per tile.
+  const tints = ['255,255,255', '248,196,214', '168,230,214', '250,224,150'];
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  for (let i = 0; i < 16; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.82;
+    const lx = Math.cos(t) * rx * rr;
+    const ly = Math.sin(t) * ry * rr;
+    const fx = cx + lx * cos - ly * sin;
+    const fy = cy + lx * sin + ly * cos;
+    ctx.fillStyle = `rgba(${tints[i % tints.length]},${(0.35 + rng() * 0.45).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 2 + rng() * 4, 1.2 + rng() * 2, rot + rng() * 0.9 - 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Vỏ trứng: warm cream shell with a fine deterministic crackle
+ * network and speckles, clipped to the patch ellipse by the caller. */
+function paintEggshellInlay(ctx, cx, cy, rx, ry, rot, strength, rng) {
+  const a = 0.30 + 0.35 * strength;
+  const grad = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
+  grad.addColorStop(0, `rgba(255,251,240,${a.toFixed(3)})`);
+  grad.addColorStop(0.6, `rgba(250,240,218,${a.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(238,226,200,${a.toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const place = (lx, ly) => [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
+  // Crackle nodes scattered in the ellipse (local, unrotated space).
+  const nodes = [];
+  const count = Math.max(9, Math.min(18, Math.round(rx / 9)));
+  for (let i = 0; i < count; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.86;
+    nodes.push([Math.cos(t) * rx * rr, Math.sin(t) * ry * rr]);
+  }
+  nodes.push([(rng() - 0.5) * rx * 0.3, (rng() - 0.5) * ry * 0.3]);
+  // Join each node to its two nearest neighbours with a bent line:
+  // the classic eggshell crackle web, no straight spokes.
+  ctx.strokeStyle = `rgba(146,118,82,${(0.35 + 0.35 * strength).toFixed(3)})`;
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
+  const joined = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const near = nodes
+      .map((node, j) => [Math.hypot(node[0] - nodes[i][0], node[1] - nodes[i][1]), j])
+      .filter((entry) => entry[1] !== i)
+      .sort((p, q) => p[0] - q[0])
+      .slice(0, 2);
+    for (const [, j] of near) {
+      const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+      if (joined.has(key)) continue;
+      joined.add(key);
+      const [x0, y0] = place(nodes[i][0], nodes[i][1]);
+      const [x1, y1] = place(nodes[j][0], nodes[j][1]);
+      const mx = (x0 + x1) / 2 + (rng() - 0.5) * 7;
+      const my = (y0 + y1) / 2 + (rng() - 0.5) * 7;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+  // Shell speckles.
+  for (let i = 0; i < 22; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.9;
+    const [fx, fy] = place(Math.cos(t) * rx * rr, Math.sin(t) * ry * rr);
+    ctx.fillStyle = `rgba(176,148,104,${(0.18 + rng() * 0.3).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 0.8 + rng() * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function replayBannerBox(ctx, state) {
   const head = headline(state);
   ctx.font = `700 18px ${SANS}`;
   const tw = Math.min(ctx.measureText(head).width + 28, REPLAY_ICE.w - 8);
-  const hx = REPLAY_ICE.x + REPLAY_ICE.w / 2 - tw / 2;
+  // Centred over the ice left of the HOUSE CAM PiP (x 12..524),
+  // not the whole replay ice, so banner and PiP never overlap.
+  const hx = (REPLAY_ICE.x + REPLAY_HOUSE_CAM.x - 8) / 2 - tw / 2;
   return { l: hx, t: 120, r: hx + tw, b: 152 };
 }
 
@@ -1035,7 +1807,7 @@ function pickSweeper(P, stone, sign, phase) {
   // (along -0.75D) with the S-wide body just outside the +-1.2D
   // corridor (lat 2.2D, inner edge ~1.3D off the line). Hard
   // stone/path/ice penalties still decide every candidate.
-  for (let along = -3.0; along <= 1.41; along += P.fast ? 0.44 : 0.2) {
+  for (let along = -3.0; along <= 2.41; along += P.fast ? 0.44 : 0.2) {
     for (let lat = 1.8; lat <= 3.81; lat += P.fast ? 0.3 : 0.15) {
       const x = sx + (ax * along + px * lat * sign) * D;
       const y = sy + (ay * along + py * lat * sign) * D;
@@ -1048,7 +1820,7 @@ function pickSweeper(P, stone, sign, phase) {
       // below still charges the full corridor penalty.
       const corridorGap = P.pathPts.length ? boxPathGap(bodyBox, P.pathPts) : Infinity;
       bodies.push({
-        x, y, angle, side: sign, opts, soft,
+        x, y, angle, side: sign, opts, soft, along,
         approx: soft + scoreBox(bodyBox, P, null)
           + Math.max(0, 1.2 * D + 4 - corridorGap) * 30,
       });
@@ -1064,13 +1836,33 @@ function pickSweeper(P, stone, sign, phase) {
       ];
       const soft = Math.hypot(along - 0.98, (lat - 0.45) * 1.2) * D * 0.55;
       brooms.push({
-        head, broomAngle, soft,
+        head, broomAngle, soft, lat,
         approx: soft + scoreBox(broomHeadBox(head, broomAngle, D, 'sweeper'), P, null),
       });
     }
   }
-  const topBroooms = topBy(brooms, P.fast ? 12 : 72);
-  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 96), () => topBroooms,
+  // Diverse prefilter (v7-M0): when a guard sits just ahead of the
+  // delivery stone, the only clean joint spots can be a body well
+  // ahead of the stone with the brush across the line; a plain
+  // approx top-N is all soft-target bodies/brushes whose exact
+  // handle then crosses the guard. Keep the best of each family.
+  const diverse = (list, n, preds) => {
+    const picked = topBy([...list], n);
+    for (const pred of preds) {
+      for (const item of topBy(list.filter(pred), n)) {
+        if (!picked.includes(item)) picked.push(item);
+      }
+    }
+    return picked;
+  };
+  const topBroooms = P.fast ? topBy(brooms, 12)
+    : diverse(brooms, 48, [(broom) => broom.lat < 0]);
+  const topBodies = P.fast ? topBy(bodies, 24)
+    : diverse(bodies, 48, [
+      (body) => body.along >= 0.6,
+      (body) => body.along >= 1.6,
+    ]);
+  return pickJoint(P, 'sweeper', topBodies, () => topBroooms,
     1.2 * D + 4, 'sweep', phase);
 }
 
@@ -1127,6 +1919,18 @@ function pickSkip(P) {
       for (const x of [P.bounds.r - probe.r, P.bounds.l - probe.l]) {
         if (x >= x0 - 60 && x <= x1 + 60) xs.push(x);
       }
+      if (P.kind === 'cover') {
+        // v7-M0: with the HOUSE CAM PiP owning the top-right ice
+        // corner (x 1004..1264) and the calls card below it, the
+        // skip's only clean cover window is the narrow slot left
+        // of the PiP, above the house ring: anchor x ~951, y ~171
+        // (body x 900..1003, y 117..245, every part outside the
+        // ring and clear of banner/PiP/stones; tee at x 812). The plain grid
+        // steps over it, so add those exact anchors; scoring
+        // still decides.
+        xs.push(951, 952);
+        ys.push(171);
+      }
     }
     for (const x of xs) {
       for (const y of ys) {
@@ -1144,9 +1948,18 @@ function pickSkip(P) {
           + (P.kind === 'replay' ? (cy < P.tee[1] ? 70 : 0) : (cy > P.tee[1] ? 40000 : 0))
           + (cx < P.tee[0] ? 90000 + (P.tee[0] - cx) * 200 : 0); // body centre behind the tee (gated)
         if (centreDist <= minCentre) soft += 90000 + (minCentre - centreDist) * 400;
+        // Approx must carry the ring rule (jointGatePenalty charges
+        // 400k per part inside the ring): without it the prefilter
+        // fills with cheap top-strip bodies whose exact score then
+        // blows up, and the one clean slot ranks out (v7-M0 PiP).
+        const ringPx = Math.max(bodyBox.l, Math.min(P.tee[0], bodyBox.r));
+        const ringPy = Math.max(bodyBox.t, Math.min(P.tee[1], bodyBox.b));
+        const ringDist = Math.hypot(ringPx - P.tee[0], ringPy - P.tee[1]);
+        const ringApprox = P.kind === 'cover' && ringDist < P.houseR + 2
+          ? 400000 + (P.houseR + 2 - ringDist) * 6000 : 0;
         bodies.push({
           x, y, angle, side, opts, soft,
-          approx: soft + scoreBox(bodyBox, P, 0.6 * D + 4),
+          approx: soft + ringApprox + scoreBox(bodyBox, P, 0.6 * D + 4),
           extra: (exactBox) => {
             const ex = (exactBox.l + exactBox.r) / 2;
             const ey = (exactBox.t + exactBox.b) / 2;
@@ -1282,6 +2095,10 @@ function placePlayers(cam, state, kind, paths, boxes) {
     && box.kind !== 'house' && !box.kind.startsWith('lane-') && box.kind !== 'ghost'
     && box.kind !== 'hack'); // thrower stands in the hack by design (C5)
   for (const knot of state.knots || []) {
+    // G2: the knot box is reserved even when the delivery stone
+    // rides through it: the gate bans a brush head covering the
+    // knot box, and the stone disc alone is smaller than the box,
+    // so brushes must clear the box corners too.
     const [kx, ky] = cam.toScreen(knot.x, knot.y);
     reserved.push({ l: kx - 20, t: ky - 20, r: kx + 20, b: ky + 20, kind: 'knot' });
   }
@@ -1293,7 +2110,7 @@ function placePlayers(cam, state, kind, paths, boxes) {
     l: RIBBON.x, t: RIBBON.y, r: RIBBON.x + RIBBON.w, b: RIBBON.y + RIBBON.h, kind: 'ribbon',
   });
   if (kind === 'cover') {
-    reserved.push({ l: 0, t: 666, r: 1280, b: 800, kind: 'hud' });
+    reserved.push({ l: 0, t: 756, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'aim') {
     reserved.push({ l: 0, t: 646, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'replay') {
@@ -1511,6 +2328,229 @@ function dryScreenPts(cam, state, paths, toGuard) {
   pts = smoothLine(pts);
   if (guard) pts = trimLineEnd(pts, SHEET.stoneR * cam.ppm * (cam.stoneDraw || 1));
   return pts;
+}
+
+/** v7-M1 landing forecast (aim only): smooth probability heat fan
+ * from state.landingForecast (Worker A contract:
+ * { samples:[{x,y}], n:48, inHousePct, shotRockPct, mean,
+ *   contours:[{level,points}], label }). One gaussian radial-
+ * gradient splat per sample, red core -> orange -> yellow edge,
+ * accumulated offscreen and composited at alpha ~0.55 so the rings
+ * read through it, clipped to the visible ice. 50/80% contours and
+ * a mean marker ride on top; stones paint over the fan. Records
+ * the 'forecast-fan' layout box; returns { box, fc } or null. */
+function paintForecastFan(ctx, cam, state) {
+  const fc = state && state.landingForecast;
+  if (!fc || !Array.isArray(fc.samples) || !fc.samples.length) return null;
+  const pts = [];
+  for (const sample of fc.samples) {
+    const wx = Array.isArray(sample) ? sample[0] : sample && sample.x;
+    const wy = Array.isArray(sample) ? sample[1] : sample && sample.y;
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) continue;
+    pts.push(cam.toScreen(wx, wy));
+  }
+  if (pts.length < 3) return null;
+  const cx = pts.reduce((sum, pt) => sum + pt[0], 0) / pts.length;
+  const cy = pts.reduce((sum, pt) => sum + pt[1], 0) / pts.length;
+  const spread = Math.sqrt(
+    pts.reduce((sum, pt) => sum + (pt[0] - cx) ** 2 + (pt[1] - cy) ** 2, 0) / pts.length,
+  );
+  // Splat radius tracks the sample spread (tight forecast = tight
+  // fan), floored near a stone radius so single samples stay smooth.
+  const radius = Math.max(30, Math.min(68, spread * 0.6, SHEET.stoneR * cam.ppm * 2.2));
+  const vi = cam.visibleIce;
+  const box = {
+    l: Math.max(vi.l, Math.min(...pts.map((pt) => pt[0])) - radius),
+    t: Math.max(vi.t, Math.min(...pts.map((pt) => pt[1])) - radius),
+    r: Math.min(vi.r, Math.max(...pts.map((pt) => pt[0])) + radius),
+    b: Math.min(vi.b, Math.max(...pts.map((pt) => pt[1])) + radius),
+  };
+  if (box.r - box.l < 8 || box.b - box.t < 8) return null;
+  const splat = (g, x, y) => {
+    const grad = g.createRadialGradient(x, y, 0, x, y, radius);
+    grad.addColorStop(0, 'rgba(198,26,18,0.62)');
+    grad.addColorStop(0.38, 'rgba(238,102,20,0.42)');
+    grad.addColorStop(0.68, 'rgba(249,183,38,0.22)');
+    grad.addColorStop(1, 'rgba(252,214,80,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(x, y, radius, 0, Math.PI * 2);
+    g.fill();
+  };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+  ctx.clip();
+  // Accumulate offscreen so 48 overlapping splats composite onto
+  // the ice at one controlled alpha (~0.55) instead of saturating
+  // to opaque red where samples cluster.
+  let layer = null;
+  try {
+    const doc = (ctx.canvas && ctx.canvas.ownerDocument)
+      || (typeof document !== 'undefined' ? document : null);
+    if (doc && doc.createElement) layer = doc.createElement('canvas');
+    else if (typeof OffscreenCanvas !== 'undefined') {
+      layer = new OffscreenCanvas(Math.ceil(box.r - box.l), Math.ceil(box.b - box.t));
+    }
+  } catch (err) { layer = null; }
+  if (layer) {
+    layer.width = Math.ceil(box.r - box.l);
+    layer.height = Math.ceil(box.b - box.t);
+    const g = layer.getContext('2d');
+    for (const pt of pts) splat(g, pt[0] - box.l, pt[1] - box.t);
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(layer, box.l, box.t);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.globalAlpha = 0.2;
+    for (const pt of pts) splat(ctx, pt[0], pt[1]);
+    ctx.globalAlpha = 1;
+  }
+  // Contours: 50% dashed amber under 80% solid lacquer, each with a
+  // pale underlay so the line reads over rings and heat alike.
+  const contours = (Array.isArray(fc.contours) ? fc.contours : [])
+    .map((contour) => ({
+      level: contour && contour.level <= 1 ? contour.level * 100 : contour && contour.level,
+      pts: ((contour && contour.points) || [])
+        .map((pt) => {
+          const wx = Array.isArray(pt) ? pt[0] : pt && pt.x;
+          const wy = Array.isArray(pt) ? pt[1] : pt && pt.y;
+          return Number.isFinite(wx) && Number.isFinite(wy) ? cam.toScreen(wx, wy) : null;
+        })
+        .filter(Boolean),
+    }))
+    .filter((contour) => contour.pts.length >= 3)
+    .sort((a, b) => a.level - b.level);
+  for (const contour of contours) {
+    const inner = contour.level >= 80;
+    for (const [width, style, dash] of [
+      [inner ? 5 : 4.5, 'rgba(255,248,236,0.6)', []],
+      [inner ? 2.6 : 2.2, inner ? 'rgba(179,38,30,0.95)' : 'rgba(201,106,18,0.95)',
+        inner ? [] : [7, 5]],
+    ]) {
+      ctx.beginPath();
+      const ring = contour.pts;
+      let mx = (ring[ring.length - 1][0] + ring[0][0]) / 2;
+      let my = (ring[ring.length - 1][1] + ring[0][1]) / 2;
+      ctx.moveTo(mx, my);
+      for (let i = 0; i < ring.length; i++) {
+        const next = ring[(i + 1) % ring.length];
+        mx = (ring[i][0] + next[0]) / 2;
+        my = (ring[i][1] + next[1]) / 2;
+        ctx.quadraticCurveTo(ring[i][0], ring[i][1], mx, my);
+      }
+      ctx.closePath();
+      ctx.setLineDash(dash);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  // Mean marker: pale ring + lacquer centre dot.
+  const mean = fc.mean;
+  const meanWx = Array.isArray(mean) ? mean[0] : mean && mean.x;
+  const meanWy = Array.isArray(mean) ? mean[1] : mean && mean.y;
+  const [meanX, meanY] = Number.isFinite(meanWx) && Number.isFinite(meanWy)
+    ? cam.toScreen(meanWx, meanWy) : [cx, cy];
+  ctx.beginPath();
+  ctx.arc(meanX, meanY, 7, 0, Math.PI * 2);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255,248,236,0.95)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(meanX, meanY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#B3261E';
+  ctx.fill();
+  ctx.restore();
+  noteBox('main', { ...box, kind: 'forecast-fan' });
+  return { box, fc };
+}
+
+/** Forecast label pill: forecast.label (fallback built from the %),
+ * placed by search so it clears the house circle, every stone disc,
+ * every reserved box (figures incl. thrower/skip, markings, board,
+ * dry tag, ghost), the fan itself and both aim paths, inside the
+ * visible ice. Records 'forecast-label' box + label. */
+function paintForecastLabel(ctx, cam, state, paths, boxes, fan) {
+  const fc = fan.fc;
+  const pct = (value) => (value == null || !Number.isFinite(value)
+    ? null
+    : Math.round(value <= 1 ? value * 100 : value));
+  let label = typeof fc.label === 'string' && fc.label.trim() ? fc.label.trim() : '';
+  if (!label) {
+    const parts = ['FORECAST'];
+    if (pct(fc.inHousePct) != null) parts.push(`IN HOUSE ${pct(fc.inHousePct)}%`);
+    if (pct(fc.shotRockPct) != null) parts.push(`SHOT ${pct(fc.shotRockPct)}%`);
+    label = parts.join(' · ');
+  }
+  let size = 15;
+  while (size > 12 && labelWidth(size, label) + 36 > 430) size -= 1;
+  const w = labelWidth(size, label) + 36;
+  const h = size + 12;
+  const vi = cam.visibleIce;
+  const [teeSx, teeSy] = cam.toScreen(SHEET.teeX, 0);
+  const houseR = SHEET.houseR * cam.ppm;
+  const discs = stoneDiscs(cam, state);
+  const pathPts = [
+    ...(paths.wet || []).map((pt) => cam.toScreen(pt.x, pt.y)),
+    ...dryScreenPts(cam, state, paths, false),
+  ];
+  const fanCx = (fan.box.l + fan.box.r) / 2;
+  const valid = (box, relaxHouse, relaxPath) => {
+    if (box.l < vi.l + 6 || box.t < vi.t + 6 || box.r > vi.r - 6 || box.b > vi.b - 6) return false;
+    if (!relaxHouse) {
+      const nx = Math.max(box.l, Math.min(teeSx, box.r));
+      const ny = Math.max(box.t, Math.min(teeSy, box.b));
+      if (Math.hypot(nx - teeSx, ny - teeSy) < houseR + 4) return false;
+    }
+    if (discs.some((disc) => boxDiscGap(box, disc) < 4)) return false;
+    if (boxesOverlap(box, fan.box)) return false;
+    if (boxes.some((other) => other && boxesOverlap(box, other))) return false;
+    if (pathPts.length && boxPathGap(box, pathPts) < (relaxPath ? 0 : 6)) return false;
+    return true;
+  };
+  // Grid search nearest the fan, above the house preferred, centred
+  // on the fan; relax house/path clearance only if nothing fits.
+  let chosen = null;
+  for (const [relaxHouse, relaxPath] of [[false, false], [true, false], [true, true]]) {
+    let bestScore = Infinity;
+    for (let y = vi.t + 6; y + h <= vi.b - 6; y += 8) {
+      for (let x = vi.l + 6; x + w <= vi.r - 6; x += 8) {
+        const box = { l: x, t: y, r: x + w, b: y + h };
+        if (!valid(box, relaxHouse, relaxPath)) continue;
+        const dx = Math.max(fan.box.l - box.r, box.l - fan.box.r, 0);
+        const dy = Math.max(fan.box.t - box.b, box.t - fan.box.b, 0);
+        const score = Math.hypot(dx, dy)
+          + Math.abs((box.l + box.r) / 2 - fanCx) * 0.35
+          + (box.b <= teeSy ? 0 : 40);
+        if (score < bestScore) { bestScore = score; chosen = box; }
+      }
+    }
+    if (chosen) break;
+  }
+  if (!chosen) return;
+  roundRect(ctx, chosen.l, chosen.t, w, h, h / 2);
+  ctx.fillStyle = 'rgba(42,10,8,0.92)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  // Heat dot: red core, yellow rim, echoing the fan.
+  const dotX = chosen.l + 16;
+  const dotY = chosen.t + h / 2;
+  const dot = ctx.createRadialGradient(dotX, dotY, 0, dotX, dotY, 7);
+  dot.addColorStop(0, '#E03428');
+  dot.addColorStop(0.6, '#F06E14');
+  dot.addColorStop(1, '#F9B726');
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+  ctx.fillStyle = dot;
+  ctx.fill();
+  text(ctx, label, chosen.l + 29, chosen.t + (h - size) / 2, size, '#FFF8EC', 'left');
+  boxes.push({ ...chosen, kind: 'forecast-label' });
+  noteBox('main', { ...chosen, kind: 'forecast-label' });
+  noteLabel('main', chosen);
 }
 
 function paintDryLine(ctx, cam, state, paths, toGuard) {

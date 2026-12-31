@@ -471,7 +471,13 @@ function desiredCast(state) {
       // Beside and slightly behind the stone so the brush (0.95 m
       // ahead of the root) lands ahead of the stone; step further out
       // or back if another stone would touch body or brush.
-      const candidates = [[0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]];
+      // Cover far-side sweeper stands further back: the v7 cover stone
+      // sits nearer the house, which shrank this figure under the
+      // 110 px cover gate; back toward the broadcast camera restores
+      // its screen height without touching the camera rig.
+      const candidates = shot === 'cover' && sign < 0
+        ? [[1.15, 0.72], [0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]]
+        : [[0.4, 0.78], [0.4, 0.95], [0.55, 0.95], [0.4, 1.12], [0.7, 1.05]];
       let best = null;
       for (const [back, out] of candidates) {
         const x = stone.x - fwd.x * back + side.x * out * sign;

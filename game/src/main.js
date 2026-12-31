@@ -1,13 +1,23 @@
-/** Match loop: 8 skips, 4 lacquer halls, 12 trials, living 5-end lacquer memory, adaptive rival reads. */
+/** Match loop: lacquer lanes + inlay ice, Monte-Carlo landing forecast, KHÓI reads your habits, Vietnam tour + Tết Cup, 12 trials, 18 feats, house cam. */
 
-// Import order is the dossier outline order (spec M6): best systems first,
+// Import order is the dossier outline order: v7 gameplay systems first,
 // side-effect imports pull the 3D feature modules in at their outline slot,
 // the 2D fallback renderer and layout-log come last.
-import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics.js';
-import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes.js';
+import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes-remember-every-path.js';
 import './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
-import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './forecast.js';
-import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './skip-ai.js';
+import { INLAY_LEGEND, inlayTilesForState } from './lacquer-inlay-ice.js';
+import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
+import { TOUR_ROUTE, tourSummary } from './vietnam-tour.js';
+import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
+import { TRIALS, evaluateTrial } from './data-trials.js';
+import { FEATS, checkFeats } from './data-feats.js';
+import { HALL_ART, hallArtForShot } from './halls-art.js';
+import { gradeShotToast, tickJuice } from './impact-juice-gold-leaf.js';
+import { commentaryForEvent } from './commentary.js';
+import { KNOT_ZONE_R, pathRidesKnot } from './gold-jade-knot-bends-the-stone.js';
+import { HOUSE_CAM, houseCamLabel } from './house-cam-measures-cm.js';
 import './low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { nextCameraId } from './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
 import './house-cam-measures-cm-distances.js';
@@ -19,12 +29,9 @@ import './sheet-3d-ice-house-boards-and-stands.js';
 import './stones-3d-granite-with-team-handles.js';
 import './shot-staging-replay-cup-aim-effects-3d.js';
 import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
-import { TRIALS, evaluateTrial } from './data-trials.js';
-import { FEATS, checkFeats } from './data-feats.js';
 import './collisions.js';
-import { applySweepStamina } from './sweeping.js';
+import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
-import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './tournament.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
@@ -33,6 +40,21 @@ import { SHEET, TEAMS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
 import { renderFrame } from './render.js';
 import './layout-log.js';
+
+/** Headline systems registry: inlay ice, Vietnam tour, hall art, house cam and the Gold-Jade Knot, wired into state by ensureV61State. */
+export const SON_MAI_SYSTEMS = {
+  inlayLegend: INLAY_LEGEND,
+  inlayTilesForState,
+  simulateLandingForecast,
+  tourRoute: TOUR_ROUTE,
+  tourSummary,
+  hallArt: HALL_ART,
+  hallArtForShot,
+  houseCam: HOUSE_CAM,
+  houseCamLabel,
+  knotZoneR: KNOT_ZONE_R,
+  pathRidesKnot,
+};
 
 export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
@@ -154,10 +176,24 @@ export function bootSonMai(canvas) {
     };
   };
   let last = 0;
+  let stillRendered = false;
   const draw = (now) => {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
-    if (!state.hold) { stepMatch(state, dt); drawFrame(); }
+    // Frozen shot scenes and the playthrough hold hook do not
+    // change between frames: render once, not on every RAF.
+    // Repainting the full broadcast frame at 60fps saturates
+    // headless SwiftShader (multi-GB GPU process) and starves
+    // the playthrough pump. Explicit renders (pump, input)
+    // still paint immediately. drawFrame keeps the 3D default
+    // renderer and the ?renderer=2d fallback on this same path.
+    if ((state.hold || state.frozen) && stillRendered) {
+      requestAnimationFrame(draw);
+      return;
+    }
+    if (!state.hold) stepMatch(state, dt);
+    drawFrame();
+    stillRendered = !!(state.hold || state.frozen);
     window.__sonMaiLayout = state.layout || null;
     if (document.body && document.body.dataset.ready !== '1') document.body.dataset.ready = '1';
     requestAnimationFrame(draw);
@@ -177,6 +213,7 @@ export function stepMatch(state, dt) {
   ensureV61State(state);
   const step = Math.max(0, Math.min(0.05, dt || 0));
   state.clock += step;
+  tickJuice(state, step);
   if (state.phase === 'title') return;
   if (state.phase === 'aim') state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
   if (state.phase === 'replay') {
@@ -213,6 +250,11 @@ export function stepMatch(state, dt) {
           state.stats.knotRidesThisEnd = (state.stats.knotRidesThisEnd || 0) + 1;
         }
       }
+    }
+    if (state.sweeping && state.sweepHeat > 0.85 && !state.commentaryCall) {
+      state.commentaryCall = commentaryForEvent({
+        sweep: true, seed: (state.end || 1) * 100 + (state.stonesThrown || 0),
+      });
     }
     const before = state.impacts.length;
     stepWorld(state, step);
@@ -289,6 +331,47 @@ export function finishDelivery(state) {
   if (ruling.violation) restoreGuards(state, ruling.restored);
   recordStoppedShot(state);
   state.lastGrade = gradeShot(state.beforeShotStones || [], state.stones, state.shotCallId || state.callId, team);
+  // v7-M5 F6/F7: grade toast + caster line from the real outcome:
+  // rival stones cleared from the house, own stone to the button,
+  // who lies shot, guard/freeze geometry, knot ride.
+  {
+    const rival = otherTeam(team);
+    const before = state.beforeShotStones || [];
+    const cleared = before.filter((s) => s.team === rival
+      && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.houseR
+      && !state.stones.some((a) => a.id === s.id && a.alive
+        && Math.hypot(a.x - SHEET.teeX, a.y) <= SHEET.houseR)).length;
+    const own = state.stones.filter((s) => s.alive && s.team === team);
+    const bestCm = own.length
+      ? Math.round(Math.min(...own.map((s) => Math.hypot(s.x - SHEET.teeX, s.y))) * 100)
+      : 999;
+    const front = SHEET.teeX - SHEET.houseR;
+    const guards = own.filter((s) => s.x >= SHEET.hogX && s.x <= front + 0.15
+      && Math.hypot(s.x - SHEET.teeX, s.y) > SHEET.houseR);
+    let freezeGapCm = 999;
+    for (const o of own) {
+      for (const r of state.stones) {
+        if (!r.alive || r.team !== rival) continue;
+        freezeGapCm = Math.min(freezeGapCm,
+          (Math.hypot(o.x - r.x, o.y - r.y) - 2 * SHEET.stoneR) * 100);
+      }
+    }
+    const event = {
+      callId: state.shotCallId || state.callId,
+      removed: cleared,
+      hits: state.shotHits || 0,
+      bestCm,
+      lying: scoreEnd(state.stones).team === team,
+      guard: guards.length > 0,
+      centreGuard: guards.some((s) => Math.abs(s.y) <= 0.45),
+      freezeGapCm,
+      rodeKnot: !!state.shotRodeKnot,
+      seed: (state.end || 1) * 100 + (state.stonesThrown || 0),
+    };
+    state.shotToast = gradeShotToast(event);
+    state.lastGrade = state.shotToast.grade;
+    state.commentaryCall = commentaryForEvent({ ...event, grade: state.lastGrade });
+  }
   updateShotStats(state, delivery, team);
   if (state.activeTrail && state.activeTrail.points.length) {
     state.replay.trail = {
@@ -448,6 +531,7 @@ export function cycleHall(state) {
 function ensureV61State(state) {
   if (!state) return state;
   if (!state.gameMode) state.gameMode = state.mode === 'cup' ? 'cup' : state.mode === 'local' ? 'hotseat' : 'quick';
+  if (state.cup && !state.tetCup) state.tetCup = state.cup;
   if (typeof state.resurfacesLeft !== 'number') state.resurfacesLeft = 2;
   if (typeof state.resurfacesUsed !== 'number') state.resurfacesUsed = 0;
   if (!state.habits) state.habits = emptyHabits();
@@ -469,6 +553,13 @@ function ensureV61State(state) {
     state.hallId = state.cup ? cupHallId(state.cup) : profile ? profile.hall : 'cuu-long';
   }
   state.hall = hallById(state.hallId);
+  state.inlayLegend = INLAY_LEGEND;
+  inlayTilesForState(state);
+  state.tourRoute = TOUR_ROUTE;
+  state.hallArt = HALL_ART[state.hallId] || hallArtForShot(state.shotName);
+  state.houseCam = HOUSE_CAM;
+  state.houseCamLabel = houseCamLabel(state);
+  state.knotZoneR = KNOT_ZONE_R;
   const activeKey = `${state.hallId}|${state.end || 1}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;
@@ -558,6 +649,9 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.sweepClock = 0;
   state.yHog = null;
   state.shotHits = 0;
+  state.shotToast = null;
+  state.commentaryCall = null;
+  state.streaks = [];
   state.sweepPower = aiPlan ? aiPlan.sweepPower || 1 : 1;
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;
@@ -700,7 +794,9 @@ function closeEnd(state) {
   state.resurfacedThisEnd = false;
   state.stats.knotRidesThisEnd = 0;
   if (!mustEnd) {
+    const hammerBefore = state.hammer;
     advanceEndAndHammer(state, result);
+    if (state.hammer !== hammerBefore) playSafe(() => playDrumHit(1));
     state.lanes = ageLacquerLanes(keptLanes);
     state.shotClock = 90;
     setActiveHall(state.hall, state.end);
@@ -719,7 +815,9 @@ function closeEnd(state) {
   const keptTrails = state.trails;
   const keptImpacts = state.impacts;
   const keptParticles = state.particles;
+  const hammerBeforeFinal = state.hammer;
   advanceEndAndHammer(state, result);
+  if (state.hammer !== hammerBeforeFinal) playSafe(() => playDrumHit(1));
   state.lanes = ageLacquerLanes(keptLanes);
   state.stones = keptStones;
   state.stonesThrown = keptStonesThrown;
@@ -739,8 +837,15 @@ function closeEnd(state) {
     state.cupRecorded = true;
     if (state.cup.champion) {
       state.message += state.cup.champion === 'hong'
-        ? ' Hồng Hạc wins the Lacquer Cup!'
-        : ' The Lacquer Cup stays with the ladder.';
+        ? ` Hồng Hạc wins the TẾT CUP 2027! Lì xì unlocks ${state.cup.unlocks.length}/9.`
+        : ' The Tết Cup stays with the ladder.';
+      if (state.cup.champion === 'hong') {
+        state.celebration = celebrationFrame(state.seed, 26, 1280, 800);
+        state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
+        playSafe(() => playDrumHit(1.4));
+      }
+    } else if (state.cupPending) {
+      state.message += ` Lì xì unlocks ${state.cup.unlocks.length}/9.`;
     }
   }
   playSafe(() => playGongChime(winner && winner === state.human ? 'win' : winner ? 'loss' : 'tie'));
@@ -752,6 +857,7 @@ function beginCupMatch(state) {
   const cup = state.cup;
   const next = freshMatch(state, 'cup');
   next.cup = cup;
+  next.tetCup = cup;
   next.personality = cupSkipId(cup);
   next.hallId = cupHallId(cup);
   next.hall = hallById(next.hallId);
@@ -830,7 +936,7 @@ function setHall(state, id) {
 function modeMessage(state) {
   if (state.gameMode === 'hotseat') return 'Hotseat: two players, Hồng Hạc throws first.';
   if (state.gameMode === 'cup') {
-    return `Lacquer Cup ladder · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
+    return `Tết Cup 2027 · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
   }
   return `Quick match · ${selectAiPersonality(state.personality).name} at ${state.hall.name}. Broom ${state.broomStyle.name}.`;
 }
