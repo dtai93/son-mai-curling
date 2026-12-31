@@ -115,6 +115,12 @@ export function renderFrame(ctx, state) {
     });
   }
   const paths = shotPaths(state);
+  // v6.6 SWEPT/DRY legend, bottom-left of the cover play view.
+  // Reserved before placement like the marking labels, so figures
+  // and tags route around it; recorded as a marking label
+  // (label-*) so it never counts against the max-3 on-ice tags.
+  const legend = (!aim && !replay) ? sweptDryLegendBox(cam) : null;
+  if (legend) boxes.push({ ...legend, kind: 'label-swept-dry-legend' });
   // Placement reserves figure body + part boxes before lanes/labels
   // paint, so every tag routes around people.
   const cast = placePlayers(cam, state, kind, paths, boxes);
@@ -124,8 +130,11 @@ export function renderFrame(ctx, state) {
   if (aim) {
     paintDryLine(ctx, cam, state, paths, false);
     paintHackStone(ctx, cam, state);
-    // Thrower + skip first: their boxes make STOPS HERE flip inside.
-    drawCast(ctx, cam, state, kind, cast, boxes);
+    // Cast boxes are already reserved by placePlayers, so STOPS
+    // HERE still flips inside; the figures themselves draw AFTER
+    // paintStones below, so the thrower's front hand and sleeve
+    // sit visibly ON the hack stone's handle instead of the stone
+    // painting over the hand (and over the head, v6.6 QA).
     if (typeof players.paintAimLine === 'function') players.paintAimLine(ctx, cam, paths, state, boxes);
     paintDryTag(ctx, cam, state, paths, boxes);
   } else if (!replay) {
@@ -160,8 +169,11 @@ export function renderFrame(ctx, state) {
     cam.v6 = false;
   }
   paintSpray(ctx, cam, state);
-  if (!aim) drawCast(ctx, cam, state, kind, cast, boxes);
+  // Cast over the stones: on aim this puts the thrower's grip
+  // hand visibly on the hack stone handle (see above).
+  drawCast(ctx, cam, state, kind, cast, boxes);
   if (!aim && !replay) {
+    if (legend) paintSweptDryLegend(ctx, legend);
     paintStoryBanner(ctx, state, banner);
     // Cover tags, max 3: knot whisper (lanes, when in view), HURRY
     // HARD! bubble from the skip, speed/bend pill last.
@@ -329,12 +341,14 @@ function lanesInView(cam, state) {
 }
 
 /** Story banner centred at the top of the cover main view, clear of
- * the house (banner bottom 154, house top 164.5). */
+ * the house (banner bottom 152, house top 164.5). */
 function storyBannerBox(state) {
   const label = storyLabel(state);
-  const w = labelWidth(20, label) + 36;
+  const w = labelWidth(19, label) + 34;
   const cx = ICE.x + ICE.w / 2;
-  return { l: cx - w / 2, t: 120, r: cx + w / 2, b: 154 };
+  // v6.6 clutter check: banner height 32px (<= 34), clear of the
+  // house top (164.5) and the ribbon bottom (108).
+  return { l: cx - w / 2, t: 120, r: cx + w / 2, b: 152 };
 }
 
 function storyLabel(state) {
@@ -350,7 +364,71 @@ function paintStoryBanner(ctx, state, box) {
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = '#F2D16B';
   ctx.stroke();
-  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 7, 20, '#FFF8EC', 'center');
+  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 6, 19, '#FFF8EC', 'center');
+}
+
+/** SWEPT/DRY legend box: bottom-left inside the cover play view,
+ * above the HOG/FGZ marking labels along the bottom ice edge. */
+function sweptDryLegendBox(cam) {
+  return {
+    l: cam.rect.x + 8,
+    t: cam.rect.y + cam.rect.h - 70,
+    r: cam.rect.x + 164,
+    b: cam.rect.y + cam.rect.h - 26,
+  };
+}
+
+/** Small ivory legend (no new panel): gold-white ribbed sample =
+ * SWEPT brush swath, dark dashed sample = DRY unswept line, the
+ * exact two marks painted on the ice. Labels 13px bold. */
+function paintSweptDryLegend(ctx, box) {
+  noteBox('main', { ...box, kind: 'label-swept-dry-legend' });
+  noteLabel('main', box);
+  roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 8);
+  ctx.fillStyle = 'rgba(255,248,236,0.94)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  const sx0 = box.l + 10;
+  const sx1 = box.l + 54;
+  // SWEPT: gold band, white core, dark ribs (matches the swath).
+  const sweptY = box.t + 13;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(230,184,58,0.85)';
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(sx0, sweptY);
+  ctx.lineTo(sx1, sweptY);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,248,220,0.95)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(sx0, sweptY);
+  ctx.lineTo(sx1, sweptY);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(90,40,10,0.6)';
+  ctx.lineWidth = 2;
+  for (let x = sx0 + 5; x < sx1; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, sweptY - 5);
+    ctx.lineTo(x, sweptY + 5);
+    ctx.stroke();
+  }
+  // DRY: dark dashed line (matches the unswept curve).
+  const dryY = box.t + 33;
+  ctx.setLineDash([7, 5]);
+  ctx.strokeStyle = 'rgba(42,52,68,0.85)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(sx0, dryY);
+  ctx.lineTo(sx1, dryY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#2A0E0A', 'left');
+  text(ctx, 'DRY', sx1 + 9, box.t + 26, 13, '#2A0E0A', 'left');
 }
 
 function replayBannerBox(ctx, state) {
@@ -476,6 +554,8 @@ function stripBox(box, kind) {
   // carries shoulderW (layout-log preserves them into the sidecar).
   if (Number.isFinite(box.shoulderW) && box.shoulderW > 0) out.shoulderW = box.shoulderW;
   if (Number.isFinite(box.stoneD) && box.stoneD > 0) out.stoneD = box.stoneD;
+  if (Number.isFinite(box.torsoLength) && box.torsoLength > 0) out.torsoLength = box.torsoLength;
+  if (Number.isFinite(box.waist) && box.waist > 0) out.waist = box.waist;
   // Segment endpoints for exact stone clearance scoring (internal;
   // the recorded box stays the AABB).
   if (Array.isArray(box.from) && Array.isArray(box.to)) {
@@ -1114,33 +1194,52 @@ function pickSkip(P) {
   return pickJoint(P, 'skip', topBy(bodies, P.fast ? 60 : 320), broomFor, 0.6 * D + 4, 'target', 0);
 }
 
-/** Thrower, aim only (spec C5): at the hack ON the aim line, body
- * centre within 0.6 stone diameters of the aim-line start (the hack
- * stone), front hand on that stone's handle via stoneAt, NO broom.
- * Exactly one. The hack stone itself is painted/recorded by
- * paintHackStone and is not a placement disc: the hand holds it. */
+/** Thrower, aim only: stone at the hack ON the aim line, body
+ * crouched behind-and-below it (anchor ~0.61 D back, ~1.45 D to
+ * the side) so the stone disc clears the head and torso entirely
+ * and the whole body sits inside the ice; front hand on the
+ * stone's handle via stoneAt, drawn over the stone, NO broom.
+ * Exactly one. The hack stone is painted/recorded by
+ * paintHackStone and is not a placement disc for the arm/hand,
+ * but torso/head/leg boxes must clear it by 6px like any stone:
+ * exempting the whole figure is what let the stone cover the
+ * head/torso in v6.6 QA. Body-centre distance to the hack is
+ * deliberately not capped: grip + no-cover + inside-ice win. */
 function pickThrower(P) {
   const D = P.D;
   const [hackSx, hackSy] = P.cam.toScreen(SHEET.hackX, 0);
+  const hackDisc = { x: hackSx, y: hackSy, r: D / 2 };
   const bodies = [];
+  // sign = which side of the aim line the body crouches on
+  // (+1 below, preferred: the knot lanes sit above); the front
+  // arm reaches from the shoulder nearest the line, so the
+  // sprite side is the opposite sign.
   for (const sign of [1, -1]) {
     const opts = {
-      team: P.team, stoneD: D, angle: 0, side: sign, pose: 'slide',
+      team: P.team, stoneD: D, angle: 0, side: -sign, pose: 'slide',
       broom: false, stoneAt: [hackSx, hackSy],
     };
-    for (let dx = -0.55; dx <= 0.11; dx += 0.11) {
-      for (let dy = -0.35; dy <= 0.36; dy += 0.118) {
+    for (const dx of [-0.85, -0.74, -0.63, -0.61, -0.52, -0.41, -0.30]) {
+      for (const dyAbs of [0.95, 1.08, 1.20, 1.33, 1.45, 1.58]) {
+        const dy = sign * dyAbs;
         const x = hackSx + dx * D;
         const y = hackSy + dy * D;
         const bodyBox = figureBodyBox('thrower', x, y, opts);
-        const cx = (bodyBox.l + bodyBox.r) / 2;
-        const cy = (bodyBox.t + bodyBox.b) / 2;
-        const centreDist = Math.hypot(cx - hackSx, cy - hackSy);
-        let soft = Math.hypot(dx + 0.35, (dy - sign * 0.18) * 1.3) * D * 0.55
+        let soft = Math.hypot(dx + 0.61, (dyAbs - 1.45) * 1.3) * D * 0.55
           + (sign < 0 ? 20 : 0);
-        if (centreDist > 0.6 * D) soft += 90000 + (centreDist - 0.6 * D) * 600;
+        // Torso/head/leg must clear the hack stone disc + 6px
+        // (arm/hand exempt: they grip the handle). playerBox part
+        // boxes are the exact drawn geometry.
+        if (typeof players.playerBox === 'function') {
+          const exact = players.playerBox('thrower', x, y, opts);
+          for (const part of exact.partBoxes || []) {
+            if (!/-(torso|head|leg)$/.test(String(part.kind || ''))) continue;
+            const gap = boxDiscGap(part, hackDisc);
+            if (gap < 6) soft += 400000 + (6 - gap) * 6000;
+          }
+        }
         bodies.push({
-          x, y, angle: 0, side: sign, opts, soft,
+          x, y, angle: 0, side: -sign, opts, soft,
           approx: soft + scoreBox(bodyBox, P, null),
         });
       }
@@ -1438,9 +1537,9 @@ function paintDryLine(ctx, cam, state, paths, toGuard) {
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.setLineDash([9, 7]);
-  ctx.strokeStyle = 'rgba(42,52,68,0.76)';
-  ctx.lineWidth = 3.5;
+  ctx.setLineDash([10, 7]);
+  ctx.strokeStyle = 'rgba(42,52,68,0.82)';
+  ctx.lineWidth = 4;
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();

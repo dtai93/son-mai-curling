@@ -267,8 +267,10 @@ function strokePts(ctx, pts, color, width, dash) {
   ctx.setLineDash([]);
 }
 
-/** 28px halo, 18px cyan body, 9px ice core, 2.5px glint, ribbed
- * cross-broom strokes every 13px at +-10px. Ends at the rear edge. */
+/** v6.6 gold-white ribbed swath (the legend's SWEPT sample): 30px
+ * gold halo, 19px gold body, 10px white core, 2.5px glint, dark
+ * lacquer cross-broom ribs every 12px at +-11px so the ribbing
+ * reads at dossier scale. Ends at the rear edge of the stone. */
 function paintBrushSwath(ctx, cam, state, wet) {
   const stone = state.delivery;
   if (!stone || !stone.alive || wet.length < 2) return;
@@ -282,12 +284,12 @@ function paintBrushSwath(ctx, cam, state, wet) {
   ctx.clip();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  strokePts(ctx, behind, 'rgba(32,205,232,0.26)', 28);
-  strokePts(ctx, behind, 'rgba(24,192,224,0.74)', 18);
-  strokePts(ctx, behind, 'rgba(200,248,255,0.90)', 9);
+  strokePts(ctx, behind, 'rgba(242,209,107,0.32)', 30);
+  strokePts(ctx, behind, 'rgba(230,184,58,0.82)', 19);
+  strokePts(ctx, behind, 'rgba(255,248,220,0.95)', 10);
   strokePts(ctx, behind, 'rgba(255,255,255,0.95)', 2.5);
-  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(90,40,10,0.55)';
+  ctx.lineWidth = 3;
   let travelled = 0;
   let nextRib = 6;
   for (let i = 1; i < behind.length; i++) {
@@ -302,10 +304,10 @@ function paintBrushSwath(ctx, cam, state, wet) {
       const px = -dy / len;
       const py = dx / len;
       ctx.beginPath();
-      ctx.moveTo(cx - px * 10, cy - py * 10);
-      ctx.lineTo(cx + px * 10, cy + py * 10);
+      ctx.moveTo(cx - px * 11, cy - py * 11);
+      ctx.lineTo(cx + px * 11, cy + py * 11);
       ctx.stroke();
-      nextRib += 13;
+      nextRib += 12;
     }
     travelled += len;
   }
@@ -868,6 +870,13 @@ function paintSpeedPill(ctx, cam, state, readout, boxes) {
     [sx - w / 2, sy - 128],
     [sx - w - 120, sy - 30],
     [sx + 70, sy + 70],
+    // v6.6 cover fix: open ice above-right of the moving stone,
+    // right of the upper sweeper and below the story banner. The
+    // old slots all hit a figure/broom/stone on the cover frame
+    // and avoidRect then slid the pill down onto the lower
+    // sweeper's feet and over the GOLD-JADE KNOT tag.
+    [sx + 8, sy - 172],
+    [sx + 8, sy + 128],
   ];
   const bounds = { x: cam.rect.x + 8, y: cam.rect.y + 8, w: cam.rect.w - 16, h: cam.rect.h - 16 };
   let chosen = null;
@@ -879,6 +888,30 @@ function paintSpeedPill(ctx, cam, state, readout, boxes) {
       if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) hit = true;
     }
     if (!hit) { chosen = [px, py]; break; }
+  }
+  if (!chosen) {
+    // Grid fallback: nearest spot to the stone that clears every
+    // reserved box (figures, tags, legend, stones) with padding,
+    // so the pill never lands on a person or another tag. Coarse
+    // step keeps this cheap on live frames; avoidRect is only the
+    // last resort when no clean spot exists at all.
+    for (const pad of [6, 0]) {
+      let best = null;
+      for (let py = bounds.y; py <= bounds.y + bounds.h - h; py += 8) {
+        for (let px = bounds.x; px <= bounds.x + bounds.w - w; px += 8) {
+          if (houseHit(cam, px, py, w, h)) continue;
+          let hit = false;
+          for (const box of boxes || []) {
+            if (px - pad < box.r && px + w + pad > box.l
+              && py - pad < box.b && py + h + pad > box.t) { hit = true; break; }
+          }
+          if (hit) continue;
+          const dist = Math.hypot(px + w / 2 - sx, py + h / 2 - sy);
+          if (!best || dist < best.dist) best = { px, py, dist };
+        }
+      }
+      if (best) { chosen = [best.px, best.py]; break; }
+    }
   }
   if (!chosen) chosen = avoidRect(slots[0][0], slots[0][1], w, h, boxes, bounds);
   const [x, y] = chosen;

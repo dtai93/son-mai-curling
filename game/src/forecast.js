@@ -58,8 +58,12 @@ export function computeWinBlankSteal(state, planQuality) {
   }
   const quality = clamp(planQuality || 0, -1, 1);
   if (quality) {
-    if (thrower === hammer) hammerScore += quality * 13;
-    else stealScore += quality * 13;
+    // A made (or missed) plan is worth more as the match runs out:
+    // the same quality swing prices ~12 score points in end 1 and
+    // ~30 on the last stone of the last end, mirroring lyingWeight.
+    const qualityWeight = 12 + late * 10 + (1 - rocksLeft / SHEET.rocksPerEnd) * 8;
+    if (thrower === hammer) hammerScore += quality * qualityWeight;
+    else stealScore += quality * qualityWeight;
     blankScore -= Math.abs(quality) * 4;
   }
   const total = Math.max(1, hammerScore + blankScore + stealScore);
@@ -384,7 +388,7 @@ function simulatePlan(state, house, callId, guard) {
     ? Math.round(clamp(55 + (SHEET.hogX - stop.x) * 18, 55, 96))
     : Math.round(clamp(16 - (stop.x - SHEET.hogX) * 2.2 - weight * 8, 2, 18));
   const lying = lyingAfter(state, house, thrower, stop, removes);
-  const quality = planQuality(callId, stopMeters, removes, hogRisk, stop);
+  const quality = planQuality(callId, stopMeters, removes, hogRisk, stop, lying);
   const odds = computeWinBlankSteal(state, quality);
   return {
     id: callId,
@@ -416,11 +420,23 @@ function planName(callId) {
   return callById(callId).plan;
 }
 
-function planQuality(callId, stopMeters, removes, hogRisk, stop) {
+function planQuality(callId, stopMeters, removes, hogRisk, stop, lying) {
   let q = 0;
-  if (callId === 'takeout') q = removes * 0.55 - (stop.x > SHEET.backBoard - 0.4 ? 0.25 : 0);
-  else if (callId === 'freeze') q = clamp(1 - stopMeters / 1.4, -0.4, 0.9);
-  else q = clamp(1 - stopMeters / 1.8, -0.5, 1);
+  if (callId === 'takeout') {
+    q = removes * 0.55 - (stop.x > SHEET.backBoard - 0.4 ? 0.25 : 0);
+  } else {
+    // Outcome, not just proximity: computeWinBlankSteal prices the
+    // house BEFORE the shot, so what the plan leaves behind (lying
+    // shot rock, a guard removed) is quality the base score cannot
+    // see. A come-around stopping 80cm out but lying 1 with the
+    // guard gone is a made shot, not a half-made one.
+    q = callId === 'freeze'
+      ? clamp(1 - stopMeters / 1.4, -0.4, 0.9)
+      : clamp(1 - stopMeters / 1.8, -0.5, 1);
+    q += removes * 0.18;
+    if (lying > 0) q += 0.12;
+    else if (lying < 0) q -= 0.06 * Math.min(2, -lying);
+  }
   q -= hogRisk / 220;
   return clamp(q, -1, 1);
 }
@@ -549,9 +565,19 @@ function planCacheKey(state) {
     key += `${s.id}:${s.team}:${s.alive ? 1 : 0}:${Math.round(s.x * 20)},${Math.round(s.y * 20)};`;
   }
   const lanes = state.lanes || [];
-  let laneStrength = 0;
-  for (let i = 0; i < lanes.length; i++) laneStrength += lanes[i].strength != null ? lanes[i].strength : lanes[i].heat || 0;
-  key += `|lanes:${lanes.length}:${Math.round(laneStrength * 20)}`;
+  // Team, age, strength and span per lane: ownership and the lane
+  // bias on the simulated trajectory all read these, so a lane that
+  // moves or fades must not serve a stale cached plan.
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    const pts = lane.points || [];
+    const first = pts[0] || { x: 0, y: 0 };
+    const last = pts[pts.length - 1] || first;
+    const strength = lane.strength != null ? lane.strength : lane.heat || 0;
+    key += `|${lane.team}:${lane.age || 0}:${Math.round(strength * 20)}`
+      + `:${Math.round(first.x * 10)},${Math.round(first.y * 10)}`
+      + `-${Math.round(last.x * 10)},${Math.round(last.y * 10)}`;
+  }
   return key;
 }
 

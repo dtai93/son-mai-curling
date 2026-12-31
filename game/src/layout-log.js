@@ -81,6 +81,8 @@ export function noteBox(view, box) {
   if (typeof box.kind === 'string' && box.kind) norm.kind = box.kind;
   if (Number.isFinite(box.shoulderW) && box.shoulderW > 0) norm.shoulderW = round(box.shoulderW);
   if (Number.isFinite(box.stoneD) && box.stoneD > 0) norm.stoneD = round(box.stoneD);
+  if (Number.isFinite(box.torsoLength) && box.torsoLength > 0) norm.torsoLength = round(box.torsoLength);
+  if (Number.isFinite(box.waist) && box.waist > 0) norm.waist = round(box.waist);
   bucket.push(norm);
 }
 

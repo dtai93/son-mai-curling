@@ -587,18 +587,20 @@ export function paintLanes(ctx, cam, state, boxes, overlays) {
     const strength = Math.max(0.12, Math.min(1,
       lanes[i].strength == null ? (lanes[i].heat == null ? 0.9 : lanes[i].heat) : lanes[i].strength));
     const age = Math.max(0, lanes[i].age || 0);
-    // 5-end fade: a fresh lane glows, a 5-end-old memory is a whisper.
-    const eff = Math.min(1, strength * Math.pow(0.92, age) + 0.16);
+    // 5-end fade: a fresh lane glows, a 5-end-old memory is a
+    // whisper -- but v6.6 keeps even the whisper clearly visible at
+    // dossier scale (alpha floor raised, core near-solid).
+    const eff = Math.min(1, strength * Math.pow(0.92, age) + 0.30);
     const gold = team === 'hong';
     const layers = gold
-      ? [[38, `rgba(230,184,58,${(0.13 * eff).toFixed(3)})`],
-         [26, `rgba(222,172,44,${(0.26 * eff).toFixed(3)})`],
-         [16, `rgba(240,196,64,${(0.42 * eff).toFixed(3)})`],
-         [7, `rgba(255,222,120,${(0.80 * eff).toFixed(3)})`]]
-      : [[38, `rgba(31,168,139,${(0.13 * eff).toFixed(3)})`],
-         [26, `rgba(22,156,128,${(0.26 * eff).toFixed(3)})`],
-         [16, `rgba(38,186,152,${(0.42 * eff).toFixed(3)})`],
-         [7, `rgba(120,238,216,${(0.80 * eff).toFixed(3)})`]];
+      ? [[40, `rgba(230,184,58,${(0.17 * eff).toFixed(3)})`],
+         [28, `rgba(222,172,44,${(0.34 * eff).toFixed(3)})`],
+         [17, `rgba(240,196,64,${(0.52 * eff).toFixed(3)})`],
+         [8, `rgba(255,222,120,${(0.88 * eff).toFixed(3)})`]]
+      : [[40, `rgba(31,168,139,${(0.17 * eff).toFixed(3)})`],
+         [28, `rgba(22,156,128,${(0.34 * eff).toFixed(3)})`],
+         [17, `rgba(38,186,152,${(0.52 * eff).toFixed(3)})`],
+         [8, `rgba(120,238,216,${(0.88 * eff).toFixed(3)})`]];
     ctx.save();
     ctx.beginPath();
     ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
@@ -752,9 +754,9 @@ function paintKnots(ctx, cam, drawn, boxes) {
     noteBox('main', { l: kx - 18, t: ky - 18, r: kx + 18, b: ky + 18, kind: 'knot' });
     // Whisper label only when wholly clear of the house ring and labels.
     const label = 'GOLD-JADE KNOT +22%';
-    ctx.font = `700 11px ${SANS}`;
-    const w = ctx.measureText(label).width + 14;
-    const h = 20;
+    ctx.font = `700 12px ${SANS}`;
+    const w = ctx.measureText(label).width + 16;
+    const h = 22;
     for (const [x, y] of [[kx - w / 2, ky + 26], [kx - w / 2, ky - h - 26], [kx + 26, ky - h / 2], [kx - w - 26, ky - h / 2]]) {
       const cx = Math.max(x, Math.min(hx, x + w));
       const cy = Math.max(y, Math.min(hy, y + h));
@@ -767,7 +769,7 @@ function paintKnots(ctx, cam, drawn, boxes) {
       ctx.fillStyle = '#F2D16B';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(label, x + 7, y + 4);
+      ctx.fillText(label, x + 8, y + 5);
       const box = { l: x, t: y, r: x + w, b: y + h };
       if (boxes) boxes.push(box);
       noteLabel('main', box);

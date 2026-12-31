@@ -145,10 +145,12 @@ function buildAim(state) {
       moving: false, crossedHog: false, out: null, atHack: true,
     },
   ];
-  // v6.5 C5 thrower placement contract for the renderer: body centre
-  // ON the aim line at the hack (within 0.6 stone diameters of the
-  // aim-line start on screen), front hand on this stone's handle,
-  // NO broom, trailing leg <= 0.7 shoulder widths (reference sprite 4).
+  // v6.6 thrower placement contract for the renderer: stone centre
+  // at the hack ON the aim line (within 0.5 stone diameters of the
+  // hack on screen), body behind it on the line (body centre within
+  // 0.6 stone diameters of the aim-line start), front hand ON this
+  // stone's handle, stone clear of the torso, NO broom, trailing
+  // leg <= 0.7 shoulder widths (reference sprite 4).
   state.aimThrower = {
     team: 'hong',
     x: SHEET.hackX,
@@ -160,7 +162,9 @@ function buildAim(state) {
     broom: false,
     pose: 'slide',
     handOnStone: true,
+    stoneWithinD: 0.5,
     centerWithinD: 0.6,
+    torsoClearOfStone: true,
     trailingLegMaxS: 0.7,
   };
   state.throwerBroom = false;
@@ -253,11 +257,11 @@ function buildSweep(state) {
   // guard, so both sweepers bracket it clear of the guard and the house
   // edge instead of cramming onto the ring or the left ice edge.
   const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, guardX - 0.78);
-  // v6.5: no staged win/steal constants. The bottom HUD and the right
-  // panel read the real numbers panelState() computes below
-  // (winByEnd.now from winSeries/callOdds, planOutcomes from the
-  // 3-plan simulation); paintHud falls back to callOdds when
-  // state.winSteal is absent.
+  // v6.5/v6.6: no staged win/steal constants. panelState() below
+  // runs the real 3-plan simulation and stamps state.winPct /
+  // state.stealPct from the selected COME-AROUND plan; the call
+  // card, the WIN % BY END last point and the bottom HUD all read
+  // that one value.
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -273,11 +277,19 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  // One gold hong lane + one jade bach lane crossing at (16, -1.35),
-  // left of the lower sweeper's ice so no figure stands on the knot,
-  // >= 1.1 m clear of the cyan brush swath: one Gold-Jade Knot.
-  state.lanes = knotLanes(31, -1, 16, 1.35);
-  state.knots = [{ x: 16, y: -1.35, boost: 0.22 }];
+  // v6.6: living lacquer memory VISIBLE on the cover. One gold hong
+  // lane + one jade bach lane crossing at (32.4, -1.27), inside the
+  // zoomed cover view (x 28.85..38.62), soft ribbons under the
+  // house stones and >= 1 m clear of the delivery path / brush
+  // swath (which run at y >= 0): one Gold-Jade Knot with its glow.
+  // Hong's lane is fresh and strong (laid this end, swept hard),
+  // Bach's is a 4-end-old whisper: lane ownership 74/26 prices into
+  // the plan simulation and makes COME-AROUND the best call.
+  state.lanes = [
+    seeded(31, 'hong', bend(29.2, -1.02, 35.6, -1.68, 0.08), 0, 1.0),
+    seeded(32, 'bach', bend(29.2, -1.68, 35.6, -1.02, 0.08), 4, 0.35),
+  ];
+  state.knots = [{ x: 32.4, y: -1.27, boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -506,9 +518,12 @@ function buildSummary(state) {
 // v6.5 panel state (spec A4/B): every number the cover right panel,
 // the aim deck and the replay ribbon read is computed from the staged
 // match, never a display constant:
+//   winPct        THE win %: selected plan's simulated winPct (or
+//                 callOdds when no plans), read by the selected
+//                 call card, the graph's last point and the HUD.
 //   winByEnd      Hong win % array [E1..E<end>] from winSeries(state)
-//                 (completed ends follow the real score swing, the open
-//                 end is callOdds for the active call); the full
+//                 (completed ends follow the real score swing, the
+//                 open end is state.winPct); the full
 //                 { hong, bach, now } series rides in state.winSeries
 //                 and winByEndHong aliases the same array.
 //   planOutcomes  simulatePlanOutcomes(state) copies (cover; the aim
@@ -529,9 +544,6 @@ function panelState(state, withPlans, withProgress) {
   state.hall = hallById(state.hallId);
   state.hallName = 'Đà Lạt';
   state.showRibbon = true;
-  state.winSeries = winSeries(state);
-  state.winByEnd = state.winSeries.hong.slice();
-  state.winByEndHong = state.winByEnd;
   if (withPlans) {
     state.planOutcomes = simulatePlanOutcomes(state).map((plan) => ({
       ...plan,
@@ -545,6 +557,24 @@ function panelState(state, withPlans, withProgress) {
     }));
     state.selectedPlanId = state.callId;
   }
+  // v6.6 single WIN % source of truth: the selected plan's real
+  // simulated win % (cover COME-AROUND / aim DRAW), or callOdds for
+  // the active call when the scene carries no plans (replay). The
+  // selected call card, the WIN % BY END last point (winSeries.now)
+  // and the bottom HUD WIN all read state.winPct, so the three
+  // numbers can never disagree on screen.
+  const selected = (state.planOutcomes || [])
+    .find((plan) => plan.selected || plan.id === state.callId);
+  const odds = callOdds(state, callById(state.callId));
+  state.winPct = selected && selected.winPct != null ? selected.winPct : odds.win;
+  state.stealPct = selected && selected.stealPct != null
+    ? selected.stealPct : odds.stealPct;
+  state.winSeries = winSeries(state);
+  state.winSeries.hong[state.winSeries.hong.length - 1] = state.winPct;
+  state.winSeries.bach = state.winSeries.hong.map((value) => 100 - value);
+  state.winSeries.now = state.winPct;
+  state.winByEnd = state.winSeries.hong.slice();
+  state.winByEndHong = state.winByEnd;
   if (withProgress !== false) {
     state.progress = {
       cup: 7, cupTotal: 8, feats: 12, featsTotal: 18,

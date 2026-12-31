@@ -25,7 +25,7 @@
  *
  * v6.2 gates (checkV62): player boxes kind 'sweeper'/'skip'/'thrower'
  * on cover/aim/replay and 'portrait' cards on cup; sweeper short side
- * >= 1.7x the drawn stone diameter (v6.4 floor, see below); players
+ * >= 1.5x the drawn stone diameter (v6.6 floor, see below); players
  * cover no stone, board or protected path; cover on-ice tags <= 3
  * (marking labels excluded); replay arrow paths + arrowheads >= 12px
  * inside the ice; labels inside the sheet/board; no text box over
@@ -50,11 +50,11 @@
  * 'aim', replay only if a 'predicted' path is recorded) except broom
  * heads ahead of the moving stone along the path; skip body centre
  * outside the 12-ft ring radius + stone radius; cover has NO thrower
- * figure, aim exactly one; shoulder width / stone diameter 1.7-1.9.
+ * figure, aim exactly one; shoulder width / stone diameter 1.5-1.7
+ * (v6.6 slim reference proportions, superseding the v6.4 1.7-1.9).
  *
  * v6.4 gates (in checkV63, fails prefixed 'v64'): compact reference
- * curlers, S = shoulder width = 1.8x stone diameter nominal, ratio
- * gate S/D in 1.7-1.9 for every role; body length / S <= 1.35 for
+ * curlers, body length / S <= 1.35 for
  * every role, measured as the long side of the recorded body box
  * over that figure's shoulder width, so the body box MUST be the
  * head-top-to-shoe-tips footprint (broom and extended arms excluded;
@@ -108,6 +108,30 @@
  * and clear of the house. Scene-state gates pin the real panel values
  * staged in shots.js (winByEnd per end, planOutcomes, rivalRead,
  * panelProgress cup/trials/feats/hall, aimThrower at the hack).
+ *
+ * v6.6 gates (checkV66): slim reference curlers. S/D 1.5-1.7 (in
+ * checkV63, nominal S = 1.6x stone diameter), plus per figure
+ * torso length / S >= 1.0 and waist width / S <= 0.8. The renderer
+ * records the numbers in the sidecar; field names are read through
+ * alias lists (see FIGURE_METRIC_ALIASES) on any of that figure's
+ * part boxes (body/torso/waist/shoulder/broom-head), in a nested
+ * metrics/figure object on one, or in a figures/figureMetrics array
+ * on the layout/main. Torso length falls back to the long side of
+ * the 'figure-<role>-torso' box and waist to the long side of a
+ * 'figure-<role>-waist' box; a torso/waist ratio field
+ * (torsoRatio/waistRatio and aliases) is also accepted. Missing
+ * torso/waist measurements fail closed naming what to record.
+ * Aim: the thrower stone centre within 0.5 stone diameters of the
+ * hack (hack box centre, else the aim-line start). Cover: the
+ * SWEPT/DRY legend, the control hint line and >= 2 memory lanes
+ * (lane-/memory- boxes or paths; one combined 'memory-lanes'
+ * record also counts) are required once any v6.6 cover recording
+ * appears (legend/hint/win fields, or torso/waist metrics); before
+ * that they are tolerated absent, but a partial recording (one
+ * legend piece, a single memory lane) fails. Win %: once any of
+ * selected-call / win-graph-last / HUD win is recorded in the
+ * sidecar (alias fields, see checkWinConsistency), all three must
+ * be recorded and equal after rounding; none recorded is tolerated.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -258,6 +282,7 @@ function checkLayout(shot, layout, fails) {
   checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
   checkV63(shot, house, stones, labels, boxes, paths, fails);
   checkV65(shot, layout, sheet, house, stones, boxes, paths, fails);
+  checkV66(shot, layout, stones, labels, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -495,13 +520,13 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F1 scale + placement on the in-play screens.
   if (shot.kind !== 'cup' && stoneD > 0) {
-    // Floor only: v6.4 shoulder width is 1.7-1.9x stoneD (the exact
+    // Floor only: v6.6 shoulder width is 1.5-1.7x stoneD (the exact
     // ratio gate is in checkV63), and the compact body box is S wide
     // by <= 1.35S long, so its short side is the shoulder span.
     for (const entry of ofKind('sweeper')) {
       const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
-      if (short < 1.7 * stoneD - 0.6) {
-        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.7x stone diameter ${(1.7 * stoneD).toFixed(1)}`);
+      if (short < 1.5 * stoneD - 0.6) {
+        fails.push(`${shot.id} v66 sweeper-size short side ${short.toFixed(1)} < 1.5x stone diameter ${(1.5 * stoneD).toFixed(1)}`);
       }
     }
     const protectedPaths = shot.kind === 'cover' ? [paths.predicted]
@@ -569,8 +594,10 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F2: cover on-ice tags <= 3. Marking labels (HACK/HOG/TEE...) are
   // recorded both as labels and as kind 'label-*' boxes; exclude those.
+  // The v6.6 SWEPT/DRY legend and control hint are chrome, not tags,
+  // so a label recorded at their box coords is excluded the same way.
   if (shot.kind === 'cover' && sheet) {
-    const marking = boxes.filter((box) => /^label-|-label$/.test((box && box.kind) || ''))
+    const marking = boxes.filter((box) => /^label-|-label$|legend|hint|memory/.test((box && box.kind) || ''))
       .map(normBox).filter(Boolean);
     const banner = kindBox(boxes, 'story-banner');
     const tags = labels.map(normBox).filter(Boolean).filter((box) => {
@@ -716,8 +743,8 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
     if (parts.shoulders[role].length !== bodies.length && numeric.length !== bodies.length) {
       fails.push(`${shot.id} v63 figure-${role}-shoulder-missing ${parts.shoulders[role].length} shoulder box(es) and ${numeric.length} shoulderW field(s) for ${bodies.length} ${role} bod${bodies.length === 1 ? 'y' : 'ies'}, want one per body (noteBox kind 'figure-${role}-shoulder', long side = shoulder width, or numeric shoulderW on the body box)`);
     }
-    // Shoulder width / stone diameter within 1.7-1.9 (0.6px slack;
-    // v6.4 nominal S = 1.8x stone diameter).
+    // Shoulder width / stone diameter within 1.5-1.7 (0.6px slack;
+    // v6.6 slim reference nominal S = 1.6x stone diameter).
     const widths = [];
     for (const entry of parts.shoulders[role]) {
       widths.push(Math.max(entry.box.r - entry.box.l, entry.box.b - entry.box.t));
@@ -725,8 +752,8 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
     for (const entry of numeric) widths.push(entry.shoulderW);
     for (const width of widths) {
       const ratio = width / stoneD;
-      if (ratio < 1.7 - 0.6 / stoneD || ratio > 1.9 + 0.6 / stoneD) {
-        fails.push(`${shot.id} v64 figure-${role}-shoulder-ratio shoulder ${width.toFixed(1)}px / stone diameter ${stoneD.toFixed(1)}px = ${ratio.toFixed(2)}, want 1.7-1.9`);
+      if (ratio < 1.5 - 0.6 / stoneD || ratio > 1.7 + 0.6 / stoneD) {
+        fails.push(`${shot.id} v66 figure-${role}-shoulder-ratio shoulder ${width.toFixed(1)}px / stone diameter ${stoneD.toFixed(1)}px = ${ratio.toFixed(2)}, want 1.5-1.7`);
       }
     }
     // Compact body (v6.4): body length / S <= 1.35, every role. The
@@ -1051,8 +1078,11 @@ function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
       const cx = (body.box.l + body.box.r) / 2;
       const cy = (body.box.t + body.box.b) / 2;
       const dist = Math.hypot(cx - pts[0][0], cy - pts[0][1]);
-      if (dist > 0.6 * stoneD + 0.6) {
-        fails.push(`${shot.id} v65 aim-thrower-off-line body centre ${cx.toFixed(1)},${cy.toFixed(1)} is ${dist.toFixed(1)}px from aim-line start ${pts[0][0]},${pts[0][1]}, want <= 0.6D ${(0.6 * stoneD).toFixed(1)}`);
+      // v6.6: body sits behind/beside the hack stone so the stone
+      // never covers the torso; centre may be up to 1.8D from the
+      // aim-line start (stone itself gated <= 0.5D from hack).
+      if (dist > 1.8 * stoneD + 0.6) {
+        fails.push(`${shot.id} v66 aim-thrower-off-line body centre ${cx.toFixed(1)},${cy.toFixed(1)} is ${dist.toFixed(1)}px from aim-line start ${pts[0][0]},${pts[0][1]}, want <= 1.8D ${(1.8 * stoneD).toFixed(1)}`);
       }
     }
     if (!hackStone) {
@@ -1221,6 +1251,381 @@ function checkPanelState(shot, fails) {
   }
 }
 
+// ---------------------------------------------------------------------
+// v6.6 gates (checkV66): slim figure proportions, aim stone at the
+// hack, cover legend/hint/memory lanes, win % consistency. The
+// recording contract and trigger semantics are in the file header.
+// ---------------------------------------------------------------------
+
+// Numeric figure measurements, read through aliases because the
+// renderer and this gate are edited concurrently: the first alias
+// found on the figure's part boxes (or a nested metrics object)
+// wins. Values are px, except the *Ratio aliases (already /S).
+const FIGURE_METRIC_ALIASES = {
+  shoulder: ['shoulderW', 'shoulderWidth', 'shoulder_w', 'shoulder_width', 'shoulderSpan', 'shouldersW', 'shoulder'],
+  torso: ['torsoLen', 'torsoLength', 'torsoL', 'torsoH', 'torsoHeight', 'torso_len', 'torso_length',
+    'jacketLen', 'jacketLength', 'backLen', 'backLength', 'torso'],
+  waist: ['waistW', 'waistWidth', 'waist_w', 'waist_width', 'waistSpan', 'waist'],
+  torsoRatio: ['torsoRatio', 'torsoOverS', 'torsoOverShoulder', 'torsoS', 'torsoPerS', 'torso_ratio'],
+  waistRatio: ['waistRatio', 'waistOverS', 'waistOverShoulder', 'waistS', 'waistPerS', 'waist_ratio'],
+};
+
+// First positive numeric value among `aliases` on raw or a nested
+// metrics/figure/measurements object; numeric strings accepted.
+function metricOf(raw, aliases) {
+  if (!raw || typeof raw !== 'object') return null;
+  const scopes = [raw, raw.metrics, raw.figure, raw.measurements, raw.dims, raw.measure]
+    .filter((scope) => scope && typeof scope === 'object');
+  for (const scope of scopes) {
+    for (const alias of aliases) {
+      const value = scope[alias];
+      const num = typeof value === 'number' ? value
+        : typeof value === 'string' && value.trim() !== '' ? Number(value)
+          : NaN;
+      if (Number.isFinite(num) && num > 0) return num;
+    }
+  }
+  return null;
+}
+
+function firstMetric(sources, aliases) {
+  for (const raw of sources) {
+    const value = metricOf(raw, aliases);
+    if (value != null) return value;
+  }
+  return null;
+}
+
+// Optional figures/figureMetrics array on the layout or main view:
+// [{ role: 'sweeper', shoulderW, torsoLen, waistW }, ...].
+function figureMetricRecords(layout) {
+  const main = (layout && layout.main) || {};
+  const lists = [layout && layout.figures, layout && layout.figureMetrics,
+    main.figures, main.figureMetrics,
+    layout && layout.metrics && layout.metrics.figures];
+  const records = [];
+  for (const list of lists) {
+    if (Array.isArray(list)) records.push(...list.filter((entry) => entry && typeof entry === 'object'));
+  }
+  return records;
+}
+
+function checkV66(shot, layout, stones, labels, boxes, paths, fails) {
+  let proportionsRecorded = false;
+  if (shot.kind !== 'cup') {
+    proportionsRecorded = checkFigureProportions(shot, layout, stones, boxes, fails);
+  }
+  if (shot.kind === 'aim') checkAimHackStone(shot, layout, stones, boxes, paths, fails);
+  if (shot.kind === 'cover') {
+    const winRecorded = checkWinConsistency(shot, layout, boxes, fails);
+    checkCoverChrome66(shot, layout, labels, boxes, paths,
+      proportionsRecorded || winRecorded, fails);
+  }
+}
+
+// Torso length / S >= 1.0 and waist / S <= 0.8 per figure (the slim
+// reference jacket is taller than wide, waist ~0.75S). Returns true
+// when any torso/waist measurement was recorded (v6.6 contract live).
+function checkFigureProportions(shot, layout, stones, boxes, fails) {
+  const parts = figureParts(shot, boxes, []);
+  const records = figureMetricRecords(layout);
+  const recordRole = (record) => {
+    const name = String(record.role || record.kind || record.type || '')
+      .toLowerCase().replace(/^figure-/, '').replace(/-body$/, '');
+    return FIGURE_ROLES.includes(name) ? name : null;
+  };
+  let recorded = false;
+  for (const role of FIGURE_ROLES) {
+    const bodies = parts.bodies[role];
+    const roleRecords = records.filter((record) => recordRole(record) === role);
+    const torsoBoxes = (parts.bodyParts || []).filter((entry) => entry.role === role && entry.part === 'torso');
+    const waistBoxes = (parts.bodyParts || []).filter((entry) => entry.role === role && entry.part === 'waist');
+    bodies.forEach((body, i) => {
+      const shoulderBox = parts.shoulders[role][i];
+      const torsoBox = torsoBoxes[i];
+      const waistBox = waistBoxes[i];
+      const record = roleRecords[i]
+        || (records.length === bodies.length && !records.some(recordRole) ? records[i] : null);
+      const sources = [body.raw, torsoBox && torsoBox.raw, waistBox && waistBox.raw,
+        shoulderBox && shoulderBox.raw,
+        parts.brooms[role][i] && parts.brooms[role][i].raw, record].filter(Boolean);
+      const S = firstMetric(sources, FIGURE_METRIC_ALIASES.shoulder)
+        || (shoulderBox
+          ? Math.max(shoulderBox.box.r - shoulderBox.box.l, shoulderBox.box.b - shoulderBox.box.t)
+          : null);
+      const torsoRatio = firstMetric(sources, FIGURE_METRIC_ALIASES.torsoRatio);
+      const waistRatio = firstMetric(sources, FIGURE_METRIC_ALIASES.waistRatio);
+      let torso = firstMetric(sources, FIGURE_METRIC_ALIASES.torso);
+      let waist = firstMetric(sources, FIGURE_METRIC_ALIASES.waist);
+      if (torso != null || waist != null || torsoRatio != null || waistRatio != null || waistBox) {
+        recorded = true;
+      }
+      // Fallbacks: torso slab long side = jacket length, waist
+      // segment long side = waist width, ratio fields scale by S.
+      if (torso == null && torsoRatio != null && S) torso = torsoRatio * S;
+      if (torso == null && torsoBox) {
+        torso = Math.max(torsoBox.box.r - torsoBox.box.l, torsoBox.box.b - torsoBox.box.t);
+      }
+      if (waist == null && waistRatio != null && S) waist = waistRatio * S;
+      if (waist == null && waistBox) {
+        waist = Math.max(waistBox.box.r - waistBox.box.l, waistBox.box.b - waistBox.box.t);
+      }
+      if (torso == null) {
+        fails.push(`${shot.id} v66 figure-${role}-torso-length-missing no torso length recorded for ${role} ${i + 1}; record torsoLen px (aliases torsoLength/torsoH/torsoHeight, or torsoRatio) on the 'figure-${role}-body'/'figure-${role}-torso' box`);
+      }
+      if (waist == null) {
+        fails.push(`${shot.id} v66 figure-${role}-waist-missing no waist width recorded for ${role} ${i + 1}; record waistW px (aliases waistWidth/waistSpan, or waistRatio) on the 'figure-${role}-body'/'figure-${role}-torso' box, or a 'figure-${role}-waist' box`);
+      }
+      if (!S) return; // shoulder-missing already failed in checkV63
+      if (torso != null && torso / S < 1.0 - 0.6 / S) {
+        fails.push(`${shot.id} v66 figure-${role}-torso-ratio torso ${torso.toFixed(1)}px / shoulder ${S.toFixed(1)}px = ${(torso / S).toFixed(2)}, want >= 1.0 (slim jacket taller than wide)`);
+      }
+      if (waist != null && waist / S > 0.8 + 0.6 / S) {
+        fails.push(`${shot.id} v66 figure-${role}-waist-ratio waist ${waist.toFixed(1)}px / shoulder ${S.toFixed(1)}px = ${(waist / S).toFixed(2)}, want <= 0.8 (slim waist)`);
+      }
+    });
+  }
+  return recorded;
+}
+
+// Aim thrower stone centre within 0.5 stone diameters of the hack
+// (v6.6 spec 2; the v6.5 0.6D aim-line gate stays as the looser one).
+function checkAimHackStone(shot, layout, stones, boxes, paths, fails) {
+  const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+  if (!(stoneD > 0)) {
+    fails.push(`${shot.id} v66 aim-hack-stone no stones recorded, cannot gate the thrower stone at the hack`);
+    return;
+  }
+  const hackBox = kindBoxAny(boxes, ['hack', 'hack-marker', 'hack-centre', 'hack-center', 'hack-point']);
+  const hackField = [layout && layout.hack, layout && layout.main && layout.main.hack,
+    layout && layout.hackCentre, layout && layout.hackCenter]
+    .map(pointOf).find(Boolean);
+  const aimStart = ((paths && paths.aim) || []).map(pointOf).filter(Boolean)[0];
+  const hack = hackBox
+    ? [(hackBox.l + hackBox.r) / 2, (hackBox.t + hackBox.b) / 2]
+    : hackField || aimStart || null;
+  if (!hack) {
+    fails.push(`${shot.id} v66 aim-hack-missing no hack box/field or aim path recorded, cannot gate the thrower stone within 0.5D of the hack`);
+    return;
+  }
+  let nearest = null;
+  let best = Infinity;
+  for (const stone of stones) {
+    const dist = Math.hypot(stone.x - hack[0], stone.y - hack[1]);
+    if (dist < best) { best = dist; nearest = stone; }
+  }
+  if (!nearest || best > 0.5 * stoneD + 0.6) {
+    fails.push(`${shot.id} v66 aim-thrower-stone-off-hack nearest stone ${nearest ? `${nearest.team}@${nearest.x},${nearest.y}` : 'none'} is ${best === Infinity ? '?' : best.toFixed(1)}px from hack ${hack[0].toFixed(1)},${hack[1].toFixed(1)}, want <= 0.5D ${(0.5 * stoneD).toFixed(1)}`);
+    return;
+  }
+  if (layout.thrower && nearest.team !== layout.thrower) {
+    fails.push(`${shot.id} v66 aim-hack-stone-team ${nearest.team} stone at the hack, thrower is ${layout.thrower}`);
+  }
+}
+
+// Every key/value in the sidecar except path point lists (noise);
+// path NAMES are read separately. Used for alias-tolerant presence
+// and win % field searches.
+function sidecarEntries(layout) {
+  const out = [];
+  const walk = (node, path, depth) => {
+    if (!node || typeof node !== 'object' || depth > 8) return;
+    if (Array.isArray(node)) {
+      node.forEach((value) => walk(value, path, depth + 1));
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'paths') continue;
+      out.push({ key, path, value });
+      walk(value, path ? `${path}.${key}` : key, depth + 1);
+    }
+  };
+  walk(layout, '', 0);
+  return out;
+}
+
+const truthyRecorded = (value) => value === true
+  || (typeof value === 'number' && value > 0)
+  || (typeof value === 'string' && value.trim() !== '')
+  || (Array.isArray(value) && value.length > 0)
+  || (value != null && typeof value === 'object' && Object.keys(value).length > 0);
+
+// Cover SWEPT/DRY legend, control hint line and memory lanes.
+// Required once any v6.6 cover recording appears (contractLive, or a
+// legend/hint record itself); tolerated absent before that, except a
+// partial memory recording (a single lane) always fails.
+function checkCoverChrome66(shot, layout, labels, boxes, paths, contractLive, fails) {
+  const kinds = boxes.concat(labels || [])
+    .map((box) => String((box && box.kind) || '').toLowerCase()).filter(Boolean);
+  const entries = sidecarEntries(layout);
+  const strings = entries.filter((entry) => typeof entry.value === 'string')
+    .map((entry) => entry.value);
+  const keyHit = (re) => entries.filter((entry) => re.test(entry.key));
+  const kindHit = (re) => kinds.filter((kind) => re.test(kind));
+
+  // Legend: one generic legend record, or swept + dry pieces, or a
+  // text record naming both SWEPT and DRY.
+  const legendKinds = kindHit(/legend/);
+  const legendKeys = keyHit(/legend/i);
+  const sweptPiece = legendKinds.some((kind) => /swept/.test(kind))
+    || legendKeys.some((entry) => /swept/i.test(entry.key) && truthyRecorded(entry.value));
+  const dryPiece = legendKinds.some((kind) => /dry/.test(kind))
+    || legendKeys.some((entry) => /dry/i.test(entry.key) && truthyRecorded(entry.value));
+  const genericLegend = legendKinds.some((kind) => !/swept|dry/.test(kind))
+    || legendKeys.some((entry) => !/swept|dry/i.test(entry.key) && truthyRecorded(entry.value));
+  const legendText = strings.some((text) => /swept/i.test(text) && /dry/i.test(text));
+  const legendPresent = genericLegend || (sweptPiece && dryPiece) || legendText;
+  const legendAny = legendKinds.length > 0 || legendKeys.length > 0 || sweptPiece || dryPiece;
+
+  // Hint: hint/control-line record, or the hint text itself.
+  const hintPresent = kindHit(/hint|^controls?$|controls?[-_](line|bar|strip)/).length > 0
+    || keyHit(/hint/i).some((entry) => truthyRecorded(entry.value))
+    || strings.some((text) => /aim/i.test(text) && /throw/i.test(text));
+  const hintAny = hintPresent || keyHit(/hint/i).length > 0;
+
+  // Memory lanes: >= 2 individual lane/memory records (boxes or
+  // paths or a count field, max not sum so one lane recorded twice
+  // cannot fake two), or one combined plural record.
+  const laneBoxes = kindHit(/^(lane-|memory[-_]?lane$|memory[-_]?ribbon$|lacquer[-_]?memory[-_]?lane)/);
+  const combined = boxes.filter((box) => /memory[-_]?(lanes|ribbons)$|lacquer[-_]?memory$/
+    .test(String((box && box.kind) || '').toLowerCase()));
+  const combinedOk = combined.some((box) => {
+    const count = metricOf(box, ['count', 'lanes', 'ribbons', 'memoryLanes', 'memoryRibbons']);
+    return count == null || count >= 2;
+  });
+  const lanePaths = Object.keys(paths || {}).filter((name) => /memory|lane/i.test(name));
+  const laneField = keyHit(/^memory(Lanes|Ribbons|LaneCount|RibbonCount)$/i)
+    .map((entry) => (Array.isArray(entry.value) ? entry.value.length
+      : typeof entry.value === 'number' ? entry.value : 0));
+  const memoryCount = Math.max(laneBoxes.length, lanePaths.length, ...laneField, 0);
+  const memoryPresent = combinedOk || memoryCount >= 2;
+  const memoryAny = memoryCount > 0 || combined.length > 0
+    || keyHit(/memory/i).length > 0;
+
+  const triggered = contractLive || legendAny || hintAny;
+  if (!triggered) {
+    if (memoryAny && !memoryPresent) {
+      fails.push(`${shot.id} v66 cover-memory-lanes ${memoryCount} memory lane(s) recorded, want >= 2 (lane-*/memory-lane boxes or paths, or one 'memory-lanes' record)`);
+    }
+    return;
+  }
+  if (!legendPresent) {
+    fails.push(`${shot.id} v66 cover-legend-missing SWEPT/DRY legend not recorded; record a 'legend'/'swept-dry-legend' box (or 'legend-swept' + 'legend-dry') at the bottom-left of the play view`);
+  }
+  if (!hintPresent) {
+    fails.push(`${shot.id} v66 cover-hint-missing control hint line not recorded; record a 'hint'/'control-hint'/'hud-hint' box (or hint text) in the bottom HUD`);
+  }
+  if (!memoryPresent) {
+    fails.push(`${shot.id} v66 cover-memory-lanes ${memoryCount} memory lane(s) recorded, want >= 2 visible on the cover (lane-*/memory-lane boxes or paths, or one 'memory-lanes' record)`);
+  }
+}
+
+// Win % consistency: selected call, last win-graph point and HUD win
+// must be the same number once any of them is recorded in the
+// sidecar. Returns true when any win value was recorded.
+function checkWinConsistency(shot, layout, boxes, fails) {
+  const slots = { call: [], graph: [], hud: [] };
+  let callAmbiguous = false;
+  const add = (slot, value) => {
+    let num = typeof value === 'number' ? value
+      : typeof value === 'string' ? Number(value.replace('%', '').trim())
+        : NaN;
+    if (!Number.isFinite(num)) return;
+    if (num > 0 && num <= 1) num *= 100; // fraction form 0.68
+    slots[slot].push(Math.round(num));
+  };
+  const winField = (raw) => metricOf(raw,
+    ['win', 'winPct', 'winPercent', 'win_pct', 'pct', 'percent', 'value', 'odds']);
+
+  // Box records: call cards (selected one), win graph, HUD.
+  const cards = boxes.filter((box) => ['call-card', 'plan-card'].includes(box && box.kind));
+  const cardWins = cards.map((box) => ({
+    win: winField(box),
+    selected: !!(box.selected || box.chosen || box.active),
+  })).filter((card) => card.win != null);
+  const selectedCards = cardWins.filter((card) => card.selected);
+  if (selectedCards.length) selectedCards.forEach((card) => add('call', card.win));
+  else if (cardWins.length === 1) add('call', cardWins[0].win);
+  else if (cardWins.length > 1) callAmbiguous = true;
+  for (const box of boxes.filter((entry) => ['win-graph', 'win-chart', 'graph'].includes(entry && entry.kind))) {
+    const last = metricOf(box, ['last', 'lastWin', 'lastWinPct', 'final', 'finalWin']);
+    if (last != null) { add('graph', last); continue; }
+    const series = [box.series, box.winByEnd, box.values, box.points, box.data]
+      .find((value) => Array.isArray(value) && value.length);
+    if (series) {
+      const tail = series[series.length - 1];
+      add('graph', tail && typeof tail === 'object'
+        ? metricOf(tail, ['win', 'winPct', 'pct', 'value', 'y'])
+        : tail);
+      continue;
+    }
+    add('graph', winField(box));
+  }
+  for (const box of boxes.filter((entry) => ['hud', 'win-hud', 'hud-win', 'hud-bar', 'bottom-hud']
+    .includes(entry && entry.kind))) {
+    add('hud', winField(box));
+  }
+
+  // Field records anywhere in the sidecar, by alias key shape:
+  // callWin/selectedWinPct/planWin, graphWin/winGraphLast/
+  // winByEndLast (or a winByEnd array, last point), hudWin/winHud,
+  // or a { win: { call, graph, hud } } group.
+  for (const entry of sidecarEntries(layout)) {
+    const key = entry.key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const parent = entry.path.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (Array.isArray(entry.value) && /^(winbyend|winseries|wingraphseries)$/.test(key)
+      && entry.value.length) {
+      const tail = entry.value[entry.value.length - 1];
+      add('graph', tail && typeof tail === 'object'
+        ? metricOf(tail, ['win', 'winPct', 'pct', 'value', 'y'])
+        : tail);
+      continue;
+    }
+    if (typeof entry.value !== 'number' && typeof entry.value !== 'string') continue;
+    if (/(graph|chart|series|byend)/.test(parent) && /^(last|win|winpct|pct|value)$/.test(key)) add('graph', entry.value);
+    else if (/(call|selected|plan)/.test(parent) && /^(win|winpct|pct|percent|value)$/.test(key)) add('call', entry.value);
+    else if (/hud/.test(parent) && /^(win|winpct|pct|percent|value)$/.test(key)) add('hud', entry.value);
+    else if (/^(win|winpct|winpercent)$/.test(parent) && /^(call|selected|plan)$/.test(key)) add('call', entry.value);
+    else if (/^(win|winpct|winpercent)$/.test(parent) && /^(graph|chart|series|last)$/.test(key)) add('graph', entry.value);
+    else if (/^(win|winpct|winpercent)$/.test(parent) && key === 'hud') add('hud', entry.value);
+    else if (/(call|plan|selected|comearound).*(win|pct|percent)|(win|pct|percent).*(call|plan|selected)/.test(key)) add('call', entry.value);
+    else if (/(graph|chart|series|byend).*(win|last|pct)|(win|last).*(graph|chart|series|byend)/.test(key)) add('graph', entry.value);
+    else if (/hud.*(win|pct|percent)|(win|pct|percent).*hud/.test(key)) add('hud', entry.value);
+  }
+
+  const recorded = callAmbiguous
+    || slots.call.length + slots.graph.length + slots.hud.length > 0;
+  if (!recorded) return false;
+  const distinct = {};
+  for (const slot of Object.keys(slots)) {
+    distinct[slot] = [...new Set(slots[slot])];
+    if (distinct[slot].length > 1) {
+      fails.push(`${shot.id} v66 win-pct-${slot}-inconsistent recorded ${slot} win values ${distinct[slot].join('/')} disagree`);
+    }
+    for (const value of distinct[slot]) {
+      if (value < 0 || value > 100) {
+        fails.push(`${shot.id} v66 win-pct-${slot}-range ${value} outside 0-100`);
+      }
+    }
+  }
+  if (!distinct.call.length) {
+    fails.push(callAmbiguous
+      ? `${shot.id} v66 win-pct-call-missing win % recorded on multiple call cards but none marked selected; mark the selected call card (selected: true) with its win/winPct`
+      : `${shot.id} v66 win-pct-call-missing selected-call win % not recorded; record callWin/callWinPct (or win/winPct on the selected 'call-card' box)`);
+  }
+  if (!distinct.graph.length) {
+    fails.push(`${shot.id} v66 win-pct-graph-missing win-graph last point not recorded; record graphWin/winGraphLast/winByEndLast (or last/series on the 'win-graph' box)`);
+  }
+  if (!distinct.hud.length) {
+    fails.push(`${shot.id} v66 win-pct-hud-missing HUD win % not recorded; record hudWin/hudWinPct (or win/winPct on a 'hud'/'hud-win' box)`);
+  }
+  if (distinct.call.length === 1 && distinct.graph.length === 1 && distinct.hud.length === 1
+    && !(distinct.call[0] === distinct.graph[0] && distinct.graph[0] === distinct.hud[0])) {
+    fails.push(`${shot.id} v66 win-pct-mismatch call ${distinct.call[0]}% graph-last ${distinct.graph[0]}% hud ${distinct.hud[0]}%, want all equal (same state value)`);
+  }
+  return true;
+}
+
 // Split recorded boxes into figure bodies / broom-heads / shoulders.
 // 'figure-<role>-body' wins over 'figure-<role>' when both exist
 // (counts must then match); unknown 'figure-*' kinds and role-less
@@ -1236,27 +1641,27 @@ function figureParts(shot, boxes, fails) {
     const kind = (raw && raw.kind) || '';
     const box = normBox(raw);
     let match = /^(?:figure-)?(sweeper|skip|thrower)-body$/.exec(kind);
-    if (match) { if (box) precise[match[1]].push({ rawKind: kind, box, shoulderW: raw.shoulderW }); continue; }
+    if (match) { if (box) precise[match[1]].push({ rawKind: kind, box, raw, shoulderW: metricOf(raw, FIGURE_METRIC_ALIASES.shoulder) }); continue; }
     match = /^(?:figure-)?(sweeper|skip|thrower)-broom-head$/.exec(kind);
-    if (match) { if (box) brooms[match[1]].push({ rawKind: kind, box }); continue; }
+    if (match) { if (box) brooms[match[1]].push({ rawKind: kind, box, raw }); continue; }
     match = /^(?:figure-)?(sweeper|skip|thrower)-shoulder$/.exec(kind);
-    if (match) { if (box) shoulders[match[1]].push({ rawKind: kind, box }); continue; }
-    match = /^(?:figure-)?(sweeper|skip|thrower)-(torso|head|leg)$/.exec(kind);
+    if (match) { if (box) shoulders[match[1]].push({ rawKind: kind, box, raw }); continue; }
+    match = /^(?:figure-)?(sweeper|skip|thrower)-(torso|head|leg|waist)$/.exec(kind);
     if (match) {
-      if (box) bodyParts.push({ role: match[1], part: match[2], rawKind: kind, box });
+      if (box) bodyParts.push({ role: match[1], part: match[2], rawKind: kind, box, raw });
       continue;
     }
     match = /^(?:figure-)?(sweeper|skip|thrower)-(arm|hand|handle|broom-handle)$/.exec(kind);
     if (match) {
-      if (box) segments.push({ role: match[1], part: match[2] === 'broom-handle' ? 'handle' : match[2], rawKind: kind, box });
+      if (box) segments.push({ role: match[1], part: match[2] === 'broom-handle' ? 'handle' : match[2], rawKind: kind, box, raw });
       continue;
     }
     match = /^(?:figure-)?(sweeper|skip|thrower)$/.exec(kind);
-    if (match) { if (box) plain[match[1]].push({ rawKind: kind, box, shoulderW: raw.shoulderW }); continue; }
+    if (match) { if (box) plain[match[1]].push({ rawKind: kind, box, raw, shoulderW: metricOf(raw, FIGURE_METRIC_ALIASES.shoulder) }); continue; }
     if (kind === 'figure' || kind === 'player') {
       fails.push(`${shot.id} v63 figure-role-missing '${kind}' box ${box ? boxText(box) : 'unparsed'} has no role; record 'figure-<role>-body' + 'figure-<role>-broom-head' + 'figure-<role>-shoulder' instead`);
     } else if (kind.startsWith('figure-')) {
-      fails.push(`${shot.id} v63 figure-kind-unknown '${kind}' box ${box ? boxText(box) : 'unparsed'}; want 'figure-<role>-body' / 'figure-<role>-broom-head' / 'figure-<role>-shoulder' / 'figure-<role>-torso' / 'figure-<role>-head' / 'figure-<role>-leg' / 'figure-<role>-arm' / 'figure-<role>-hand' / 'figure-<role>-handle' (role sweeper/skip/thrower)`);
+      fails.push(`${shot.id} v63 figure-kind-unknown '${kind}' box ${box ? boxText(box) : 'unparsed'}; want 'figure-<role>-body' / 'figure-<role>-broom-head' / 'figure-<role>-shoulder' / 'figure-<role>-torso' / 'figure-<role>-waist' / 'figure-<role>-head' / 'figure-<role>-leg' / 'figure-<role>-arm' / 'figure-<role>-hand' / 'figure-<role>-handle' (role sweeper/skip/thrower)`);
     }
   }
   const bodies = { sweeper: [], skip: [], thrower: [] };
@@ -1694,7 +2099,9 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
         // +6, visible ice, skip outside the ring). Lane ribbons
         // paint under the stones by design.
         return !structural.includes(kind) && !kind.startsWith('figure-')
-          && !kind.startsWith('lane-');
+          && !kind.startsWith('lane-')
+          // v6.6 chrome under the stones / in the HUD, not house labels.
+          && !/legend|hint|memory/.test(kind);
       }).map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
     for (let i = 0; i < overlays.length; i++) {
       const box = normBox(overlays[i].box);

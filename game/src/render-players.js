@@ -1,22 +1,29 @@
-/** Compact overhead lacquer curlers (v6.5), drawn in canvas only,
- * matching the approved reference sprite: bun head, rounded tapered
- * red/jade jacket (corner radius >= 0.28 S, sloped shoulders, waist
- * 0.90 S) with a gold collar arc and 3 gold swirl curls, gold hem,
- * short legs peeking under the jacket. No image assets, ever.
+/** Slim overhead lacquer curlers (v6.6), drawn in canvas only,
+ * matching the approved reference sprite proportions: bun head,
+ * long tapered red/jade jacket (torso TALLER than wide, sloped
+ * shoulders, narrow waist, slightly flared hem) with a gold collar
+ * arc and 3 gold swirl curls, gold hem, slim legs with a visible
+ * gap peeking under the jacket. No image assets, ever.
  *
- * SIZE RULE: S = shoulder width = 1.80 x stone diameter D (cover:
- * 111.6 px for 62 px stones). Local sprite space faces +x and is
+ * SIZE RULE: S = shoulder width = 1.60 x stone diameter D (cover:
+ * 99.2 px for 62 px stones). Local sprite space faces +x and is
  * designed at stoneD = 62 px, so 1 local unit = 1 cover px and every
  * other screen scales by u = stoneD / 62. The anchor (x, y) is the
- * centre of the jacket back. Proportions (S = 111.6):
- *   jacket width S at the shoulders, waist 0.90 S, length ~0.90 S
- *   head r 0.20 S on the front edge, bun r 0.075 S, no face
- *   total body length head top to shoe tips ~1.25 S (never flat)
- *   arms capsules ~0.19 S, hands r 0.07 S
- *   sweeper broom handle 2.2 S diagonal, brush 0.5 S x 0.2 S on the
- *     ice ahead of the stone, oscillating +-0.15 S with phase
- *   legs peek under the hem; thrower trailing shoe tip <= 0.68 S
- *     behind the anchor (spec C5: <= 0.7 S)
+ * centre of the jacket back. Proportions (S = 99.2):
+ *   jacket width S at the shoulders (tips x = +0.28 S), waist
+ *     0.75 S at x = -0.30 S, hem flared to 0.82 S at x = -0.65 S,
+ *     torso length front (+0.50 S) to hem = 1.15 S
+ *   head r 0.20 S centred x = +0.34 S, bun r 0.07 S, no face
+ *   total body length head top to shoe tips ~1.31 S (never flat)
+ *   arm sleeves 0.13 S wide, hands r 0.055 S
+ *   sweeper broom handle diagonal, brush 0.5 S x 0.2 S on the ice
+ *     ahead of the stone, oscillating with phase; the grip tail
+ *     ends 0.32 S past the far hand (v6.6: the old fixed 2.2 S
+ *     handle shot a long stray tail down-left past the lower
+ *     cover sweeper whenever the brush sat close to the body)
+ *   legs 0.22 S wide each with a ~0.10 S gap, small shoes;
+ *     thrower trailing shoe tip <= 0.68 S behind the anchor
+ *     (spec C5: <= 0.7 S)
  *   skip pointing arm points screen-LEFT (toward the hack) by
  *     default, or screen-DOWN with opts.pointDir = 'down'; it never
  *     points right/up over a board or panel (spec C4)
@@ -26,7 +33,15 @@
  *     front hand exactly there, otherwise it reaches 0.84 S ahead
  *
  * BOX CONTRACT (spec C2/C3/D): draw* and playerBox return the BODY
- * box { l, t, r, b, kind: 'figure-<role>', stoneD, shoulderW, ... }.
+ * box { l, t, r, b, kind: 'figure-<role>', stoneD, shoulderW,
+ * torsoLength, waist, ... }. Every figure box (body, part boxes,
+ * broom head, shoulder line) carries the v6.6 measurement fields
+ * stoneD (D), shoulderW (S = 1.6 D), torsoLength (1.15 S) and
+ * waist (0.75 S) in screen px, so the layout sidecar gates can
+ * check S/D, torsoLength/S >= 1.0 and waist/S <= 0.8 from the
+ * recorded boxes (layout-log noteBox must preserve torsoLength /
+ * waist alongside shoulderW / stoneD for them to reach the
+ * sidecar; the fields are set here on every noted box).
  * The body box is the snapped head-to-shoe measurement box (long
  * side = body length); it is NOT a tight pixel AABB at diagonal
  * facings. The tight, gateable pixel coverage is box.partBoxes:
@@ -83,17 +98,29 @@ import { noteBox, noteLabel, notePath } from './layout-log.js';
 import { drawnRadius, fullPoly, paintGhost } from './render-stones.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 
-export const PLAYER_SHOULDER_RATIO = 1.80; // S = 1.8 x stone diameter
-export const PLAYER_TORSO_RATIO = 0.85; // back length / shoulder width
-export const PLAYER_BROOM_RATIO = 2.2; // handle length / shoulder width
-export const PLAYER_CAP_RATIO = 0.42; // head diameter / shoulder width
-export const PLAYER_BODY_RATIO = 1.25; // head top to shoe tips / S
-export const PLAYER_JACKET_CORNER_RATIO = 0.28; // jacket corner radius / S (spec C1: >= 0.28)
-export const PLAYER_JACKET_WAIST_RATIO = 0.90; // jacket waist width / shoulder width (spec C1)
+export const PLAYER_SHOULDER_RATIO = 1.60; // S = 1.6 x stone diameter (v6.6 slim)
+export const PLAYER_TORSO_RATIO = 1.15; // torso length / shoulder width (v6.6: taller than wide)
+export const PLAYER_BROOM_RATIO = 1.45; // max handle length (brush to grip tail) / S
+export const PLAYER_CAP_RATIO = 0.40; // head diameter / shoulder width
+export const PLAYER_BODY_RATIO = 1.31; // head top to shoe tips / S
+export const PLAYER_JACKET_CORNER_RATIO = 0.25; // jacket hem corner radius / S
+export const PLAYER_JACKET_WAIST_RATIO = 0.75; // jacket waist width / shoulder width (v6.6)
 export const PLAYER_THROWER_TRAILING_RATIO = 0.68; // trailing shoe tip behind anchor / S (spec C5: <= 0.7)
-const SHOULDER_W = PLAYER_SHOULDER_RATIO * 62; // 111.6 local units
-const BROOM_HANDLE = PLAYER_BROOM_RATIO * SHOULDER_W; // 245.5 local units
+const SHOULDER_W = PLAYER_SHOULDER_RATIO * 62; // 99.2 local units
+const BROOM_HANDLE = PLAYER_BROOM_RATIO * SHOULDER_W; // 143.8 local units, grip tail capped
 const BROOM_HEAD = { w: 0.5 * SHOULDER_W, h: 0.2 * SHOULDER_W }; // brush head
+
+/** v6.6 measurement fields (screen px) stamped on every figure box:
+ * shoulder S, stone D, torso length 1.15 S, waist 0.75 S. */
+function figureMetrics(D) {
+  const S = PLAYER_SHOULDER_RATIO * D;
+  return {
+    stoneD: D,
+    shoulderW: S,
+    torsoLength: PLAYER_TORSO_RATIO * S,
+    waist: PLAYER_JACKET_WAIST_RATIO * S,
+  };
+}
 
 /** Sweeper beside the stone: compact overhead figure, both hands on
  * the diagonal shaft, brush working the ice ahead of the stone. */
@@ -351,15 +378,13 @@ export function playerBox(kind, x, y, opts) {
       { x0: -0.27 * SW, x1: 0.30 * SW, y0: -0.17 * SW, y1: 0.17 * SW }, o.u);
     broomBox.kind = `figure-${kind}-broom-head`;
     broomBox.part = 'broom-head';
-    broomBox.stoneD = o.D;
-    broomBox.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
+    Object.assign(broomBox, figureMetrics(o.D));
     broomHead = { x: broom.bx, y: broom.by, angle: broom.angle };
   }
   box = padBox(box, 1 * o.u);
   box.kind = `figure-${kind}`;
-  box.stoneD = o.D;
-  box.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
-  box.body = { l: box.l, t: box.t, r: box.r, b: box.b, kind: box.kind, stoneD: o.D, shoulderW: box.shoulderW };
+  Object.assign(box, figureMetrics(o.D));
+  box.body = { l: box.l, t: box.t, r: box.r, b: box.b, kind: box.kind, ...figureMetrics(o.D) };
   box.broomBox = broomBox;
   box.shoulderBox = shoulderBox(kind, x, y, o);
   box.broomHead = broomHead;
@@ -406,8 +431,8 @@ export function playerBroomHandleBoxes(kind, x, y, opts) {
 }
 
 /** Both sweepers bracket the moving stone, bodies outside a corridor
- * of +-1.2 stone diameters around the path (body half-width is 67
- * local units, so the back centre sits >= 141 local units off the
+ * of +-1.2 stone diameters around the path (body half-width is 52
+ * local units, so the back centre sits >= 126 local units off the
  * path line), broom heads on the ice 0.7-1.5 stone diameters ahead of
  * the stone centre and inside the corridor. Placement is a scored
  * search: no body part, shaft or broom head may cover a stone disc,
@@ -435,7 +460,7 @@ export function sweeperSpots(cam, state, opts) {
 
   // Joint search over body spot and broom-head spot: the head must stay
   // within a believable reach of the shoulders (both hands land on the
-  // 2.2-shoulder handle) and the shaft may not cross a stone disc.
+  // capped handle) and the shaft may not cross a stone disc.
   const phaseBase = opts && opts.phase != null ? opts.phase : state.broomPhase || 0;
   const pick = (sign, phase) => {
     let best = null;
@@ -448,14 +473,14 @@ export function sweeperSpots(cam, state, opts) {
             const broom = [sx + (ax * balong + px * blat * sign) * u, sy + (ay * balong + py * blat * sign) * u];
             const spot = { x, y, angle, side: sign, u, D, pose: 'sweeper', broom, broomAngle: angle + sign * 0.7, phase };
             const broomLocal = screenToLocal(x, y, angle, u, broom[0], broom[1]);
-            const reach = Math.hypot(broomLocal[0] - 29, broomLocal[1] + sign * 45);
+            const reach = Math.hypot(broomLocal[0] - 30, broomLocal[1] + sign * 42);
             const box = spotBox(spot);
             const score =
               discOverlap(spot, discs) * 60 +
               boundsViolation(box, bounds) * 14 +
               houseCornerPenalty(box, hx, hy, hr) * 24 +
-              Math.max(0, reach - 268) * 5 +
-              Math.max(0, 150 - reach) * 2 +
+              Math.max(0, reach - 238) * 5 +
+              Math.max(0, 133 - reach) * 2 +
               Math.hypot(along + 122, off - 152) * 0.5 +
               Math.hypot(balong - 62, blat - 32) * 0.45;
             if (!best || score < best.score) best = { spot, score };
@@ -597,7 +622,13 @@ export function paintSkip(ctx, cam, state, boxes, opts) {
 /** Thrower at the hack: low slide, aim shot only.
  * opts: { x, y, angle, team, stoneD, pose, stoneAt }. No broom
  * (spec C5); stoneAt is the absolute stone-handle centre the front
- * hand holds. Returns the box. */
+ * hand holds. Default placement (v6.6 QA fix): stone centre at
+ * the hack on the aim line, body anchor behind-and-below it
+ * (0.61 D back, 1.45 D to the side) so the stone disc clears
+ * the head and torso entirely and the body sits inside the ice,
+ * front hand ON the stone handle reaching from the near
+ * shoulder (side -1), trailing shoe tip 0.68 S behind the
+ * anchor. Returns the box. */
 export function paintThrower(ctx, cam, state, boxes, opts) {
   const o = opts || {};
   const team = o.team || state.thrower || 'hong';
@@ -605,11 +636,11 @@ export function paintThrower(ctx, cam, state, boxes, opts) {
   const u = D / 62;
   const pose = o.pose || (state.phase === 'aim' || state.shotName === 'aim' ? 'setup' : 'slide');
   const [hackSx, hackSy] = cam.toScreen(SHEET.hackX, 0);
-  let x = o.x != null ? o.x : hackSx + (pose === 'setup' ? 128 : 158) * u;
-  let y = o.y != null ? o.y : hackSy;
+  let x = o.x != null ? o.x : hackSx - 0.61 * D;
+  let y = o.y != null ? o.y : hackSy + 1.45 * D;
   const angle = o.angle != null ? o.angle : 0;
   // Keep the whole figure inside the ice when the hack allows it.
-  const stoneAt = o.stoneAt || o.stoneHandleAt || null;
+  const stoneAt = o.stoneAt || o.stoneHandleAt || [hackSx, hackSy];
   let box = playerBox('thrower', x, y, { team, stoneD: D, angle, pose, broom: false, stoneAt });
   const bounds = { x: cam.rect.x + 4, y: cam.rect.y + 4, w: cam.rect.w - 8, h: cam.rect.h - 8 };
   const extent = box.partBoxes.reduce((acc, part) => unionBox(acc, part), box.body);
@@ -623,7 +654,7 @@ export function paintThrower(ctx, cam, state, boxes, opts) {
   }
   box = drawThrower(ctx, x, y, {
     team, stoneD: D, angle, pose, broom: false, stoneAt,
-    phase: state.broomPhase || 0, side: o.side || 1,
+    phase: state.broomPhase || 0, side: o.side || -1,
   });
   if (boxes) { boxes.push(box, ...box.partBoxes); if (box.shoulderBox) boxes.push(box.shoulderBox); }
   noteBox('main', box);
@@ -637,7 +668,7 @@ function paintShout(ctx, cam, state, boxes, spot, skipBox) {
   const w = labelWidth(20, label) + 18;
   const h = 36;
   const bounds = { x: cam.rect.x + 6, y: cam.rect.y + 6, w: cam.rect.w - 12, h: cam.rect.h - 12 };
-  const head = localToScreen(spot.x, spot.y, spot.angle, spot.u, 38, 0);
+  const head = localToScreen(spot.x, spot.y, spot.angle, spot.u, 0.34 * SW, 0);
   const slots = [
     [head[0] - w - 26, head[1] - h - 30],
     [head[0] - w / 2, head[1] - h - 44],
@@ -695,14 +726,15 @@ function shout(ctx, x, y, label) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sprite core (v6.5). Local space: facing +x, designed at stoneD =    */
-/* 62 px. S = shoulder width = 1.8 x stoneD = 111.6 local units. The   */
-/* anchor (x, y) is the centre of the jacket back. Compact overhead    */
-/* figure matching the approved reference: head top to shoe tips       */
-/* ~1.27 S, never lying flat, legs only peeking under the jacket.      */
+/* Sprite core (v6.6 slim). Local space: facing +x, designed at        */
+/* stoneD = 62 px. S = shoulder width = 1.6 x stoneD = 99.2 local      */
+/* units. The anchor (x, y) is the centre of the jacket back. Slim     */
+/* overhead figure matching the approved reference: torso 1.15 S       */
+/* long, waist 0.75 S, head top to shoe tips ~1.31 S, never lying      */
+/* flat, slim legs with a gap peeking under the flared hem.            */
 /* ------------------------------------------------------------------ */
 
-const SW = SHOULDER_W; // 111.6 local units
+const SW = SHOULDER_W; // 99.2 local units
 const GOLD = '#E7B53C';
 const HAIR = '#141010';
 const SKIN = '#E9B98F';
@@ -738,13 +770,14 @@ function teamColors(team) {
 }
 
 /** Body extents in local units (jacket, head, leg peek; arms, hands
- * and broom excluded - those are tight partBoxes). Length
- * 1.18-1.26 S head-top to shoe-tips, across 1.04 S (jacket S plus
- * stroke). Thrower trailing shoe tip is 0.68 S behind the anchor. */
+ * and broom excluded - those are tight partBoxes). Length ~1.29 S
+ * head-top (0.54 S) to shoe-tips (-0.75 S), across 1.04 S (jacket S
+ * plus stroke), so the body box stays under the 1.35 S compact
+ * gate even though the torso alone is 1.15 S. Thrower trailing
+ * shoe tip is 0.68 S behind the anchor. */
 function poseExtents(kind, o) {
-  if (kind === 'thrower') return { x0: -0.69 * SW, x1: 0.49 * SW, y0: -0.52 * SW, y1: 0.52 * SW };
-  if (kind === 'skip') return { x0: -0.71 * SW, x1: 0.51 * SW, y0: -0.52 * SW, y1: 0.52 * SW };
-  return { x0: -0.71 * SW, x1: 0.55 * SW, y0: -0.52 * SW, y1: 0.52 * SW };
+  if (kind === 'thrower') return { x0: -0.70 * SW, x1: 0.55 * SW, y0: -0.52 * SW, y1: 0.52 * SW };
+  return { x0: -0.75 * SW, x1: 0.55 * SW, y0: -0.52 * SW, y1: 0.52 * SW };
 }
 
 function defaultBroomLocal(kind, o) {
@@ -755,8 +788,11 @@ function defaultBroomLocal(kind, o) {
 }
 
 /** Broom-head centre (screen) + head angle, with the sweep stroke
- * applied: the brush oscillates +-0.15 S perpendicular to the facing
- * (arms follow, they grip the shaft). Sweeper heads are clamped to
+ * applied: the brush oscillates perpendicular to the facing (arms
+ * follow, they grip the shaft). Amplitude is 0.27 stone diameters:
+ * render.js pre-offsets broomAt by the same 0.27 D with the opposite
+ * sign (its +-0.15 S at the old S = 1.8 D), so the drawn head lands
+ * exactly on the scored head centre. Sweeper heads are clamped to
  * 35-45 deg across the facing/path, whatever angle the caller asked
  * for, so the brush always reads diagonal like the reference. */
 function resolveBroom(x, y, kind, o) {
@@ -771,7 +807,7 @@ function resolveBroom(x, y, kind, o) {
     [bx, by] = localToScreen(x, y, o.angle, o.u, local[0], local[1]);
   }
   if (kind === 'sweeper') {
-    const swing = Math.sin(o.phase) * 0.15 * SW * o.u;
+    const swing = Math.sin(o.phase) * 0.27 * 62 * o.u; // 0.27 D, see above
     bx += -Math.sin(o.angle) * swing;
     by += Math.cos(o.angle) * swing;
   }
@@ -793,52 +829,62 @@ function resolveBroom(x, y, kind, o) {
   return { bx, by, angle };
 }
 
-/** Shaft line for a broom head at broomLocal: grip end exactly one
- * handle length (2.2 S) back from the head along the line toward a
- * hip anchor, hands on the shaft. The sweeper anchor sits on the far
- * hip so the handle crosses in front of the head with both hands up
- * on it, tail past the far shoulder, like the reference. */
+/** Shaft line for a broom head at broomLocal: hands on the shaft at
+ * fixed distances back from the brush, grip tail ending a short
+ * 0.32 S past the far hand along the line toward a hip anchor. The
+ * sweeper anchor sits on the far hip so the handle crosses in front
+ * of the head with both hands up on it, like the reference.
+ * v6.6 stray-handle fix: the old fixed 2.2 S handle put the far
+ * hand only 1.14 S back from the brush, so ~1.06 S of bare tail
+ * shot past the body (down-left from the lower cover sweeper)
+ * whenever placement put the brush close to the stone. Capping the
+ * tail at 0.32 S past the far hand removes that stray handle; the
+ * drawn shaft, arm targets and handle segment boxes all read this
+ * one geometry, so they stay in agreement. */
 function shaftGeometry(kind, o, broomLocal) {
   const s = o.side;
-  const anchor = kind === 'sweeper' ? [-0.18 * SW, s * 0.32 * SW]
-    : kind === 'skip' ? [-0.15 * SW, -s * 0.30 * SW]
-      : [-0.10 * SW, -s * 0.30 * SW]; // thrower: planted / trailing broom
+  const anchor = kind === 'sweeper' ? [-0.25 * SW, s * 0.30 * SW]
+    : kind === 'skip' ? [-0.35 * SW, -s * 0.30 * SW]
+      : [-0.10 * SW, -s * 0.30 * SW]; // thrower: unused, no broom (C5)
   const dx = broomLocal[0] - anchor[0];
   const dy = broomLocal[1] - anchor[1];
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len;
   const uy = dy / len;
   const at = (back) => [broomLocal[0] - ux * back, broomLocal[1] - uy * back];
-  // Sweeper handle is the full 2.2 S diagonal of the reference; the
-  // skip holds a shorter upright broom beside the body (brush at the
-  // feet, grip at hand height, as in ref sprite 3). The thrower has
-  // no broom at all (C5), so no thrower handle is ever resolved.
-  const handle = kind === 'sweeper' ? BROOM_HANDLE : 1.35 * SW;
-  const backs = kind === 'sweeper' ? [0.30, 0.52] : [0.92];
-  return { gripEnd: at(handle), hands: backs.map((f) => at(f * handle)) };
+  // Hand distances back from the brush, in S. Sweeper: both hands up
+  // on the diagonal; skip: one hand on the upright broom beside the
+  // body (brush at the feet, grip at hand height, ref sprite 3).
+  // The thrower has no broom at all (C5), so no thrower handle is
+  // ever resolved.
+  const handBacks = kind === 'sweeper' ? [0.62 * SW, 1.08 * SW] : [1.05 * SW];
+  const handle = Math.min(BROOM_HANDLE, handBacks[handBacks.length - 1] + 0.32 * SW);
+  return { gripEnd: at(handle), hands: handBacks.map((back) => at(back)) };
 }
 
-/** Head centre (local units) by role; hair disc r 0.20 S. */
+/** Head centre (local units); hair disc r 0.20 S, top at 0.54 S,
+ * just past the jacket front (0.50 S) like the reference bun. */
 function headCenter(kind) {
-  return [(kind === 'skip' ? 0.30 : kind === 'thrower' ? 0.28 : 0.34) * SW, 0];
+  return [0.34 * SW, 0];
 }
 
-/** Legs (local units), shared by drawing and leg boxes. Thrower:
- * one leg tucked, one trailing with shoe tip 0.68 S behind the
- * anchor (spec C5: <= 0.7 S). Others: two short shapes peeking
- * under the hem. shuffle is the sweeper step offset. */
+/** Legs (local units), shared by drawing and leg boxes. Slim 0.22 S
+ * legs with a visible gap between them, small shoes. Thrower: one
+ * leg tucked, one trailing with shoe tip 0.68 S behind the anchor
+ * (spec C5: <= 0.7 S). Others: two slim shapes peeking under the
+ * flared hem. shuffle is the sweeper step offset. */
 function legGeometry(kind, o) {
   const s = o.side;
   const shuffle = kind === 'sweeper' ? Math.sin(o.phase) * 0.02 * SW : 0;
   if (kind === 'thrower') {
     return [
-      { from: [-0.10 * SW, s * 0.28 * SW], to: [0.18 * SW, s * 0.42 * SW], shoe: [0.24 * SW, s * 0.44 * SW], w: 0.19 * SW },
-      { from: [-0.24 * SW, -s * 0.14 * SW], to: [-0.54 * SW, -s * 0.27 * SW], shoe: [-0.60 * SW, -s * 0.29 * SW], w: 0.19 * SW, trailing: true },
+      { from: [-0.15 * SW, s * 0.20 * SW], to: [0.10 * SW, s * 0.34 * SW], shoe: [0.15 * SW, s * 0.36 * SW], w: 0.22 * SW },
+      { from: [-0.35 * SW, -s * 0.13 * SW], to: [-0.56 * SW, -s * 0.22 * SW], shoe: [-0.615 * SW, -s * 0.24 * SW], w: 0.22 * SW, trailing: true },
     ];
   }
   return [
-    { from: [-0.32 * SW, 0.21 * SW], to: [-0.58 * SW, 0.22 * SW + shuffle], shoe: [-0.62 * SW, 0.22 * SW + shuffle], w: 0.21 * SW },
-    { from: [-0.32 * SW, -0.21 * SW], to: [-0.58 * SW, -0.22 * SW - shuffle], shoe: [-0.62 * SW, -0.22 * SW - shuffle], w: 0.21 * SW },
+    { from: [-0.40 * SW, 0.17 * SW], to: [-0.64 * SW, 0.18 * SW + shuffle], shoe: [-0.68 * SW, 0.18 * SW + shuffle], w: 0.22 * SW },
+    { from: [-0.40 * SW, -0.17 * SW], to: [-0.64 * SW, -0.18 * SW - shuffle], shoe: [-0.68 * SW, -0.18 * SW - shuffle], w: 0.22 * SW },
   ];
 }
 
@@ -861,15 +907,15 @@ function armGeometry(kind, o, broomLocal, anchor) {
   const shaft = broomLocal ? shaftGeometry(kind, o, broomLocal) : null;
   const raw = [];
   if (kind === 'sweeper' && shaft) {
-    raw.push({ from: [0.26 * SW, -s * 0.40 * SW], to: shaft.hands[0] });
-    raw.push({ from: [0.26 * SW, s * 0.40 * SW], to: shaft.hands[1] });
+    raw.push({ from: [0.30 * SW, -s * 0.42 * SW], to: shaft.hands[0] });
+    raw.push({ from: [0.30 * SW, s * 0.42 * SW], to: shaft.hands[1] });
   } else if (kind === 'skip') {
-    if (shaft) raw.push({ from: [0.24 * SW, -s * 0.40 * SW], to: shaft.hands[0] });
-    else raw.push({ from: [0.24 * SW, -s * 0.40 * SW], to: [-0.05 * SW, -s * 0.52 * SW] });
+    if (shaft) raw.push({ from: [0.30 * SW, -s * 0.42 * SW], to: shaft.hands[0] });
+    else raw.push({ from: [0.30 * SW, -s * 0.42 * SW], to: [-0.05 * SW, -s * 0.52 * SW] });
     // Pointing arm: straight, hand 0.62 S screen-left or screen-down
     // from the shoulder, finger 0.12 S further the same way (C4).
     const dir = skipPointDir(o) === 'down' ? [0, 1] : [-1, 0];
-    const from = [0.24 * SW, s * 0.40 * SW];
+    const from = [0.30 * SW, s * 0.42 * SW];
     const cos = Math.cos(o.angle);
     const sin = Math.sin(o.angle);
     // Shoulder in screen-relative units, step in screen space, back
@@ -887,11 +933,11 @@ function armGeometry(kind, o, broomLocal, anchor) {
     if (o.stoneAt && anchor) {
       front = screenToLocal(anchor[0], anchor[1], o.angle, o.u, o.stoneAt[0], o.stoneAt[1]);
     }
-    raw.push({ from: [0.24 * SW, s * 0.38 * SW], to: front, front: true, straight: true });
-    raw.push({ from: [0.24 * SW, -s * 0.38 * SW], to: [0.66 * SW, -s * 0.54 * SW], flat: true });
+    raw.push({ from: [0.30 * SW, s * 0.40 * SW], to: front, front: true, straight: true });
+    raw.push({ from: [0.30 * SW, -s * 0.40 * SW], to: [0.60 * SW, -s * 0.52 * SW], flat: true });
   } else {
-    raw.push({ from: [0.26 * SW, s * 0.40 * SW], to: [0.55 * SW, s * 0.52 * SW] });
-    raw.push({ from: [0.26 * SW, -s * 0.40 * SW], to: [0.55 * SW, -s * 0.52 * SW] });
+    raw.push({ from: [0.30 * SW, s * 0.42 * SW], to: [0.55 * SW, s * 0.52 * SW] });
+    raw.push({ from: [0.30 * SW, -s * 0.42 * SW], to: [0.55 * SW, -s * 0.52 * SW] });
   }
   return raw.map((arm) => {
     const dx = arm.to[0] - arm.from[0];
@@ -925,7 +971,7 @@ function segmentBox(kind, x, y, o, a, b, radius, part, index) {
     r: Math.max(ax, bx) + pad, b: Math.max(ay, by) + pad,
     kind: `figure-${kind}-${part}`, part, index,
     from: [ax, ay], to: [bx, by],
-    stoneD: o.D, shoulderW: PLAYER_SHOULDER_RATIO * o.D,
+    ...figureMetrics(o.D),
   };
 }
 
@@ -937,19 +983,19 @@ function segmentBox(kind, x, y, o, a, b, radius, part, index) {
  * the stone + 6 px gate. */
 function partBoxesFor(kind, x, y, o, broom, broomBox) {
   const broomLocal = broom ? screenToLocal(x, y, o.angle, o.u, broom.bx, broom.by) : null;
-  // Jacket in 3 slabs along the facing: front/shoulders, mid,
-  // tapered waist/hem (waist 0.90 S, stroke pad included).
+  // Jacket in 3 slabs along the facing: front/shoulders (S wide),
+  // mid tapering to the 0.75 S waist, flared hem (0.82 S), stroke
+  // pad included. Slab span front-to-hem is the 1.15 S torso.
   const torsoBoxes = [
-    { x0: 0.10 * SW, x1: 0.46 * SW, y0: -0.52 * SW, y1: 0.52 * SW },
-    { x0: -0.20 * SW, x1: 0.12 * SW, y0: -0.52 * SW, y1: 0.52 * SW },
-    { x0: -0.50 * SW, x1: -0.18 * SW, y0: -0.47 * SW, y1: 0.47 * SW },
+    { x0: 0.08 * SW, x1: 0.52 * SW, y0: -0.52 * SW, y1: 0.52 * SW },
+    { x0: -0.32 * SW, x1: 0.10 * SW, y0: -0.50 * SW, y1: 0.50 * SW },
+    { x0: -0.67 * SW, x1: -0.30 * SW, y0: -0.43 * SW, y1: 0.43 * SW },
   ].map((ext, i) => {
     const box = rotatedRectBox(x, y, o.angle, ext, o.u);
     box.kind = `figure-${kind}-torso`;
     box.part = 'torso';
     box.index = i;
-    box.stoneD = o.D;
-    box.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
+    Object.assign(box, figureMetrics(o.D));
     return box;
   });
   const [hx, hy] = headCenter(kind);
@@ -958,7 +1004,7 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
   const headBox = {
     l: hcx - hrPx, t: hcy - hrPx, r: hcx + hrPx, b: hcy + hrPx,
     kind: `figure-${kind}-head`, part: 'head', index: 0,
-    stoneD: o.D, shoulderW: PLAYER_SHOULDER_RATIO * o.D,
+    ...figureMetrics(o.D),
   };
   // Legs in 3 segment boxes each (like arms/handle): one AABB for the
   // whole diagonal leg claims empty corners the stone+6 gate would
@@ -970,7 +1016,7 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
         leg.from[1] + (leg.shoe[1] - leg.from[1]) * (seg / 3)];
       const b = [leg.from[0] + (leg.shoe[0] - leg.from[0]) * ((seg + 1) / 3),
         leg.from[1] + (leg.shoe[1] - leg.from[1]) * ((seg + 1) / 3)];
-      const box = segmentBox(kind, x, y, o, a, b, 0.115 * SW, 'leg', i);
+      const box = segmentBox(kind, x, y, o, a, b, 0.125 * SW, 'leg', i); // 0.22 S leg + outline
       box.segment = seg;
       legBoxes.push(box);
     }
@@ -986,23 +1032,23 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
     for (let i = 0; i < segs; i++) {
       const a = quadPoint(arm.from, arm.control, arm.to, i / segs);
       const b = quadPoint(arm.from, arm.control, arm.to, (i + 1) / segs);
-      // Sleeve half-width 0.10 S; first segment also covers the
-      // shoulder cap (r 0.115 S + stroke).
-      const box = segmentBox(kind, x, y, o, a, b, (i === 0 ? 0.13 : 0.105) * SW, 'arm', ai);
+      // Sleeve half-width 0.065 S (0.13 S sleeve); first segment
+      // also covers the shoulder cap (r 0.085 S + stroke).
+      const box = segmentBox(kind, x, y, o, a, b, (i === 0 ? 0.095 : 0.082) * SW, 'arm', ai);
       box.segment = i;
       armBoxes.push(box);
     }
     const [handX, handY] = localToScreen(x, y, o.angle, o.u, arm.to[0], arm.to[1]);
     let handBox;
     if (arm.flat) {
-      const ext = { x0: -0.10 * SW, x1: 0.10 * SW, y0: -0.085 * SW, y1: 0.085 * SW };
+      const ext = { x0: -0.085 * SW, x1: 0.085 * SW, y0: -0.07 * SW, y1: 0.07 * SW };
       handBox = rotatedRectBox(handX, handY, o.angle + Math.atan2(arm.to[1] - arm.from[1], arm.to[0] - arm.from[0]), ext, o.u);
     } else {
-      const rPx = 0.085 * SW * o.u; // hand r 0.07 S + stroke
+      const rPx = 0.07 * SW * o.u; // hand r 0.055 S + stroke
       handBox = { l: handX - rPx, t: handY - rPx, r: handX + rPx, b: handY + rPx };
     }
     if (arm.point && arm.pointTip) {
-      const finger = segmentBox(kind, x, y, o, arm.to, arm.pointTip, 0.04 * SW, 'hand', ai);
+      const finger = segmentBox(kind, x, y, o, arm.to, arm.pointTip, 0.032 * SW, 'hand', ai);
       handBox = unionBox(handBox, finger);
     }
     handBox.kind = `figure-${kind}-hand`;
@@ -1012,11 +1058,10 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
     handBox.to = arm.pointTip
       ? localToScreen(x, y, o.angle, o.u, arm.pointTip[0], arm.pointTip[1])
       : [handX, handY];
-    handBox.stoneD = o.D;
-    handBox.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
+    Object.assign(handBox, figureMetrics(o.D));
     handBoxes.push(handBox);
-    if (arm.front) frontHand = { x: handX, y: handY, r: 0.07 * SW * o.u };
-    if (arm.point) pointingHand = { x: handX, y: handY, r: 0.07 * SW * o.u };
+    if (arm.front) frontHand = { x: handX, y: handY, r: 0.055 * SW * o.u };
+    if (arm.point) pointingHand = { x: handX, y: handY, r: 0.055 * SW * o.u };
   });
   // Whole handle, grip end to brush centre, in tight segments.
   const handleBoxes = [];
@@ -1029,7 +1074,7 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
         gripEnd[1] + (broomLocal[1] - gripEnd[1]) * (i / segs)];
       const b = [gripEnd[0] + (broomLocal[0] - gripEnd[0]) * ((i + 1) / segs),
         gripEnd[1] + (broomLocal[1] - gripEnd[1]) * ((i + 1) / segs)];
-      const box = segmentBox(kind, x, y, o, a, b, 0.045 * SW, 'broom-handle', i);
+      const box = segmentBox(kind, x, y, o, a, b, 0.04 * SW, 'broom-handle', i);
       box.segment = i;
       handleBoxes.push(box);
     }
@@ -1037,7 +1082,7 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
   let trailingLegTip = null;
   if (kind === 'thrower') {
     const leg = legGeometry(kind, o).find((l) => l.trailing);
-    const tipLocal = [leg.shoe[0] - 0.08 * SW, leg.shoe[1]]; // shoe ellipse back edge
+    const tipLocal = [leg.shoe[0] - 0.065 * SW, leg.shoe[1]]; // shoe ellipse back edge
     const [tx, ty] = localToScreen(x, y, o.angle, o.u, tipLocal[0], tipLocal[1]);
     trailingLegTip = { x: tx, y: ty, ratio: Math.abs(tipLocal[0]) / SW };
   }
@@ -1048,23 +1093,23 @@ function partBoxesFor(kind, x, y, o, broom, broomBox) {
   return { torsoBoxes, headBox, legBoxes, armBoxes, handBoxes, handleBoxes, partBoxes, frontHand, pointingHand, trailingLegTip };
 }
 
-/** Shoulder-line box: centred on the shoulder line (local x = 0.26 S,
+/** Shoulder-line box: centred on the shoulder line (local x = 0.28 S,
  * back width S across), long side exactly the shoulder width
- * 1.80 x stoneD, thickness one arm capsule (0.17 S). The long side
+ * 1.60 x stoneD, thickness one arm capsule (0.15 S). The long side
  * is snapped to the dominant screen axis of the facing: a tight AABB
  * of the rotated segment would shrink its long side below the
  * shoulder width at diagonal facings, which is exactly what the
  * shoulder-ratio gate measures. */
 function shoulderBox(kind, x, y, o) {
   const S = PLAYER_SHOULDER_RATIO * o.D;
-  const thick = 0.17 * SW * o.u;
-  const [cx, cy] = localToScreen(x, y, o.angle, o.u, 0.26 * SW, 0);
+  const thick = 0.15 * SW * o.u;
+  const [cx, cy] = localToScreen(x, y, o.angle, o.u, 0.28 * SW, 0);
   const facingHorizontal = Math.abs(Math.cos(o.angle)) >= Math.abs(Math.sin(o.angle));
   const w = facingHorizontal ? thick : S;
   const h = facingHorizontal ? S : thick;
   return {
     l: cx - w / 2, t: cy - h / 2, r: cx + w / 2, b: cy + h / 2,
-    kind: `figure-${kind}-shoulder`, stoneD: o.D, shoulderW: S,
+    kind: `figure-${kind}-shoulder`, ...figureMetrics(o.D),
   };
 }
 
@@ -1088,7 +1133,7 @@ function drawPlayer(ctx, kind, x, y, opts) {
   // the part boxes cover it too.
   ctx.fillStyle = 'rgba(43,27,18,0.18)';
   ctx.beginPath();
-  ctx.ellipse(-0.02 * SW, 0.03 * SW, 0.46 * SW, 0.48 * SW, 0, 0, Math.PI * 2);
+  ctx.ellipse(-0.06 * SW, 0.01 * SW, 0.52 * SW, 0.44 * SW, 0, 0, Math.PI * 2);
   ctx.fill();
 
   drawLegs(ctx, kind, o, c);
@@ -1106,14 +1151,15 @@ function drawPlayer(ctx, kind, x, y, opts) {
   return box;
 }
 
-/** Legs: sweepers and the skip show only two short black shapes
- * peeking from under the jacket hem plus small shoes. The thrower
- * tucks one leg under and trails the other with its shoe tip
- * 0.68 S behind the anchor (spec C5: <= 0.7 S). */
+/** Legs: sweepers and the skip show two slim black legs (0.22 S
+ * each, visible gap between) peeking from under the flared hem
+ * plus small shoes. The thrower tucks one leg under and trails
+ * the other with its shoe tip 0.68 S behind the anchor (spec C5:
+ * <= 0.7 S). */
 function drawLegs(ctx, kind, o, c) {
   for (const leg of legGeometry(kind, o)) {
     ctx.strokeStyle = '#000000';
-    ctx.lineWidth = leg.w + 0.025 * SW;
+    ctx.lineWidth = leg.w + 0.02 * SW;
     ctx.beginPath();
     ctx.moveTo(leg.from[0], leg.from[1]);
     ctx.lineTo(leg.to[0], leg.to[1]);
@@ -1129,43 +1175,47 @@ function drawLegs(ctx, kind, o, c) {
     ctx.translate(leg.shoe[0], leg.shoe[1]);
     ctx.fillStyle = '#0D0B09';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 0.08 * SW, 0.07 * SW, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 0.065 * SW, 0.055 * SW, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = GOLD;
     ctx.lineWidth = 0.022 * SW;
     ctx.beginPath();
-    ctx.moveTo(-0.065 * SW, -0.045 * SW);
-    ctx.lineTo(-0.065 * SW, 0.045 * SW);
+    ctx.moveTo(-0.05 * SW, -0.04 * SW);
+    ctx.lineTo(-0.05 * SW, 0.04 * SW);
     ctx.stroke();
     ctx.restore();
   }
 }
 
-/** Back/jacket (spec C1): rounded tapered shape, NOT a box.
- * Shoulder width S at x = 0.12 S with shoulders sloping down/out
- * from the neck (front centre x = 0.44 S), sides tapering to a
- * 0.90 S waist at x = -0.18 S, hem corners are quarter-ellipses
- * of radius 0.28 S, hem at x = -0.46 S. Gold collar arc around
- * the head base, gold hem line following the corners, and 3 gold
- * swirl curls on the back, like the reference. */
+/** Back/jacket (v6.6 slim, reference sprites 1-3): long tapered
+ * shape, NOT a box. Torso length 1.15 S (front centre x = +0.50 S
+ * to hem x = -0.65 S) so the back is taller than the S shoulder
+ * width; shoulders slope down/out from the neck to the tips at
+ * x = +0.28 S, sides taper to a 0.75 S waist at x = -0.30 S, then
+ * the hem flares slightly to 0.82 S with rounded corners. Gold
+ * collar arc around the head base, gold hem line following the
+ * flare, and 3 gold swirl curls on the back, like the reference. */
 function drawBack(ctx, kind, o, c) {
-  const front = 0.44 * SW;
-  const shoulderX = 0.12 * SW;
-  const waistX = -0.18 * SW; // waist half-width 0.45 S = 0.90 S waist
-  const hem = -0.46 * SW; // hem corner radius hem->waist = 0.28 S
+  const front = 0.50 * SW;
+  const shoulderX = 0.28 * SW; // shoulder tips, S across (widest)
+  const waistX = -0.30 * SW; // waist half-width 0.375 S = 0.75 S waist
+  const hem = -0.65 * SW; // hem half-width 0.41 S = 0.82 S, flared
   const jacketPath = () => {
     ctx.beginPath();
     ctx.moveTo(front, 0);
     // Sloped shoulder: neck -> shoulder tip (widest, S across).
-    ctx.bezierCurveTo(0.42 * SW, 0.30 * SW, 0.34 * SW, 0.48 * SW, shoulderX, 0.50 * SW);
-    // Tapered side: shoulder -> waist (0.90 S across).
-    ctx.bezierCurveTo(-0.02 * SW, 0.50 * SW, -0.10 * SW, 0.46 * SW, waistX, 0.45 * SW);
-    // Rounded hem corner, quarter-ellipse radii 0.28 S x 0.28 S.
-    ctx.quadraticCurveTo(hem, 0.45 * SW, hem, 0.17 * SW);
-    ctx.quadraticCurveTo(hem - 0.02 * SW, 0, hem, -0.17 * SW);
-    ctx.quadraticCurveTo(hem, -0.45 * SW, waistX, -0.45 * SW);
-    ctx.bezierCurveTo(-0.10 * SW, -0.46 * SW, -0.02 * SW, -0.50 * SW, shoulderX, -0.50 * SW);
-    ctx.bezierCurveTo(0.34 * SW, -0.48 * SW, 0.42 * SW, -0.30 * SW, front, 0);
+    ctx.bezierCurveTo(0.48 * SW, 0.28 * SW, 0.40 * SW, 0.46 * SW, shoulderX, 0.50 * SW);
+    // Tapered side: shoulder -> waist (0.75 S across).
+    ctx.bezierCurveTo(0.02 * SW, 0.47 * SW, -0.14 * SW, 0.40 * SW, waistX, 0.375 * SW);
+    // Slight hem flare: waist -> hem corner (0.82 S across).
+    ctx.bezierCurveTo(-0.45 * SW, 0.36 * SW, -0.55 * SW, 0.38 * SW, -0.62 * SW, 0.41 * SW);
+    // Rounded hem corner into the back edge.
+    ctx.quadraticCurveTo(hem, 0.41 * SW, hem, 0.16 * SW);
+    ctx.quadraticCurveTo(hem - 0.03 * SW, 0, hem, -0.16 * SW);
+    ctx.quadraticCurveTo(hem, -0.41 * SW, -0.62 * SW, -0.41 * SW);
+    ctx.bezierCurveTo(-0.55 * SW, -0.38 * SW, -0.45 * SW, -0.36 * SW, waistX, -0.375 * SW);
+    ctx.bezierCurveTo(-0.14 * SW, -0.40 * SW, 0.02 * SW, -0.47 * SW, shoulderX, -0.50 * SW);
+    ctx.bezierCurveTo(0.40 * SW, -0.46 * SW, 0.48 * SW, -0.28 * SW, front, 0);
     ctx.closePath();
   };
   const grad = ctx.createLinearGradient(front, -0.5 * SW, hem, 0.5 * SW);
@@ -1181,29 +1231,29 @@ function drawBack(ctx, kind, o, c) {
   // Gold collar arc around the head base (head drawn over centre).
   const [hx] = headCenter(kind);
   ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 0.05 * SW;
+  ctx.lineWidth = 0.045 * SW;
   ctx.beginPath();
-  ctx.arc(hx, 0, 0.27 * SW, Math.PI * 0.42, Math.PI * 1.58);
+  ctx.arc(hx, 0, 0.26 * SW, Math.PI * 0.42, Math.PI * 1.58);
   ctx.stroke();
-  ctx.lineWidth = 0.018 * SW;
+  ctx.lineWidth = 0.016 * SW;
   ctx.beginPath();
-  ctx.arc(hx, 0, 0.335 * SW, Math.PI * 0.40, Math.PI * 1.60);
+  ctx.arc(hx, 0, 0.32 * SW, Math.PI * 0.40, Math.PI * 1.60);
   ctx.stroke();
-  // Gold hem line following the rounded corners.
-  ctx.lineWidth = 0.035 * SW;
+  // Gold hem line following the flare and rounded corners.
+  ctx.lineWidth = 0.032 * SW;
   ctx.beginPath();
-  ctx.moveTo(-0.20 * SW, 0.415 * SW);
-  ctx.quadraticCurveTo(-0.425 * SW, 0.415 * SW, -0.425 * SW, 0.17 * SW);
-  ctx.quadraticCurveTo(-0.44 * SW, 0, -0.425 * SW, -0.17 * SW);
-  ctx.quadraticCurveTo(-0.425 * SW, -0.415 * SW, -0.20 * SW, -0.415 * SW);
+  ctx.moveTo(-0.34 * SW, 0.335 * SW);
+  ctx.quadraticCurveTo(-0.60 * SW, 0.36 * SW, -0.60 * SW, 0.15 * SW);
+  ctx.quadraticCurveTo(-0.625 * SW, 0, -0.60 * SW, -0.15 * SW);
+  ctx.quadraticCurveTo(-0.60 * SW, -0.36 * SW, -0.34 * SW, -0.335 * SW);
   ctx.stroke();
   // 3 gold swirl curls: shoulder blades + lower back centre.
-  swirl(ctx, 0.02 * SW, 0.27 * SW, 0.09 * SW, 1);
-  swirl(ctx, 0.02 * SW, -0.27 * SW, 0.09 * SW, -1);
-  swirl(ctx, -0.26 * SW, 0, 0.08 * SW, 1);
+  swirl(ctx, 0.05 * SW, 0.22 * SW, 0.075 * SW, 1);
+  swirl(ctx, 0.05 * SW, -0.22 * SW, 0.075 * SW, -1);
+  swirl(ctx, -0.38 * SW, 0, 0.07 * SW, 1);
   ctx.restore();
   jacketPath();
-  ctx.lineWidth = 0.028 * SW;
+  ctx.lineWidth = 0.026 * SW;
   ctx.strokeStyle = c.dark;
   ctx.stroke();
 }
@@ -1231,8 +1281,8 @@ function swirl(ctx, cx, cy, r, dir) {
   ctx.stroke();
 }
 
-/** Arms: capsules ~0.19 S wide, team sleeves with gold cuffs,
- * skin hands r 0.07 S, drawn from armGeometry so the arm/hand
+/** Arms: slim capsules 0.13 S wide, team sleeves with gold cuffs,
+ * small skin hands r 0.055 S, drawn from armGeometry so the arm/hand
  * part boxes cover them exactly. Sweeper: both hands gripping
  * the diagonal handle. Skip: one hand on the planted broom, the
  * other arm pointing screen-left or screen-down (C4). Thrower:
@@ -1247,36 +1297,36 @@ function drawArms(ctx, kind, o, c, broomLocal, anchor) {
     // Shoulder cap so the sleeve grows out of the jacket corner.
     ctx.fillStyle = c.mid;
     ctx.beginPath();
-    ctx.arc(arm.from[0], arm.from[1], 0.115 * SW, 0, Math.PI * 2);
+    ctx.arc(arm.from[0], arm.from[1], 0.085 * SW, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 0.02 * SW;
+    ctx.lineWidth = 0.018 * SW;
     ctx.strokeStyle = c.dark;
     ctx.stroke();
     ctx.strokeStyle = c.dark;
-    ctx.lineWidth = 0.20 * SW;
+    ctx.lineWidth = 0.145 * SW;
     ctx.beginPath();
     ctx.moveTo(arm.from[0], arm.from[1]);
     ctx.quadraticCurveTo(mx, my, arm.to[0], arm.to[1]);
     ctx.stroke();
     ctx.strokeStyle = c.mid;
-    ctx.lineWidth = 0.185 * SW;
+    ctx.lineWidth = 0.13 * SW;
     ctx.beginPath();
     ctx.moveTo(arm.from[0], arm.from[1]);
     ctx.quadraticCurveTo(mx, my, arm.to[0], arm.to[1]);
     ctx.stroke();
     // Gold swirl tick on the sleeve, like the reference.
     const tick = quadPoint(arm.from, arm.control, arm.to, 0.42);
-    swirl(ctx, tick[0], tick[1], 0.035 * SW, sideSign); // tail stays inside the arm box
+    swirl(ctx, tick[0], tick[1], 0.028 * SW, sideSign); // tail stays inside the arm box
     // Gold cuff just before the hand.
     const cuff = quadPoint(arm.from, arm.control, arm.to, 0.86);
     ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 0.175 * SW;
+    ctx.lineWidth = 0.125 * SW;
     ctx.beginPath();
     ctx.moveTo(cuff[0], cuff[1]);
     ctx.lineTo(arm.to[0], arm.to[1]);
     ctx.stroke();
     ctx.strokeStyle = c.mid;
-    ctx.lineWidth = 0.13 * SW;
+    ctx.lineWidth = 0.09 * SW;
     ctx.beginPath();
     ctx.moveTo(cuff[0], cuff[1]);
     ctx.lineTo(arm.to[0], arm.to[1]);
@@ -1284,15 +1334,15 @@ function drawArms(ctx, kind, o, c, broomLocal, anchor) {
     // Skin hand.
     ctx.fillStyle = SKIN;
     ctx.beginPath();
-    if (arm.flat) ctx.ellipse(arm.to[0], arm.to[1], 0.09 * SW, 0.07 * SW, Math.atan2(dy, dx), 0, Math.PI * 2);
-    else ctx.arc(arm.to[0], arm.to[1], 0.07 * SW, 0, Math.PI * 2);
+    if (arm.flat) ctx.ellipse(arm.to[0], arm.to[1], 0.075 * SW, 0.055 * SW, Math.atan2(dy, dx), 0, Math.PI * 2);
+    else ctx.arc(arm.to[0], arm.to[1], 0.055 * SW, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 0.018 * SW;
     ctx.strokeStyle = '#2B1B12';
     ctx.stroke();
     if (arm.point && arm.pointTip) {
       ctx.strokeStyle = SKIN;
-      ctx.lineWidth = 0.045 * SW;
+      ctx.lineWidth = 0.038 * SW;
       ctx.beginPath();
       ctx.moveTo(arm.to[0], arm.to[1]);
       ctx.lineTo(arm.pointTip[0], arm.pointTip[1]);
@@ -1301,13 +1351,14 @@ function drawArms(ctx, kind, o, c, broomLocal, anchor) {
   }
 }
 
-/** Broom: dark handle 0.06 S wide, 2.2 S long, brush head a black
+/** Broom: dark handle 0.055 S wide, grip tail capped 0.32 S past
+ * the far hand (see shaftGeometry), brush head a black
  * rounded rect 0.5 S x 0.2 S with gold band and bristle lines,
  * lying on the ice ahead of the stone, never on it. */
 function drawBroom(ctx, kind, o, c, broomLocal, broomAngleLocal) {
   const { gripEnd } = shaftGeometry(kind, o, broomLocal);
   ctx.strokeStyle = '#2A1A10';
-  ctx.lineWidth = 0.06 * SW;
+  ctx.lineWidth = 0.055 * SW;
   ctx.beginPath();
   ctx.moveTo(gripEnd[0], gripEnd[1]);
   ctx.lineTo(broomLocal[0], broomLocal[1]);
@@ -1320,7 +1371,7 @@ function drawBroom(ctx, kind, o, c, broomLocal, broomAngleLocal) {
   ctx.stroke();
   ctx.fillStyle = '#2A1A10';
   ctx.beginPath();
-  ctx.arc(gripEnd[0], gripEnd[1], 0.04 * SW, 0, Math.PI * 2);
+  ctx.arc(gripEnd[0], gripEnd[1], 0.035 * SW, 0, Math.PI * 2);
   ctx.fill();
   ctx.save();
   ctx.translate(broomLocal[0], broomLocal[1]);
@@ -1354,8 +1405,8 @@ function drawBroom(ctx, kind, o, c, broomLocal, broomAngleLocal) {
   ctx.restore();
 }
 
-/** Head from above: black hair circle r 0.21 S centred on the front
- * edge of the back, small bun r 0.08 S with a red/gold ornament,
+/** Head from above: black hair circle r 0.20 S centred on the front
+ * edge of the back, small bun r 0.07 S with a red/gold ornament,
  * a sliver of skin at the front. No face, no cap. */
 function drawHead(ctx, kind, o, c) {
   const [hx] = headCenter(kind);
@@ -1381,7 +1432,7 @@ function drawHead(ctx, kind, o, c) {
   const bx = hx - 0.02 * SW;
   ctx.fillStyle = '#211818';
   ctx.beginPath();
-  ctx.arc(bx, 0, 0.075 * SW, 0, Math.PI * 2);
+  ctx.arc(bx, 0, 0.07 * SW, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#D7263D';
   ctx.lineWidth = 0.026 * SW;
@@ -1458,19 +1509,19 @@ function discOverlap(spot, discs) {
 function bodyOverlap(spot, discs) {
   const u = spot.u || 1;
   const s = spot.side === -1 ? -1 : 1;
-  // Jacket outline approx (rx 0.46 S, ry 0.50 S) as a 12-gon.
+  // Jacket outline approx (rx 0.58 S, ry 0.50 S) as a 12-gon.
   const torso = [];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     torso.push(localToScreen(spot.x, spot.y, spot.angle, u,
-      Math.cos(a) * 0.46 * SW, Math.sin(a) * 0.50 * SW));
+      Math.cos(a) * 0.58 * SW - 0.07 * SW, Math.sin(a) * 0.50 * SW));
   }
   const o = normOpts({ stoneD: spot.D || 62 * u, angle: spot.angle, side: s, phase: spot.phase || 0, pointDir: spot.pointDir }, spot.pose);
   const [hx, hy] = headCenter(spot.pose);
   const partDiscs = [
     [hx, hy, 0.22 * SW], // head + bun
-    [0.26 * SW, 0.42 * SW, 0.15 * SW], [0.26 * SW, -0.42 * SW, 0.15 * SW], // shoulders
-    ...legGeometry(spot.pose, o).map((leg) => [leg.shoe[0], leg.shoe[1], 0.10 * SW]),
+    [0.30 * SW, 0.42 * SW, 0.11 * SW], [0.30 * SW, -0.42 * SW, 0.11 * SW], // shoulders
+    ...legGeometry(spot.pose, o).map((leg) => [leg.shoe[0], leg.shoe[1], 0.09 * SW]),
   ];
   const discsLocal = partDiscs.map(([lx, ly, rr]) => {
     const [cx, cy] = localToScreen(spot.x, spot.y, spot.angle, u, lx, ly);
@@ -1504,7 +1555,7 @@ function broomOverlap(spot, discs) {
     const p = [d.x, d.y];
     total += Math.max(0, d.r + 6 - polyDist(p, head));
     // Whole handle incl. its half-width and the grip cap, + 6 px.
-    total += Math.max(0, d.r + 6 + 0.045 * SW * u - segDist(p, grip, [broom.bx, broom.by]));
+    total += Math.max(0, d.r + 6 + 0.04 * SW * u - segDist(p, grip, [broom.bx, broom.by]));
   }
   return total;
 }
