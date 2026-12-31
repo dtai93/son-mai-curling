@@ -167,7 +167,16 @@ function lerpAt(a, b, t) {
  * Ice plane matches sheet-3d (x -2..42, z +-2.5); house is the 12-ft ring
  * around the button (SHEET.teeX, SHEET.houseR). */
 function layoutSheet(camera) {
-  const icePolygon = clipToFrame(projectPolygon(camera, [[-2, 0, -2.5], [42, 0, -2.5], [42, 0, 2.5], [-2, 0, 2.5]]));
+  // Sample the ice perimeter densely: low/behind cameras (cup hero,
+  // aim behind-thrower) put some corners behind the camera, and a
+  // 4-corner clip then collapses. Dense samples keep the visible
+  // polygon honest for every rig (FIX2 A).
+  const iceEdge = [];
+  for (let i = 0; i <= 44; i++) iceEdge.push([-2 + i, 0, -2.5]);
+  for (let i = 1; i <= 5; i++) iceEdge.push([42, 0, -2.5 + i]);
+  for (let i = 1; i <= 44; i++) iceEdge.push([42 - i, 0, 2.5]);
+  for (let i = 1; i < 5; i++) iceEdge.push([-2, 0, 2.5 - i]);
+  const icePolygon = clipToFrame(projectPolygon(camera, iceEdge));
   const housePolygon = clipToFrame(projectPolygon(camera, Array.from({ length: 24 }, (_, i) => {
     const a = (i / 24) * Math.PI * 2;
     return [SHEET.teeX + SHEET.houseR * Math.cos(a), 0.006, SHEET.houseR * Math.sin(a)];
@@ -213,25 +222,36 @@ function stagedLanes(s) {
   const d = s.delivery;
   const inlayTiles = inlayTilesForState(s);
   if (s.shotName !== 'cover' || !d) return { lanes: s.lanes || [], knots: s.knots || [], inlayTiles };
-  const cx = d.x + 0.25; const cy = d.y;
+  // FIX2 A cover: knot sits clear of the moving stone (ahead + far side,
+  // near frame centre) so no stone/label covers its centre; sweepers are
+  // offset to the sides by the cast placement.
+  const cx = d.x + 1.3; const cy = d.y - 0.85;
   const mk = (team, sign, age, strength) => ({ ownerId: team === 'hong' ? 31 : 32, team, age, strength,
     points: Array.from({length: 9}, (_, i) => { const t = i / 8;
       return { x: cx - 3.2 + 6.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
   return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
 }
 function pathData(s) {
+  // FIX2 A replay: top-down before/after arrows carry the story; the
+  // swept/unswept ribbons only clutter the house from above.
+  if (s.shotName === 'replay') {
+    return { sweptPoints: [], unsweptPoints: [], brushPoints: [],
+      forecast: null, labelPaths: false };
+  }
   const trail = (s.activeTrail && s.activeTrail.points) || [];
   let swept = trail.slice();
   let unswept = [];
   if (s.shotName === 'aim') {
-    // One exact forecast line under the Monte Carlo fan; no swept/unswept
-    // pair before the stone is thrown.
-    try {
-      swept = predictShotTrajectory({ x: SHEET.hackX, y: 0,
-        aimY: s.aimY == null ? -1.3 : s.aimY,
-        weight: s.weight == null ? 0.39 : s.weight,
-        spin: s.spin == null ? 1 : s.spin, sweep: 0 }) || [];
-    } catch (e) { swept = []; }
+    // FIX2 A aim: SWEPT solid gold (sweeping this draw carries it through
+    // the house) vs UNSWEPT dashed white (dies on the tee), clearly
+    // diverging; the single gradient forecast cone + oval landing zone
+    // is built by shot staging, so the old dotted Monte Carlo fan is off.
+    const base = { x: SHEET.hackX, y: 0,
+      aimY: s.aimY == null ? -1.3 : s.aimY,
+      weight: s.weight == null ? 0.39 : s.weight,
+      spin: s.spin == null ? 1 : s.spin };
+    try { unswept = predictShotTrajectory({ ...base, sweep: 0 }) || []; } catch (e) { unswept = []; }
+    try { swept = predictShotTrajectory({ ...base, sweep: 0.3 }) || []; } catch (e) { swept = []; }
   } else if (s.shotName === 'cover' || s.delivery) {
     const base = { x: SHEET.hackX, y: 0, aimY: s.aimY == null ? 1.1 : s.aimY,
       weight: s.weight == null ? 0.27 : s.weight, spin: s.spin == null ? -1 : s.spin };
@@ -245,7 +265,7 @@ function pathData(s) {
   const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
-    forecast: s.shotName === 'aim' ? (s.landingForecast || null) : null,
+    forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
     labelPaths: s.shotName === 'cover' };
 }
 /**
@@ -311,7 +331,11 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
     s.shotName === 'aim' ? { swept: { glow: false, widthM: 0.07 } } : {});
-  const people = syncCurlers3D(peopleGroup, s) || [];
+  // FIX2 A cup: winners are Hong Hac (RED jackets). The staged state
+  // thrower is Bach (hammer), which made the celebrating cast jade;
+  // override the cast team only, HUD/state untouched.
+  const people = syncCurlers3D(peopleGroup,
+    s.shotName === 'cup' ? { ...s, thrower: 'hong' } : s) || [];
 
   // Frozen shot staging (M5): replay flakes/ghosts/streak, cup trophy/
   // fireworks/plates, aim forecast. Rebuilt only when the shot changes.
@@ -347,14 +371,41 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // match clock. Celebrate (confetti) only on the cup shot.
   const bobT = s.shotName ? 1.7
     : (Number.isFinite(s.clock) ? s.clock : performance.now() / 1000);
+  // FIX2 B: LED board scroll (deterministic on the frozen clock) and
+  // per-hall ice tint.
+  if (ctx.hallGroup && ctx.hallGroup.userData.ledTextures) {
+    for (const tex of ctx.hallGroup.userData.ledTextures) {
+      tex.offset.x = -((bobT * 0.035) % 1);
+    }
+  }
+  const iceTint = (HALL_ATMOSPHERES[hallId] || {}).iceTint;
+  if (iceTint && ctx.arena) {
+    for (const name of ['ice', 'second-ice']) {
+      const mesh = ctx.arena.getObjectByName(name);
+      if (mesh && mesh.material && mesh.material.color) mesh.material.color.set(iceTint);
+    }
+  }
+  // FIX2 A: near-walkway Tet pots / bench coaches sit in the aim and
+  // cup foregrounds covering thrower/trophy; hall Tet decor replaces
+  // them on those shots. Restored on cover/replay/live.
+  if (ctx.arena) {
+    const foregroundClear = s.shotName === 'aim' || s.shotName === 'cup';
+    const flowers = ctx.arena.getObjectByName('tet-flowers');
+    if (flowers) flowers.visible = !foregroundClear;
+    const bench = ctx.arena.getObjectByName('team-bench');
+    if (bench) bench.visible = s.shotName !== 'cup';
+  }
   updateArenaSheet(ctx.arena, bobT);
   if (ctx.hallGroup) {
     updateArenaDetail(ctx.hallGroup, bobT, { celebrate: s.shotName === 'cup' });
   }
 
   let pip = null;
-  const showPip = s.shotName === 'cover' || s.shotName === 'replay' || !s.shotName;
-  const showThrowerPip = s.shotName === 'aim';
+  // FIX2 A: House Cam top-right on cover/aim/replay; the aim thrower
+  // inset is removed (the thrower is big in the main behind-hack view).
+  const showPip = s.shotName === 'cover' || s.shotName === 'aim'
+    || s.shotName === 'replay' || !s.shotName;
+  const showThrowerPip = false;
   const renderPips = () => {
     if (showPip) {
       if (!ctx.rigs.house) ctx.rigs.house = cameraRigFor('house');
@@ -437,7 +488,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const allUi = hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
   const actualIce = actualIceFraction(rig.camera, allUi);
   s.layout = {
-    camera: { pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
+    camera: { name: rig.name, id: rig.id, pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
     ice: sheet.ice,
     house: sheet.house,
     stones: stoneLayout,
@@ -470,7 +521,12 @@ function renderFrame3D(canvas, hudCanvas, state) {
     actualIceFraction: actualIce,
     propTypes: (ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [],
     texts: (hud.texts || []).concat(stagingHud.texts || []),
-    forecast: pathsGroup.userData.forecast || null,
+    forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
+      || pathsGroup.userData.forecast || null,
+    trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
+      ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
+          world: ctx.stagingInfo.trophyBox } : null,
+    ledBoard: (ctx.hallGroup && ctx.hallGroup.userData.ledBoard) || null,
     inlays: lanesGroup.userData.inlays || [],
     jumbotronScore: jumboScore,
     hall: hallId,

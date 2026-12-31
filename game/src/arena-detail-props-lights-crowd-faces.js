@@ -104,16 +104,17 @@ const SKINS = ['#F2C49B', '#E8B088', '#D99A6C', '#C98A5E', '#F6D2B0', '#B87A52']
 const SHIRTS = ['#D7263D', '#1FA88B', '#FFC94A', '#2E7FD9', '#FF7A45', '#8E44AD',
   '#F5F0E6', '#E84393', '#16A085', '#F39C12', '#C0392B', '#27AE60', '#FD79A8', '#00B8D4'];
 const HAIRS = ['#1C1410', '#2E1D12', '#4A2E1B', '#6B4423', '#9A9A9A', '#D9B36A', '#7A2E1D'];
-// variant: 0 cap hair, 1 bun, 2 long, 3 non la, 4 brim hat, 5 scarf, 6 ponytail, 7 grey bun+glasses
+// variant: 0 cap hair, 1 bun, 2 long, 3 non la, 4 brim hat, 5 scarf, 6 ponytail,
+// 7 grey bun+glasses, 8 mohawk, 9 twin buns (10 hairstyles/hats, 3D FIX2 D)
 // pose: 0 clap, 1 wave, 2 both up, 3 hold flag, 4 hold sign, 5 fist pump, 6 phone up
 function crowdPeople() {
-  // Low front rows so faces sit in the visible stands strip of the
-  // ice-dominant broadcast cameras (heads ~y1.2-1.6, not cropped at top).
+  // Low, compressed rows so even the top row's heads clear the score
+  // bug (top-row head centre ~y2.1, was ~2.55 and cropped by the bar).
   const rows = [
-    { z: -3.95, y: 0.15, s: 1.00, step: 0.62 },
-    { z: -4.70, y: 0.60, s: 0.95, step: 0.60 },
-    { z: -5.45, y: 1.05, s: 0.90, step: 0.58 },
-    { z: -6.20, y: 1.50, s: 0.85, step: 0.56 },
+    { z: -3.95, y: 0.02, s: 1.00, step: 0.62 },
+    { z: -4.70, y: 0.38, s: 0.96, step: 0.60 },
+    { z: -5.45, y: 0.74, s: 0.92, step: 0.58 },
+    { z: -6.20, y: 1.10, s: 0.88, step: 0.56 },
   ];
   const people = [];
   rows.forEach((row, ri) => {
@@ -121,9 +122,9 @@ function crowdPeople() {
       if (rand() < 0.06) continue; // a few empty seats
       people.push({
         x: x + (rand() - 0.5) * 0.08, y: row.y, z: row.z + (rand() - 0.5) * 0.06,
-        s: row.s * (0.92 + rand() * 0.16), row: ri,
+        s: row.s * (0.9 + rand() * 0.2), row: ri, // random scale 0.9-1.1
         skin: pick(SKINS), shirt: pick(SHIRTS), hair: pick(HAIRS),
-        variant: Math.floor(rand() * 8), pose: Math.floor(rand() * 7),
+        variant: Math.floor(rand() * 10), pose: Math.floor(rand() * 7),
         phase: rand() * Math.PI * 2,
         hat: pick(['#E8C87A', '#D7263D', '#1FA88B', '#F5F0E6', '#2E7FD9']),
       });
@@ -147,7 +148,7 @@ function buildCrowd() {
   const N = people.length;
   // Tier platforms + seat backs, bright lacquer red / teal alternating.
   const tierMats = [std('#B03A2E', 0.7), std('#148F77', 0.7)];
-  [[-4.15, 0.15], [-4.90, 0.60], [-5.65, 1.05], [-6.40, 1.50]].forEach(([z, y], i) => {
+  [[-4.15, 0.02], [-4.90, 0.38], [-5.65, 0.74], [-6.40, 1.10]].forEach(([z, y], i) => {
     g.add(box(29, y + 0.25, 0.95, tierMats[i % 2], 31, (y - 0.25) / 2 + 0.0, z, 'stand-tier'));
     g.add(box(29, 0.09, 0.98, std('#F2C14E', 0.5), 31, y + 0.02, z, 'stand-trim'));
   });
@@ -166,6 +167,8 @@ function buildCrowd() {
     scarf: instanced(new THREE.TorusGeometry(1, 0.32, 8, 16), white, N, 'crowd-scarves'),
     glasses: instanced(new THREE.TorusGeometry(1, 0.16, 6, 14), std('#222222', 0.4), N * 2, 'crowd-glasses'),
     eyes: instanced(new THREE.SphereGeometry(1, 8, 8), basic('#1A1210'), N * 2, 'crowd-eyes'),
+    brows: instanced(new THREE.BoxGeometry(1, 1, 1), basic('#2B1B12'), N * 2, 'crowd-eyebrows'),
+    mohawk: instanced(new THREE.BoxGeometry(1, 1, 1), white, N, 'crowd-mohawks'),
     mouth: instanced(new THREE.BoxGeometry(1, 1, 1), basic('#8E3B2F'), N, 'crowd-mouths'),
     cheeks: instanced(new THREE.SphereGeometry(1, 8, 8),
       basic('#F49AC1', { transparent: true, opacity: 0.75 }), N * 2, 'crowd-cheeks'),
@@ -203,6 +206,8 @@ function buildCrowd() {
     parts.arms.setColorAt(i * 2 + 1, col.set(p.shirt));
     const hairCol = p.variant === 7 ? '#CFCFCF' : p.hair;
     parts.hairCap.setColorAt(i, col.set(hairCol));
+    parts.mohawk.setColorAt(i, col.set(p.variant === 8 ? pick(['#D7263D', '#1FA88B', '#FFC94A', '#8E44AD']) : hairCol));
+    if (p.variant === 9) parts.hatTop.setColorAt(i, col.set(hairCol)); // twin bun #2
     parts.bun.setColorAt(i, col.set(hairCol));
     parts.longHair.setColorAt(i, col.set(hairCol));
     parts.hatTop.setColorAt(i, col.set(p.hat));
@@ -253,44 +258,51 @@ function layoutCrowd(g, t) {
     const s = p.s;
     const bx = p.x, by = p.y + bob * s, bz = p.z;
     const L = (lx, ly, lz) => [bx + lx * s, by + ly * s, bz + lz * s];
-    // Torso (seated), neck, head — front row head diameter ~0.44 m.
-    setInst(parts.torso, i, ...L(0, 0.42, 0), 0.235 * s, 0.30 * s, 0.17 * s);
-    setInst(parts.neck, i, ...L(0, 0.80, 0.01), 0.055 * s, 0.13 * s, 0.055 * s);
-    setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.175 * s, 0.195 * s, 0.165 * s);
-    // Face: big dark eyes, mouth line, pink cheeks — readable at 0.6 scale.
+    // Slim seated torso, bigger head (front-row head ~0.44 m wide on a
+    // 0.35 m torso) so faces read at thumbnail size (3D FIX2 D).
+    setInst(parts.torso, i, ...L(0, 0.40, 0), 0.175 * s, 0.30 * s, 0.135 * s);
+    setInst(parts.neck, i, ...L(0, 0.78, 0.01), 0.05 * s, 0.13 * s, 0.05 * s);
+    setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.205 * s, 0.225 * s, 0.19 * s);
+    // Face: eyebrows, big dark eyes, mouth, rosy cheeks.
     for (const side of [-1, 1]) {
       const k = i * 2 + (side < 0 ? 0 : 1);
-      setInst(parts.eyes, k, ...L(side * 0.065, 1.05, 0.175), 0.026 * s, 0.032 * s, 0.014 * s);
-      setInst(parts.cheeks, k, ...L(side * 0.105, 0.955, 0.155), 0.038 * s, 0.024 * s, 0.012 * s);
+      setInst(parts.brows, k, ...L(side * 0.078, 1.135, 0.20), 0.055 * s, 0.013 * s, 0.012 * s, 0, 0, side * -0.12);
+      setInst(parts.eyes, k, ...L(side * 0.078, 1.06, 0.20), 0.030 * s, 0.038 * s, 0.016 * s);
+      setInst(parts.cheeks, k, ...L(side * 0.125, 0.955, 0.175), 0.045 * s, 0.028 * s, 0.014 * s);
       if (p.variant === 7) {
-        setInst(parts.glasses, k, ...L(side * 0.065, 1.05, 0.185), 0.045 * s, 0.045 * s, 0.045 * s);
+        setInst(parts.glasses, k, ...L(side * 0.078, 1.06, 0.21), 0.052 * s, 0.052 * s, 0.052 * s);
       } else setInst(parts.glasses, k, ...HIDE);
     }
-    const smile = p.pose === 2 || p.pose === 5 ? 0.085 : 0.062;
-    setInst(parts.mouth, i, ...L(0, 0.925, 0.178), smile * s, 0.016 * s, 0.01 * s);
+    const smile = p.pose === 2 || p.pose === 5 ? 0.095 : 0.070;
+    setInst(parts.mouth, i, ...L(0, 0.915, 0.205), smile * s, 0.018 * s, 0.012 * s);
     // Hair / hat / scarf variants (scale-0 hides the rest).
     const v = p.variant;
     if (v === 3) { // non la
-      setInst(parts.nonLa, i, ...L(0, 1.17, 0.01), 0.34 * s, 0.17 * s, 0.34 * s);
+      setInst(parts.nonLa, i, ...L(0, 1.20, 0.01), 0.36 * s, 0.18 * s, 0.36 * s);
       setInst(parts.hairCap, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
     } else if (v === 4) { // brim hat
       setInst(parts.nonLa, i, ...HIDE);
-      setInst(parts.hatBrim, i, ...L(0, 1.14, 0.01), 0.27 * s, 0.022 * s, 0.27 * s);
-      setInst(parts.hatTop, i, ...L(0, 1.21, 0.01), 0.165 * s, 0.13 * s, 0.165 * s);
+      setInst(parts.hatBrim, i, ...L(0, 1.17, 0.01), 0.29 * s, 0.022 * s, 0.29 * s);
+      setInst(parts.hatTop, i, ...L(0, 1.24, 0.01), 0.185 * s, 0.13 * s, 0.185 * s);
       setInst(parts.hairCap, i, ...HIDE);
     } else {
       setInst(parts.nonLa, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
       // Hair cap sits up/back so the face stays clear.
-      setInst(parts.hairCap, i, ...L(0, 1.075, -0.035), 0.183 * s, 0.20 * s, 0.175 * s);
+      setInst(parts.hairCap, i, ...L(0, 1.09, -0.04), 0.213 * s, 0.23 * s, 0.20 * s);
     }
-    if (v === 1 || v === 7) setInst(parts.bun, i, ...L(0, 1.24, -0.10), 0.085 * s, 0.085 * s, 0.085 * s);
-    else if (v === 6) setInst(parts.bun, i, ...L(0.10, 1.10, -0.16), 0.06 * s, 0.16 * s, 0.06 * s, 0.5, 0, -0.3);
-    else setInst(parts.bun, i, ...HIDE);
-    if (v === 2) setInst(parts.longHair, i, ...L(0, 0.82, -0.15), 0.30 * s, 0.52 * s, 0.09 * s);
+    if (v === 1 || v === 7) setInst(parts.bun, i, ...L(0, 1.27, -0.10), 0.09 * s, 0.09 * s, 0.09 * s);
+    else if (v === 6) setInst(parts.bun, i, ...L(0.11, 1.12, -0.17), 0.065 * s, 0.17 * s, 0.065 * s, 0.5, 0, -0.3);
+    else if (v === 9) { // twin buns: bun + hatTop sphere pair at the sides
+      setInst(parts.bun, i, ...L(-0.19, 1.20, -0.02), 0.085 * s, 0.085 * s, 0.085 * s);
+      setInst(parts.hatTop, i, ...L(0.19, 1.20, -0.02), 0.085 * s, 0.17 * s, 0.085 * s);
+    } else setInst(parts.bun, i, ...HIDE);
+    if (v === 8) setInst(parts.mohawk, i, ...L(0, 1.30, -0.02), 0.045 * s, 0.17 * s, 0.30 * s, -0.15, 0, 0);
+    else setInst(parts.mohawk, i, ...HIDE);
+    if (v === 2) setInst(parts.longHair, i, ...L(0, 0.82, -0.16), 0.34 * s, 0.54 * s, 0.09 * s);
     else setInst(parts.longHair, i, ...HIDE);
     if (v === 5) setInst(parts.scarf, i, ...L(0, 0.80, 0.02), 0.15 * s, 0.15 * s, 0.15 * s, Math.PI / 2.3, 0, 0);
     else setInst(parts.scarf, i, ...HIDE);
@@ -298,13 +310,13 @@ function layoutCrowd(g, t) {
     const hands = handTargets(p.pose, sway);
     hands.forEach(([hx, hy, hz], sideIdx) => {
       const side = sideIdx === 0 ? -1 : 1;
-      const shoulder = V3(...L(side * 0.21, 0.66, 0.02));
+      const shoulder = V3(...L(side * 0.165, 0.64, 0.02));
       const hand = V3(...L(hx, hy, hz));
       const dir = new THREE.Vector3().subVectors(hand, shoulder);
       const len = dir.length();
       _q.setFromUnitVectors(UP, dir.clone().normalize());
       _m4.compose(shoulder.clone().addScaledVector(dir, 0.5), _q,
-        _s.set(0.052 * s, len / 3, 0.052 * s));
+        _s.set(0.042 * s, len / 3, 0.042 * s));
       parts.arms.setMatrixAt(i * 2 + sideIdx, _m4);
       setInst(parts.hands, i * 2 + sideIdx, hand.x, hand.y, hand.z,
         0.055 * s, 0.055 * s, 0.055 * s);
@@ -370,8 +382,8 @@ function buildIceDetailOverlay() {
     ctx.clearRect(0, 0, w, h);
     // Pebble speckle + fine scratches.
     for (let i = 0; i < 5200; i++) {
-      ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(150,180,205,0.16)';
-      ctx.fillRect(r() * w, r() * h, 2.2, 2.2);
+      ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(120,175,220,0.14)';
+      ctx.beginPath(); ctx.arc(r() * w, r() * h, 1.1 + r() * 1.1, 0, Math.PI * 2); ctx.fill();
     }
     ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1;
     for (let i = 0; i < 260; i++) {
@@ -379,7 +391,7 @@ function buildIceDetailOverlay() {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
     }
     // Gloss sheen streaks (fake light/stand reflections).
-    for (const [x, ww, alpha] of [[0.30, 90, 0.16], [0.55, 140, 0.20], [0.78, 90, 0.15]]) {
+    for (const [x, ww, alpha] of [[0.30, 130, 0.08], [0.55, 200, 0.10], [0.78, 130, 0.07]]) {
       const g = ctx.createLinearGradient(w * x - ww, 0, w * x + ww, 0);
       g.addColorStop(0, 'rgba(255,255,255,0)');
       g.addColorStop(0.5, `rgba(255,250,230,${alpha})`);
@@ -410,19 +422,17 @@ function buildIceDetailOverlay() {
     ctx.font = 'bold 34px sans-serif';
     ctx.fillText('TẾT CUP 2027', 0, 26);
     ctx.restore();
-    // Lotus / Tet Cup emblem behind the house (x~40.6 -> u~0.968).
-    const ex = w * 0.962, ey = h * 0.5;
-    ctx.fillStyle = 'rgba(232,67,147,0.70)';
+    // Lotus emblem under the ice at centre, above the centre-ice logo
+    // text (was cut off at the right edge behind the house, 3D FIX2 C).
+    const ex = w * 0.5, ey = h * 0.5 - 86;
+    ctx.fillStyle = 'rgba(232,67,147,0.55)';
     for (let i = -2; i <= 2; i++) {
-      ctx.save(); ctx.translate(ex, ey + 26); ctx.rotate(i * 0.42);
-      ctx.beginPath(); ctx.ellipse(0, -34, 15, 38, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(ex, ey + 20); ctx.rotate(i * 0.42);
+      ctx.beginPath(); ctx.ellipse(0, -26, 12, 30, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
-    ctx.fillStyle = 'rgba(255,201,74,0.9)';
-    ctx.beginPath(); ctx.arc(ex, ey + 8, 13, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(165,31,22,0.75)';
-    ctx.font = 'bold 25px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('TẾT CUP', ex, ey + 62);
+    ctx.fillStyle = 'rgba(255,201,74,0.75)';
+    ctx.beginPath(); ctx.arc(ex, ey + 6, 10, 0, Math.PI * 2); ctx.fill();
   });
   const mat = new THREE.MeshPhysicalMaterial({
     map: tex || undefined, transparent: true, roughness: 0.12, metalness: 0,
@@ -533,7 +543,7 @@ function trussAndSpots(hallId) {
   const beamMat = hallId === 'da-lat' ? std('#6E4A2F', 0.8) : std('#39424F', 0.4, { metalness: 0.55 });
   const lampMat = std('#1B2432', 0.4, { metalness: 0.4 });
   const cones = [];
-  for (const x of [24, 30, 36, 42]) {
+  for (const x of [24, 30, 39.5, 44]) { // 39.5, not 36: a truss over the tee (36.02) drew a black bar through the House Cam button
     // Cross truss over the sheet + diagonal braces.
     g.add(limb(V3(x, 7.7, -7.5), V3(x, 7.7, 4.5), 0.09, beamMat));
     g.add(limb(V3(x, 8.3, -7.5), V3(x, 8.3, 4.5), 0.07, beamMat));

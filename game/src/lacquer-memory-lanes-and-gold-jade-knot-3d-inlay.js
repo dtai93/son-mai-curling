@@ -28,8 +28,8 @@ const KNOT_DISC_Y = 0.0065;
 // Inlay patches sit over lanes/house discs, under paths (0.0068+) and knot.
 const INLAY_Y = 0.0058;
 const INLAY_STYLE = {
-  pearl: { color: '#F6D9E8', emissive: '#E8A9C8', rim: '#C9A227', seed: 0x9ea1 },
-  eggshell: { color: '#FFF3D6', emissive: '#E8D9B0', rim: '#B3261E', seed: 0xe665 },
+  pearl: { color: '#F2A9C8', emissive: '#E87FAE', rim: '#C9A227', seed: 0x9ea1 },
+  eggshell: { color: '#F7E3B0', emissive: '#E3C078', rim: '#B3261E', seed: 0xe665 },
 };
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
@@ -200,14 +200,16 @@ function rebuild(group, stateOrLanes) {
   const inlayTiles = inlayTilesOf(stateOrLanes);
   inlayTiles.forEach((tile, index) => {
     const style = INLAY_STYLE[tile.kind];
+    // Visible mother-of-pearl / eggshell tiles, not faint rings
+    // (3D FIX2 C): saturated texture, low white wash, thick rim.
     const material = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.32,
-      roughness: tile.kind === 'pearl' ? 0.15 : 0.5,
-      metalness: tile.kind === 'pearl' ? 0.35 : 0.05,
+      emissiveIntensity: 0.14,
+      roughness: tile.kind === 'pearl' ? 0.12 : 0.45,
+      metalness: tile.kind === 'pearl' ? 0.45 : 0.05,
       transparent: true,
-      opacity: 0.96,
+      opacity: 1,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -235,9 +237,9 @@ function rebuild(group, stateOrLanes) {
     };
     group.add(patch);
     const rim = new THREE.Mesh(
-      new THREE.RingGeometry(0.94, 1, 40),
+      new THREE.RingGeometry(0.86, 1, 48),
       new THREE.MeshBasicMaterial({
-        color: style.rim, transparent: true, opacity: 0.9,
+        color: style.rim, transparent: true, opacity: 1,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
@@ -564,22 +566,39 @@ function inlayTexture(kind) {
     g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
     g.clip();
     if (kind === 'pearl') {
-      const hues = ['rgba(255,183,213,0.55)', 'rgba(183,240,255,0.5)',
-        'rgba(255,240,190,0.6)', 'rgba(220,200,255,0.45)', 'rgba(255,255,255,0.7)'];
-      for (let i = 0; i < 260; i++) {
+      // Iridescent mother-of-pearl: pink/blue/gold diagonal sheen,
+      // mosaic tile seams, bright flecks.
+      const grad = g.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#F7B8D4');
+      grad.addColorStop(0.35, '#BFE3F2');
+      grad.addColorStop(0.65, '#FBE7B8');
+      grad.addColorStop(1, '#E4C8F2');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      const hues = ['rgba(255,140,190,0.65)', 'rgba(120,210,240,0.6)',
+        'rgba(255,215,120,0.65)', 'rgba(190,150,255,0.55)', 'rgba(255,255,255,0.8)'];
+      for (let i = 0; i < 320; i++) {
         g.fillStyle = hues[Math.floor(rand() * hues.length)];
         g.beginPath();
-        g.ellipse(rand() * w, rand() * h, 4 + rand() * 16, 2 + rand() * 7,
+        g.ellipse(rand() * w, rand() * h, 5 + rand() * 18, 3 + rand() * 8,
           rand() * Math.PI, 0, Math.PI * 2);
         g.fill();
       }
+      g.strokeStyle = 'rgba(122,23,18,0.35)';
+      g.lineWidth = 2;
+      for (let i = 1; i < 6; i++) {
+        g.beginPath(); g.moveTo((w / 6) * i, 0); g.lineTo((w / 6) * i, h); g.stroke();
+        g.beginPath(); g.moveTo(0, (h / 6) * i); g.lineTo(w, (h / 6) * i); g.stroke();
+      }
     } else {
-      // Crackle: pale shell shards separated by thin dark veins.
-      for (let i = 0; i < 90; i++) {
-        g.fillStyle = rand() < 0.5 ? 'rgba(255,251,238,0.8)' : 'rgba(240,222,182,0.8)';
+      // Crackle eggshell: warm shell shards, thick dark veins.
+      g.fillStyle = '#F3DFA8';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 110; i++) {
+        g.fillStyle = rand() < 0.5 ? 'rgba(255,246,220,0.95)' : 'rgba(232,196,130,0.95)';
         const cx = rand() * w;
         const cy = rand() * h;
-        const r = 8 + rand() * 22;
+        const r = 10 + rand() * 26;
         g.beginPath();
         for (let k = 0; k < 6; k++) {
           const a = (k / 6) * Math.PI * 2 + rand() * 0.5;
@@ -589,8 +608,8 @@ function inlayTexture(kind) {
         }
         g.closePath();
         g.fill();
-        g.strokeStyle = 'rgba(122,90,50,0.55)';
-        g.lineWidth = 1.4;
+        g.strokeStyle = 'rgba(96,58,24,0.85)';
+        g.lineWidth = 2.6;
         g.stroke();
       }
     }

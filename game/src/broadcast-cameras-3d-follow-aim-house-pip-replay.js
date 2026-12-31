@@ -29,24 +29,29 @@ export const LIVE_FOLLOW = Object.freeze({ minTargetX: 12, maxTargetX: 34, lerp:
 export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
 
 /**
- * Rig definitions, metres, Y up (3D FIX1 B/B2: closer, lower, sheet mostly
- * left-to-right). Ray-sampled on the 1280x800 frame (ice plane X -2..42,
- * Z -2.5..2.5, before UI exclusion): broadcast ice ~57%, house ~437 px wide,
- * centre ~(873,371), far/near ice edges ~11/17 degrees from horizontal;
- * aim-shot ice ~57%, house ~445 px, forecast path enters from the left edge;
- * replay ice ~58%, house ~464 px; cup ice ~53%, house ~421 px. The old
- * distant diagonal rigs (ice 14-23%) are gone. `aim` is the aim-screenshot
- * house rig; live aiming keeps the interactive hack rig as `aim-live`.
+ * Rig definitions, metres, Y up (3D FIX2 A: four DIFFERENT shot cameras,
+ * recorded by name in the layout so gates can fail on a shared rig).
+ * - broadcast (cover, Da Lat): elevated broadcast, tilted just enough to
+ *   reveal the hall facade + LED board behind the far boards; moving
+ *   stone/knot near frame centre, house right.
+ * - aim (Ha Noi): NEW low behind-the-thrower rig behind the hack looking
+ *   down the sheet; delivery thrower >=220px tall in the foreground,
+ *   hand on the hack stone, house + forecast cone at the far end.
+ *   Live aiming keeps the interactive hack rig as `aim-live`.
+ * - replay (Hue night): high near-top-down on the house, tilted
+ *   ~24 degrees from vertical, before/after ghosts readable.
+ * - cup (Hoi An): low hero angle on the trophy podium in the
+ *   foreground, red celebrating team behind the house.
  * House is the orthographic top-down PiP camera; see
  * house-cam-measures-cm-distances.js for its half-width.
  */
 export const CAMERA_RIGS = Object.freeze({
-  broadcast: Object.freeze({ type: 'perspective', pos: [33.2, 6.75, 5.65], target: [34, 0.45, -0.1], fov: 40.5 }),
-  aim: Object.freeze({ type: 'perspective', pos: [33.7, 6.4, 5.7], target: [35, 0.3, -0.3], fov: 39 }),
+  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [32.4, 6.0, 6.6], target: [34.3, 0.95, -0.45], fov: 42.5 }),
+  aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-3.8, 2.2, 1.8], target: [12, -0.7, -0.2], fov: 45 }),
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
-  replay: Object.freeze({ type: 'perspective', pos: [34, 6.85, 5.55], target: [34.8, 0.4, -0.1], fov: 39.5 }),
-  cup: Object.freeze({ type: 'perspective', pos: [33.5, 6.5, 6], target: [35, 0.3, -0.2], fov: 42 }),
+  replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [33.5, 11, 4.5], target: [35.4, 0, 0], fov: 38 }),
+  cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [27.2, 1.9, 9.0], target: [35.6, 1.1, 0.1], fov: 43 }),
   house: Object.freeze({
     type: 'orthographic',
     pos: [SHEET.teeX, 12, 0.001],
@@ -112,7 +117,7 @@ function perspectiveRig(id, existingCamera, aspect = FRAME_W / FRAME_H) {
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
   return {
-    id, name: id, type: def.type, camera,
+    id, name: def.label || id, type: def.type, camera,
     pos: def.pos.slice(), target: def.target.slice(), fov: def.fov,
   };
 }
@@ -127,7 +132,7 @@ export function broadcastCameraRig(existingCamera) {
   return perspectiveRig('broadcast', existingCamera);
 }
 
-/** Aim-screenshot camera: whole house + landing-forecast fan entering left. */
+/** Aim-screenshot camera: low behind the thrower, down the sheet to the house. */
 export function aimCameraRig(existingCamera) {
   return perspectiveRig('aim', existingCamera);
 }
@@ -148,12 +153,12 @@ export function throwerCameraRig(existingCamera) {
   return rig;
 }
 
-/** Replay camera beside the house, sheet left-to-right, collision centred. */
+/** Replay camera: high near-top-down on the house (~24deg from vertical). */
 export function replayCameraRig(existingCamera) {
   return perspectiveRig('replay', existingCamera);
 }
 
-/** Cup camera beside the house; trophy/players staged on or beside the ice. */
+/** Cup camera: low hero angle on the foreground trophy podium. */
 export function cupCameraRig(existingCamera) {
   return perspectiveRig('cup', existingCamera);
 }

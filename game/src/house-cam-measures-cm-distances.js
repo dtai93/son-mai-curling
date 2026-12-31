@@ -230,6 +230,27 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.fillText(label, cx, cy + 1);
   }
 
+  // Cm label chip at the midpoint of the shot-rock measure line, so
+  // the measurement reads on the line itself, not only in the footer.
+  if (measures.length) {
+    const m = measures[0];
+    const label = `${m.cm} cm`;
+    g.font = 'bold 15px system-ui, sans-serif';
+    const w = g.measureText(label).width + 16;
+    const cx = clamp((m.from.x + m.to.x) / 2, rect.x + w / 2 + 4, rect.x + rect.w - w / 2 - 4);
+    const cy = clamp((m.from.y + m.to.y) / 2 - 14, rect.y + 40, rect.y + rect.h - 72);
+    roundedRectPath(g, cx - w / 2, cy - 11, w, 22, 11);
+    g.fillStyle = 'rgba(255,248,236,0.95)';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = TEAM_COLOURS[nearest[0].team] || PALETTE.gold;
+    g.stroke();
+    g.fillStyle = '#2B1B12';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, cx, cy + 1);
+  }
+
   // Title pill, top-left inside the frame.
   if (title) {
     fitFont(g, title, 17, rect.w - 40);

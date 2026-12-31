@@ -315,33 +315,36 @@ function skeleton(pose, phaseAngle) {
     };
   }
   if (pose === 'sweeping') {
-    // Bent forward 45 degrees, both hands gripping the handle, brush
-    // head on the ice 0.95 m ahead of the root and swinging side to
-    // side by +-0.35 m; shoulders carry a base turn toward the broom
-    // plus a +-12 degree twist through the cycle, legs in a short
-    // alternating stride.
+    // Real brushing pose (3D FIX2 D): knees bent (hips dropped, knees
+    // pushed forward), torso leaning ~34 degrees into the broom, both
+    // hands gripping the handle, brush head on the ice 0.95 m ahead
+    // swinging side to side; shoulders twist through the cycle and
+    // the grip pushes/pulls along the handle so the arms alternate.
+    // The two sweepers run half a cycle apart (see desiredCast), so
+    // one brushes left while the other brushes right.
     const swing = Math.sin(phaseAngle);
     const off = swing * SWEEP_SWING;
     const brush = v(0.95, 0.037, off);
-    const dir = v(-0.48, 0.877, -off * 0.45).normalize();
-    const stride = Math.cos(phaseAngle) * 0.22;
+    const dir = v(-0.52, 0.85, -off * 0.5).normalize();
+    const stride = Math.cos(phaseAngle) * 0.20;
+    const push = swing * 0.07; // hands slide along the handle
     return {
-      hip: v(0.02, 0.86, 0), pitch: 45, twist: -32 + swing * 12, headTwist: swing * 6,
+      hip: v(0.04, 0.83, 0), pitch: 34, twist: -30 + swing * 14, headTwist: swing * 6,
       legs: {
-        left: { hip: v(0, 0.84, 0.087), knee: v(stride * 0.5 + 0.08, 0.46, 0.1), ankle: v(stride, 0.08, 0.1), footAngle: 0, footPitch: 0, slider: false },
-        right: { hip: v(0, 0.84, -0.087), knee: v(-stride * 0.5 + 0.08, 0.46, -0.1), ankle: v(-stride, 0.08, -0.1), footAngle: 0, footPitch: 0, slider: false },
+        left: { hip: v(0.02, 0.81, 0.09), knee: v(stride * 0.5 + 0.20, 0.44, 0.11), ankle: v(stride, 0.08, 0.11), footAngle: 0, footPitch: 0, slider: false },
+        right: { hip: v(0.02, 0.81, -0.09), knee: v(-stride * 0.5 + 0.20, 0.44, -0.11), ankle: v(-stride, 0.08, -0.11), footAngle: 0, footPitch: 0, slider: false },
       },
       arms: {
-        left: { hand: brush.clone().addScaledVector(dir, 1.16) },
-        right: { hand: brush.clone().addScaledVector(dir, 0.88) },
+        left: { hand: brush.clone().addScaledVector(dir, 1.14 + push) },
+        right: { hand: brush.clone().addScaledVector(dir, 0.86 - push) },
       },
       broom: { brush, dir },
     };
   }
   if (pose === 'pointing') {
-    // Skip upright, weight on the left leg, right arm extended
-    // forward and slightly down pointing at the target, broom planted
-    // vertically in the left hand with the brush head on the ice.
+    // Skip upright, weight on the left leg, right arm raised and
+    // extended pointing at the target spot, broom planted vertically
+    // in the left hand with the brush head on the ice (cover read).
     const brush = v(0.28, 0.037, 0.38);
     const dir = v(-0.03, 1, -0.015).normalize();
     return {
@@ -352,7 +355,7 @@ function skeleton(pose, phaseAngle) {
       },
       arms: {
         left: { hand: brush.clone().addScaledVector(dir, 0.92) },
-        right: { elbow: v(0.3, 1.3, -0.19), hand: v(0.56, 1.16, -0.2) },
+        right: { elbow: v(0.34, 1.40, -0.20), hand: v(0.66, 1.30, -0.20) },
       },
       broom: { brush, dir },
     };
@@ -520,7 +523,7 @@ function desiredCast(state) {
     const side = { x: -Math.sin(angle), z: Math.cos(angle) };
     const basePhase = sweepPhaseAngle(state);
     [1, -1].forEach((sign, slot) => {
-      const phaseAngle = basePhase + slot * 1.2;
+      const phaseAngle = basePhase + slot * Math.PI; // sweepers brush in alternation
       const off = Math.sin(phaseAngle) * SWEEP_SWING;
       // Beside and slightly behind the stone so the brush (0.95 m
       // ahead of the root) lands ahead of the stone; step further out

@@ -1,16 +1,17 @@
-/** Clean 3D HUD overlay: lacquer scoreboard bar, cover story banner, horizontal call strip (three plans, KHÓI read, win graph) above the hint bar, swept/inlay or single replay legend, replay commentator bubble and one-row hint bar. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
+/** Clean 3D HUD overlay (3D FIX2 C): broadcast score bug (two team colour blocks, big score digits, end + hammer) in a slim top bar, cover story banner, ONE-row call strip (three plans name + big %, KHÓI read, small win graph) above the hint bar, one-row swept/inlay or replay legend, replay commentator bubble and one-row hint bar. Top bar 48 + call strip 52 + hint bar 44 = 144 px = 18% of the 800 px frame. The per-end row lives inside the House Cam PiP, not on the cover. Minimum text 14 px. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
 export { drawHud3D, coveredArea };
 
 export const HUD_LAYOUT = Object.freeze({
   frame: Object.freeze({ w: 1280, h: 800 }),
   grid: 8,
-  topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 52 }),
-  banner: Object.freeze({ y: 60, h: 40, minW: 440, maxW: 640 }),
+  topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 48 }),
+  banner: Object.freeze({ y: 56, h: 36, minW: 440, maxW: 640 }),
   pip: Object.freeze({ x: 984, y: 64, w: 280, h: 180 }),
-  // Horizontal strip just above the hint bar: x 8..1272, height 88.
-  callCard: Object.freeze({ x: 8, y: 668, w: 1264, h: 80, alpha: 0.94 }),
-  legend: Object.freeze({ x: 12, w: 308, wInlays: 392, wReplay: 472, h: 40, hInlays: 64, bottomGap: 8 }),
+  // One-row strip just above the hint bar: x 8..1272, height 52.
+  // 48 (top) + 52 (call) + 44 (hint) = 144 px = 18% of frame height.
+  callCard: Object.freeze({ x: 8, y: 700, w: 1264, h: 52, alpha: 0.94 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, bottomGap: 8 }),
   bubble: Object.freeze({ x: 12, y: 64, w: 284, h: 88 }),
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
@@ -421,7 +422,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     const y = stripTop - HUD_LAYOUT.legend.bottomGap - h;
     // Prefer the stands/LED band at the top (non-ice) so the legend does
     // not eat actual ice; fall back to above the call strip.
-    const topY = isCover ? 108 : isReplay ? 160 : 112;
+    const topY = isCover ? 100 : isReplay ? 160 : 112;
     const topX = shot === 'aim' ? 444 : HUD_LAYOUT.legend.x;
     const placed = placeClear([
       { x: topX, y: topY, w, h },
@@ -499,54 +500,88 @@ function drawHud3D(g, state = {}, opts = {}) {
 
   g.save();
   try {
-    // --- Top scoreboard bar ---
-    g.fillStyle = C.lacquer;
-    g.fillRect(0, 0, 1280, 52);
+    // --- Top score bug: two team colour blocks, big digits, end, hammer ---
+    g.fillStyle = C.lacquerDark;
+    g.fillRect(0, 0, 1280, 48);
     g.fillStyle = C.gold;
-    g.fillRect(0, 50, 1280, 2);
+    g.fillRect(0, 46, 1280, 2);
 
-    text(g, 'SƠN MÀI CURLING', 16, 26, HUD_LAYOUT.fonts.top, C.goldBright, 'left', 800);
+    text(g, 'SƠN MÀI CURLING', 16, 21, 20, C.goldBright, 'left', 800, 250);
     if (hall.name) {
       const label = hall.name.toUpperCase();
       setFont(g, 16, 800);
       const bw = Math.min(300, g.measureText(label).width + 20);
-      roundRectPath(g, 16, 31, bw, 18, 9);
+      roundRectPath(g, 16, 26, bw, 18, 9);
       g.fillStyle = 'rgba(201,162,39,0.22)';
       g.fill();
       g.lineWidth = 1;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, label, 26, 45, 16, C.ivory, 'left', 800, bw - 16);
+      text(g, label, 26, 40, 16, C.goldBright, 'left', 800, bw - 16);
     }
 
-    const lead = totals.hong === totals.bach
-      ? `TIED ${totals.hong}–${totals.bach}`
-      : totals.hong > totals.bach ? `HỒNG +${totals.hong - totals.bach}` : `BẠCH +${totals.bach - totals.hong}`;
-    text(g, `HỒNG HẠC ${totals.hong} — ${totals.bach} BẠCH NGỌC`, 640, 25, 22, C.ivory, 'center', 800);
-    const endLabel = `END ${end} · ${lead}`;
-    if (rows) {
-      setFont(g, 16, 800);
-      const labelW = g.measureText(endLabel).width;
-      const cellW = 44;
-      const startX = 640 - (labelW + 16 + cellW * 8) / 2;
-      text(g, endLabel, startX, 46, 16, C.goldBright, 'left', 800);
+    const hammerBach = String(state.hammer || 'hong').toLowerCase().startsWith('b');
+    // Centred bug x 400..880: HỒNG HẠC block | digit digit | BẠCH NGỌC block.
+    // A gold dot marks the hammer team; END pill sits right of the bug.
+    const bugY = 5;
+    const bugH = 38;
+    roundRectPath(g, 400, bugY, 238, bugH, 8);
+    g.fillStyle = '#C81E3A';
+    g.fill();
+    roundRectPath(g, 642, bugY, 238, bugH, 8);
+    g.fillStyle = '#0E7C6B';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = C.gold;
+    roundRectPath(g, 400, bugY, 480, bugH, 8);
+    g.stroke();
+    text(g, 'HỒNG HẠC', 416, bugY + 28, 23, C.goldBright, 'left', 800, 140);
+    text(g, String(totals.hong), 624, bugY + 30, 32, '#FFFFFF', 'right', 800);
+    text(g, String(totals.bach), 656, bugY + 30, 32, '#FFFFFF', 'left', 800);
+    text(g, 'BẠCH NGỌC', 864, bugY + 28, 23, C.goldBright, 'right', 800, 140);
+    g.beginPath();
+    g.arc(hammerBach ? 852 : 428, bugY + 10, 5, 0, Math.PI * 2);
+    g.fillStyle = C.goldBright;
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = '#2B1B12';
+    g.stroke();
+    roundRectPath(g, 892, 10, 96, 28, 8);
+    g.fillStyle = 'rgba(201,162,39,0.25)';
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = C.gold;
+    g.stroke();
+    text(g, `END ${end}`, 940, 30, 20, C.goldBright, 'center', 800, 88);
+
+    const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
+    text(g, `HAMMER: ${hammerName}`, 1264, 21, 19, C.goldBright, 'right', 800);
+    text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 41, 16, C.goldBright, 'right', 700);
+
+    // --- Per-end row inside the House Cam PiP (not on the cover) ---
+    if (pipRect && rows) {
+      const ex = pipRect.x + 8;
+      const ey = pipRect.y + pipRect.h - 60;
+      const ew = pipRect.w - 16;
+      roundRectPath(g, ex, ey, ew, 22, 8);
+      g.fillStyle = 'rgba(58,16,12,0.88)';
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = C.gold;
+      g.stroke();
+      text(g, 'ENDS', ex + 8, ey + 16, 14, C.goldBright, 'left', 800, 40);
+      const cellW = (ew - 48) / 8;
       for (let i = 0; i < 8; i++) {
-        const cx = startX + labelW + 16 + i * cellW + cellW / 2;
+        const cx = ex + 48 + i * cellW + cellW / 2;
         const r = rows[i];
-        text(g, r ? `${r.hong}–${r.bach}` : '·', cx, 46, 16,
-          i + 1 === end ? C.goldBright : 'rgba(255,248,236,0.75)', 'center', 700);
+        text(g, r ? `${r.hong}–${r.bach}` : '·', cx, ey + 16, 14,
+          i + 1 === end ? C.goldBright : 'rgba(255,248,236,0.85)', 'center', 700, cellW);
         if (i + 1 === end) {
           g.fillStyle = C.gold;
-          g.fillRect(cx - 14, 48, 28, 2);
+          g.fillRect(cx - 10, ey + 19, 20, 2);
         }
       }
-    } else {
-      text(g, endLabel, 640, 46, 16, C.goldBright, 'center', 800);
     }
-
-    const hammerName = String(state.hammer || 'hong').toLowerCase().startsWith('b') ? 'BẠCH' : 'HỒNG';
-    text(g, `HAMMER: ${hammerName}`, 1264, 25, HUD_LAYOUT.fonts.topSmall, C.goldBright, 'right', 800);
-    text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 46, 16, C.ivory, 'right', 700);
 
     // --- Cover story banner ---
     if (bannerRect) {
@@ -556,7 +591,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 2;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 28, 22, C.ivory, 'center', 800, bannerRect.w - 32);
+      text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 32);
     }
 
     // --- Horizontal call strip: three plans, KHÓI read, win graph ---
@@ -569,51 +604,45 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
 
+      // One row only: plan name + big %, KHÓI read, small win graph.
       const planW = 240;
       plans.forEach((plan, i) => {
         const px = x + 8 + i * (planW + 8);
         if (plan.selected) {
-          roundRectPath(g, px, y + 6, planW, h - 12, 8);
+          roundRectPath(g, px, y + 5, planW, h - 10, 8);
           g.fillStyle = 'rgba(201,162,39,0.22)';
           g.fill();
           g.fillStyle = C.goldBright;
-          g.fillRect(px, y + 6, 5, h - 12);
+          g.fillRect(px, y + 5, 5, h - 10);
         }
-        text(g, plan.name, px + 12, y + 32, 20,
-          plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 84);
-        text(g, `${plan.win}%`, px + planW - 10, y + 34, 28,
+        text(g, plan.name, px + 14, y + 35, 20,
+          plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 104);
+        text(g, `${plan.win}%`, px + planW - 10, y + 38, 32,
           plan.selected ? C.goldBright : C.ivory, 'right', 800);
-        const detail = [plan.summary, plan.forecast].filter(Boolean).join(' · ');
-        wrapLines(g, detail, 16, 600, planW - 22, 2).forEach((line, li) => {
-          text(g, line, px + 12, y + 52 + li * 19, 16,
-            'rgba(255,248,236,0.88)', 'left', 600, planW - 22);
-        });
       });
 
       const divider = (dx) => {
         g.strokeStyle = 'rgba(201,162,39,0.55)';
         g.lineWidth = 1.5;
         g.beginPath();
-        g.moveTo(dx, y + 10);
-        g.lineTo(dx, y + h - 10);
+        g.moveTo(dx, y + 8);
+        g.lineTo(dx, y + h - 8);
         g.stroke();
       };
       divider(x + 756);
       divider(x + 1016);
 
       const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-      text(g, `${rivalName} READS YOU`, x + 768, y + 30, 18, C.goldBright, 'left', 800, 236);
-      wrapLines(g, rivalLineOf(state), 17, 600, 236, 2).forEach((line, li) => {
-        text(g, line, x + 768, y + 52 + li * 20, 17, C.ivory, 'left', 600, 236);
-      });
+      text(g, `${rivalName} READS YOU`, x + 768, y + 23, 17, C.goldBright, 'left', 800, 236);
+      text(g, rivalLineOf(state), x + 768, y + 44, 16, C.ivory, 'left', 600, 236);
 
-      text(g, 'WIN % BY END', x + 1028, y + 28, 17, C.goldBright, 'left', 800);
-      text(g, `${winPct}%`, x + w - 12, y + 28, 20, C.goldBright, 'right', 800);
+      text(g, 'WIN % BY END', x + 1028, y + 21, 16, C.goldBright, 'left', 800, 150);
+      text(g, `${winPct}%`, x + w - 12, y + 22, 20, C.goldBright, 'right', 800);
       const values = winSeriesOf(state, rows, winPct);
       const plotX = x + 1032;
-      const plotY = y + 34;
+      const plotY = y + 26;
       const plotW = 216;
-      const plotH = 34;
+      const plotH = 20;
       g.strokeStyle = 'rgba(255,248,236,0.35)';
       g.lineWidth = 1;
       g.beginPath();
@@ -659,38 +688,44 @@ function drawHud3D(g, state = {}, opts = {}) {
         g.lineWidth = 2;
         g.strokeStyle = C.gold;
         g.stroke();
-        text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 70, y + 27, 18,
+        text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 70, y + 24, 18,
           C.ivory, 'left', 700, w - 82);
       } else {
-        const ly = y + 27;
+        // One row: swept / unswept samples, then pearl / eggshell
+        // inlay swatches with their legend chip text.
+        const ly = y + 24;
         g.strokeStyle = C.goldBright;
         g.lineWidth = 4;
         g.beginPath();
         g.moveTo(x + 12, ly - 6);
-        g.lineTo(x + 46, ly - 6);
+        g.lineTo(x + 42, ly - 6);
         g.stroke();
-        text(g, 'SWEPT', x + 54, ly, 20, C.ivory, 'left', 800);
+        text(g, 'SWEPT', x + 50, ly, 20, C.ivory, 'left', 800);
         g.strokeStyle = C.ivory;
         g.lineWidth = 3;
         g.setLineDash([6, 5]);
         g.beginPath();
-        g.moveTo(x + 150, ly - 6);
-        g.lineTo(x + 184, ly - 6);
+        g.moveTo(x + 132, ly - 6);
+        g.lineTo(x + 162, ly - 6);
         g.stroke();
         g.setLineDash([]);
-        text(g, 'UNSWEPT', x + 192, ly, 20, C.ivory, 'left', 800);
+        text(g, 'UNSWEPT', x + 170, ly, 20, C.ivory, 'left', 800);
         if (hasInlays) {
-          // Pearl / eggshell swatches beside the inlay legend line.
           g.beginPath();
-          g.ellipse(x + 22, y + 50, 11, 6, -0.4, 0, Math.PI * 2);
-          g.fillStyle = '#F6D9E8';
+          g.ellipse(x + 282, y + 18, 12, 7, -0.4, 0, Math.PI * 2);
+          g.fillStyle = '#F2A9C8';
           g.fill();
+          g.lineWidth = 2;
+          g.strokeStyle = C.gold;
+          g.stroke();
           g.beginPath();
-          g.ellipse(x + 48, y + 50, 11, 6, 0.4, 0, Math.PI * 2);
-          g.fillStyle = '#FFF3D6';
+          g.ellipse(x + 310, y + 18, 12, 7, 0.4, 0, Math.PI * 2);
+          g.fillStyle = '#F7E3B0';
           g.fill();
-          text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 68, y + 56, 18,
-            C.goldBright, 'left', 700, w - 80);
+          g.strokeStyle = '#B3261E';
+          g.stroke();
+          text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 330, ly, 18,
+            C.goldBright, 'left', 700, w - 332);
         }
       }
     }

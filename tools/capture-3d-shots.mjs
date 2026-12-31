@@ -19,6 +19,15 @@ const FRAME_W = 1280;
 const FRAME_H = 800;
 const QUALITY_HI = 100; // spec sec9: as high as possible under the byte cap
 const QUALITY_LO = 60;
+// FIX2 E: four DIFFERENT named camera rigs, one per shot. A duplicate
+// rig name across shots fails capture (checked in capturePass), and a
+// shot recorded on any other rig fails validateLayout.
+const CAMERA_NAMES = {
+  cover: 'broadcast-dalat',
+  aim: 'behind-thrower-hanoi',
+  replay: 'house-topdown-hue',
+  cup: 'podium-hero-hoian',
+};
 
 // Windows paths: import.meta.url gives /E:/... on win32, so strip the
 // leading slash before the drive letter (same handling as playthrough.mjs).
@@ -203,6 +212,7 @@ function validateLayout(shot, layout) {
   if (!Array.isArray(cam.pos) || cam.pos.length !== 3) bad('camera.pos');
   if (!Array.isArray(cam.target) || cam.target.length !== 3) bad('camera.target');
   if (typeof cam.fov !== 'number') bad('camera.fov');
+  if (cam.name !== CAMERA_NAMES[shot]) bad(`camera.name ${cam.name} want ${CAMERA_NAMES[shot]}`);
   for (const key of ['ice', 'house']) {
     const part = layout[key] || {};
     if (!Array.isArray(part.polygon) || part.polygon.length < 3) bad(`${key}.polygon`);
@@ -232,13 +242,34 @@ function validateLayout(shot, layout) {
   }
   const paths = layout.paths || {};
   if (!Array.isArray(paths.sweptPoints) || !Array.isArray(paths.unsweptPoints)) bad('paths swept/unswept points');
-  if ((shot === 'cover' || shot === 'replay')) {
+  // FIX2 A/E: House Cam top-right on cover/aim/replay; the aim thrower
+  // inset is gone (thrower is big in the behind-hack main view).
+  if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
     if (!rect || rect.x !== 984 || rect.y !== 64 || rect.w !== 280 || rect.h !== 180) bad('pip rect 984,64 280x180');
-  } else if (!('pip' in layout)) bad('pip');
+    if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
+  } else if (layout.pip) bad('pip present on cup');
+  if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');
   if (shot === 'aim') {
-    const r = layout.throwerPip || {};
-    if (r.x !== 12 || r.y !== 64 || r.w !== 260 || r.h !== 170) bad('thrower pip 12,64 260x170');
+    const fc = layout.forecast || {};
+    if (fc.kind !== 'gradient-cone') bad(`forecast kind ${fc.kind} want gradient-cone`);
+    if (!Number.isFinite(fc.inHousePct) || fc.inHousePct < 0 || fc.inHousePct > 100) bad('forecast inHousePct');
+    if (typeof fc.label !== 'string' || !fc.label.includes(`${fc.inHousePct}% IN HOUSE`)) bad('forecast label % IN HOUSE');
+    if (!fc.mean || !Number.isFinite(fc.mean.x) || !Number.isFinite(fc.mean.y)) bad('forecast mean');
+    if (!layout.staging || !(layout.staging.forecastPoints > 2)) bad('staging forecastPoints >2 (cone spine)');
+    const thrower = (layout.people || []).find((person) => person.role === 'thrower');
+    if (!thrower || thrower.offFrame || !(thrower.screenHeightPx >= 220)) {
+      bad(`aim thrower height ${thrower && thrower.screenHeightPx} want >=220 in frame`);
+    }
+  }
+  if (shot === 'cup') {
+    const tb = layout.trophy && layout.trophy.bbox;
+    if (!tb || !(tb.w > 0) || !(tb.h > 0) || tb.x < 0 || tb.y < 0
+      || tb.x + tb.w > FRAME_W || tb.y + tb.h > FRAME_H) bad('trophy bbox fully in frame');
+  }
+  const led = layout.ledBoard || {};
+  if (led.heightM !== 0.5 || typeof led.text !== 'string' || !led.text.includes('CURLING')) {
+    bad('ledBoard 0.5m scrolling board');
   }
   const uiNames = (layout.ui || []).map((rect) => rect.name);
   for (const name of ['scoreboard', 'hint-bar']) {
@@ -321,6 +352,10 @@ async function capturePass(gamePort) {
     const { buffer, quality } = await captureJpeg(shot);
     if (pageErrors.length) throw new Error(`shot ${shot} console error: ${pageErrors[0]}`);
     results.set(id, { buffer, quality, layout, hash: sha256(buffer) });
+  }
+  const names = [...results.values()].map((r) => r.layout.camera && r.layout.camera.name);
+  if (new Set(names).size !== names.length) {
+    throw new Error(`duplicate camera rig across shots: ${names.join(', ')}`);
   }
   return results;
 }

@@ -108,13 +108,16 @@ function buildDeck() {
 }
 
 function buildIce() {
+  // Saturated blue-white ice with a fine pebble grain (3D FIX2 D):
+  // smooth shading only, no flat/polygonal light patches; the same
+  // grain doubles as a subtle bump so the pebble catches the light.
   const tex = canvasTexture(512, 128, (ctx, w, h) => {
     const rand = mulberry32(987654321);
-    ctx.fillStyle = '#EAF4FB';
+    ctx.fillStyle = '#CFE9FA';
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 5200; i++) {
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(214,232,245,0.55)' : 'rgba(255,255,255,0.6)';
-      const r = 0.6 + rand() * 1.7;
+    for (let i = 0; i < 9000; i++) {
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(140,195,235,0.50)' : 'rgba(255,255,255,0.75)';
+      const r = 0.5 + rand() * 1.3;
       ctx.beginPath();
       ctx.arc(rand() * w, rand() * h, r, 0, Math.PI * 2);
       ctx.fill();
@@ -126,7 +129,9 @@ function buildIce() {
   }
   const ice = new THREE.Mesh(
     new THREE.PlaneGeometry(ICE_LEN, ICE_HALF * 2),
-    std('#EAF4FB', 0.32, tex ? { map: tex } : {}),
+    std('#FFFFFF', 0.22, tex
+      ? { map: tex, bumpMap: tex, bumpScale: 0.35, flatShading: false }
+      : { flatShading: false }),
   );
   ice.rotation.x = -Math.PI / 2;
   ice.position.set(ICE_CX, 0, 0);
@@ -163,12 +168,12 @@ function buildMarkings() {
   for (const x of [SHEET.nearHogX, SHEET.hogX]) {
     g.add(flatStrip(0.12, across, x, 0, 0.0015, '#D7263D'));
   }
-  // Tee lines (blue) and back lines (ink), both ends.
+  // Tee lines (thin saturated blue) and back lines (blue-grey), both ends.
   for (const x of [SHEET.teeX, NEAR_TEE_X]) {
-    g.add(flatStrip(0.05, across, x, 0, 0.0045, PALETTE.houseBlue));
+    g.add(flatStrip(0.04, across, x, 0, 0.0045, '#1E6FE8'));
   }
-  g.add(flatStrip(0.05, across, SHEET.backX, 0, 0.0015, PALETTE.ink));
-  g.add(flatStrip(0.05, across, NEAR_TEE_X - (SHEET.backX - SHEET.teeX), 0, 0.0015, PALETTE.ink));
+  g.add(flatStrip(0.04, across, SHEET.backX, 0, 0.0015, '#3E6FA8'));
+  g.add(flatStrip(0.04, across, NEAR_TEE_X - (SHEET.backX - SHEET.teeX), 0, 0.0015, '#3E6FA8'));
 
   // Hack marks: two footholds straddling the centre line at the delivery end,
   // mirrored at the far end for symmetry.
@@ -195,7 +200,8 @@ function buildHouse(teeX) {
     [SHEET.buttonR, PALETTE.houseWhite, 0.005],
   ];
   for (const [r, color, y] of rings) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 64), std(color, 0.45));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 96),
+      std(color, 0.3, { emissive: color, emissiveIntensity: 0.16, flatShading: false }));
     disc.rotation.x = -Math.PI / 2;
     disc.position.set(teeX, y, 0);
     disc.receiveShadow = true;
@@ -372,7 +378,7 @@ function buildSecondSheet() {
   const cz = 7.1;
   const border = flatStrip(46.5, 6.6, ICE_CX, cz, -0.008, '#7A1712');
   g.add(border);
-  const ice = flatStrip(ICE_LEN, ICE_HALF * 2, ICE_CX, cz, -0.002, '#DCEEF8');
+  const ice = flatStrip(ICE_LEN, ICE_HALF * 2, ICE_CX, cz, -0.002, '#C4E2F7');
   ice.name = 'second-ice';
   g.add(ice);
   for (const s of [-1, 1]) {
