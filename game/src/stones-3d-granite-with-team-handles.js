@@ -159,29 +159,34 @@ function parts() {
   return shared;
 }
 
-function teamMaterial(team) {
+function teamMaterial(team, handleColour) {
   const p = parts();
-  if (!p.teamMats[team]) {
-    p.teamMats[team] = new THREE.MeshPhysicalMaterial({
-      color: TEAM_COLOURS[team] || TEAM_COLOURS.hong,
+  // FIX2 F6: Hong handle colour comes from the equipped shop cosmetic;
+  // Bach keeps the team jade. Materials cache per colour.
+  const colour = (team === 'hong' && handleColour) || TEAM_COLOURS[team] || TEAM_COLOURS.hong;
+  const key = `${team}:${colour}`;
+  if (!p.teamMats[key]) {
+    p.teamMats[key] = new THREE.MeshPhysicalMaterial({
+      color: colour,
       roughness: 0.22,
       metalness: 0.05,
-      clearcoat: 1, // glossy team handle with a bright highlight
+      clearcoat: 1, // glossy handle with a bright highlight
       clearcoatRoughness: 0.10,
-      emissive: TEAM_COLOURS[team] || TEAM_COLOURS.hong,
+      emissive: colour,
       emissiveIntensity: 0.10,
     });
   }
-  return p.teamMats[team];
+  return p.teamMats[key];
 }
 
 /** One stone group, origin at the ice under its centre, handle along +X. */
-function createStoneMesh(team) {
+function createStoneMesh(team, handleColour) {
   const p = parts();
-  const mat = teamMaterial(team);
+  const mat = teamMaterial(team, handleColour);
   const stone = new THREE.Group();
   stone.name = `stone-${team}`;
   stone.userData.team = team;
+  stone.userData.handleColour = (team === 'hong' && handleColour) || TEAM_COLOURS[team];
 
   const body = new THREE.Mesh(p.bodyGeo, p.granite);
   const band = new THREE.Mesh(p.bandGeo, p.band);
@@ -287,7 +292,7 @@ function createStoneMesh(team) {
  * handle rotation follows stone.rot / stone.angle / stone.rotation when present.
  * Meshes are pooled in poolMap (keyed by stone.id, else index) and reused.
  */
-function syncStoneMeshes(group, stones, poolMap) {
+function syncStoneMeshes(group, stones, poolMap, cosmetics) {
   const pool = poolMap || new Map();
   const seen = new Set();
   const list = stones || [];
@@ -295,9 +300,12 @@ function syncStoneMeshes(group, stones, poolMap) {
     const key = stone && stone.id !== undefined ? stone.id : index;
     seen.add(key);
     let mesh = pool.get(key);
-    if (!mesh || mesh.userData.team !== stone.team) {
+    const handleColour = cosmetics && cosmetics.handle ? cosmetics.handle.color : null;
+    if (!mesh || mesh.userData.team !== stone.team
+      || (stone.team === 'hong' && handleColour
+        && mesh.userData.handleColour !== handleColour)) {
       if (mesh) group.remove(mesh);
-      mesh = createStoneMesh(stone.team);
+      mesh = createStoneMesh(stone.team, handleColour);
       pool.set(key, mesh);
       group.add(mesh);
     }

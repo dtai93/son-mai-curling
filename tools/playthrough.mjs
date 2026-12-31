@@ -47,6 +47,14 @@ import {
   multicamSegmentAt, noteMulticamImpact, setMulticamCursor,
 } from '../game/src/replay-multicam-slowmo.js';
 import { startShotReplay, stepShotReplay, stopShotReplay } from '../game/src/replay.js';
+import {
+  SHOP_ITEMS, SHOP_PANEL_RECT, awardMatchReward, buyOrEquip,
+  cosmeticsForState, ensureShop, shopSummary,
+} from '../game/src/li-xi-shop-cosmetics.js';
+import {
+  claimDailyReward, dailyChallengeForDate, ensureDaily, recordDailyShot,
+} from '../game/src/daily-challenge-seeded.js';
+import { broomById } from '../game/src/data-skips.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
@@ -58,6 +66,7 @@ assertSkipAbilityCards();
 assertIceReportHallWeather();
 assertMomentumCrowdRoar();
 assertReplayMulticamSlowmo();
+assertLiXiShopDaily();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -559,6 +568,117 @@ function assertReplayMulticamSlowmo() {
     plan: plan.map((seg) => `${seg.label} ${seg.from}-${seg.to} ${seg.seconds}s`),
     totalSeconds: Number(totalSeconds.toFixed(2)),
     switches: seen.join('>'), drawArrival: arrival,
+  }));
+}
+
+/**
+ * FIX2 F6: li xi shop + daily seeded challenge. Match rewards earn
+ * currency, buying deducts and equips (broom head = real sweep rig,
+ * jacket pattern + handle colour resolve for the 3D models), daily
+ * seed is deterministic with a real goal/reward tracked from shots.
+ */
+function assertLiXiShopDaily() {
+  const kinds = ['broom', 'jacket', 'handle'].map((kind) =>
+    SHOP_ITEMS.filter((item) => item.kind === kind));
+  if (SHOP_ITEMS.length !== 9 || kinds.some((row) => row.length !== 3))
+    throw new Error('shop catalogue ' + SHOP_ITEMS.length + ' want 3 broom + 3 jacket + 3 handle');
+  if (SHOP_PANEL_RECT.w > 360 || SHOP_PANEL_RECT.h > 300)
+    throw new Error('shop panel ' + JSON.stringify(SHOP_PANEL_RECT) + ' want <=360x300 (G)');
+  // Broom heads are the real sweep rigs with distinct trade-offs.
+  const rigs = kinds[0].map((item) => broomById(item.equipId));
+  if (rigs[0].laneBoost <= 1.1 || rigs[1].carryBoost <= 1.1 || rigs[2].curlHold <= 1.1)
+    throw new Error('broom rigs ' + JSON.stringify(rigs) + ' want lane/carry/curl trade-offs');
+  // Earn: win reward with breakdown, once per match; loss pays less.
+  const state = { human: 'hong', mode: 'ai', totals: { hong: 7, bach: 4 } };
+  ensureShop(state);
+  const startBalance = state.liXi.balance;
+  const reward = awardMatchReward(state, { winner: 'hong', hong: 7, bach: 4 });
+  if (reward.total !== 165 || reward.base !== 150 || reward.marginBonus !== 15
+    || state.liXi.balance !== startBalance + 165 || state.liXi.earned !== 165)
+    throw new Error('win reward ' + JSON.stringify(reward) + ' balance ' + state.liXi.balance);
+  const again = awardMatchReward(state, { winner: 'hong', hong: 7, bach: 4 });
+  if (again.total !== 165 || state.liXi.balance !== startBalance + 165)
+    throw new Error('match reward paid twice');
+  const loser = { human: 'hong', mode: 'ai', totals: { hong: 3, bach: 8 } };
+  const lossReward = awardMatchReward(loser, { winner: 'bach', hong: 3, bach: 8 });
+  if (!(lossReward.total < reward.total && lossReward.base === 60))
+    throw new Error('loss reward ' + JSON.stringify(lossReward));
+  // Spend: insufficient funds change nothing; a buy deducts + equips.
+  const poor = { human: 'hong' };
+  ensureShop(poor);
+  const denied = buyOrEquip(poor, 'broom-jade');
+  if (denied.ok || denied.reason !== 'insufficient'
+    || poor.liXi.balance !== startBalance || poor.liXi.owned.length !== 3)
+    throw new Error('insufficient buy ' + JSON.stringify(denied));
+  const bought = buyOrEquip(state, 'broom-bamboo');
+  if (!bought.ok || !bought.bought || state.liXi.balance !== startBalance + 165 - 140
+    || state.liXi.spent !== 140 || state.broomStyleId !== 'bamboo'
+    || cosmeticsForState(state).broom.id !== 'bamboo')
+    throw new Error('buy bamboo ' + JSON.stringify(bought));
+  // Equip owned free, jacket pattern + handle colour resolve to models.
+  state.liXi.balance += 500;
+  buyOrEquip(state, 'jacket-jade-green');
+  buyOrEquip(state, 'handle-imperial-gold');
+  const cosmetics = cosmeticsForState(state);
+  if (cosmetics.jacket.id !== 'jade-green' || cosmetics.jacket.accent !== '#2EE6A8'
+    || cosmetics.handle.color !== '#F2C14E')
+    throw new Error('equipped cosmetics ' + JSON.stringify(cosmetics));
+  const spentBefore = state.liXi.spent;
+  const reequip = buyOrEquip(state, 'jacket-lacquer-red');
+  if (!reequip.ok || reequip.bought || state.liXi.spent !== spentBefore
+    || cosmeticsForState(state).jacket.id !== 'lacquer-red')
+    throw new Error('re-equip owned ' + JSON.stringify(reequip));
+  // Staged cup: wallet earned over 5 stage wins, 3 items bought+equipped.
+  const cup = buildShotScene('cup', 1);
+  const summary = shopSummary(cup);
+  if (summary.earned !== 1405 || summary.spent !== 540 || summary.balance !== 925
+    || summary.owned.length !== 6
+    || summary.equipped.broom !== 'jade'
+    || summary.equipped.jacket !== 'jade-green'
+    || summary.equipped.handle !== 'imperial-gold'
+    || cup.broomStyleId !== 'jade')
+    throw new Error('staged cup wallet ' + JSON.stringify(summary));
+  for (const shot of ['cover', 'aim', 'replay']) {
+    const scene = buildShotScene(shot, 1);
+    const c = cosmeticsForState(scene);
+    if (c.broom.id !== 'gold-leaf' || c.jacket.id !== 'lacquer-red' || c.handle.id !== 'ruby')
+      throw new Error(shot + ' cosmetics not starter kit ' + JSON.stringify(c));
+  }
+  // Daily: same date same challenge, dates vary, goal tracks real shots.
+  const d1 = dailyChallengeForDate('2027-01-01');
+  const d1again = dailyChallengeForDate('2027-01-01');
+  if (JSON.stringify(d1) !== JSON.stringify(d1again) || !d1.goal || !(d1.reward > 0))
+    throw new Error('daily not deterministic ' + JSON.stringify(d1));
+  const seen = new Set();
+  for (let day = 1; day <= 28; day++) {
+    const date = '2027-02-' + String(day).padStart(2, '0');
+    seen.add(dailyChallengeForDate(date).id);
+  }
+  if (seen.size < 4) throw new Error('daily variety ' + [...seen] + ' want >=4 goals in Feb');
+  const dailyState = { human: 'hong', dailyDate: '2027-01-01' };
+  const challenge = ensureDaily(dailyState);
+  const rivalShot = recordDailyShot(dailyState,
+    { team: 'bach', removed: 2, bestCm: 5, lying: true, guard: true, freezeGapCm: 1, rodeKnot: true });
+  if (rivalShot.gained !== 0 || challenge.progress !== 0)
+    throw new Error('rival shot counted toward daily');
+  const beforeBalance = ensureShop(dailyState).balance;
+  const goodShot = recordDailyShot(dailyState,
+    { team: 'hong', removed: 2, bestCm: 5, lying: true, guard: true, freezeGapCm: 1, rodeKnot: true });
+  if (!goodShot.completedNow || !challenge.complete)
+    throw new Error('daily goal not completed by qualifying shot ' + JSON.stringify(challenge));
+  const claim = claimDailyReward(dailyState);
+  const claimAgain = claimDailyReward(dailyState);
+  if (!claim.ok || claim.reward !== challenge.reward
+    || dailyState.liXi.balance !== beforeBalance + challenge.reward
+    || claimAgain.ok)
+    throw new Error('daily claim ' + JSON.stringify({ claim, claimAgain }));
+  console.log('LI_XI_SHOP_DAILY_OK', JSON.stringify({
+    items: SHOP_ITEMS.map((item) => item.id + ':' + item.price),
+    winReward: reward.total, lossReward: lossReward.total,
+    cupBalance: summary.balance, cupEarned: summary.earned, cupSpent: summary.spent,
+    equipped: summary.equipped,
+    daily: d1.date + ' ' + d1.short + ' +' + d1.reward,
+    dailyVarietyFeb: [...seen],
   }));
 }
 

@@ -6,6 +6,8 @@ import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
 import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
 import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
+import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cosmetics.js';
+import { ensureDaily } from './daily-challenge-seeded.js';
 
 export { drawHud3D, coveredArea };
 
@@ -642,6 +644,17 @@ function coveredArea(rects) {
   return area;
 }
 
+function shopOpts(state, totals, isCup) {
+  const modeNames = { quick: 'QUICK', cup: 'CUP', trial: 'TRIAL', hotseat: '2P' };
+  return {
+    totals,
+    endScores: isCup || state.phase === 'over' ? state.endScores : null,
+    daily: state.dailyChallenge || null,
+    modes: ['QUICK', 'CUP', 'TRIAL', '2P'],
+    activeMode: isCup ? 'CUP' : modeNames[state.gameMode] || 'QUICK',
+  };
+}
+
 /**
  * Draw the clean HUD on the 2D overlay canvas `g` (1280x800).
  * Call card is a horizontal strip x 8..1272, h 88, above the hint bar;
@@ -697,7 +710,10 @@ function drawHud3D(g, state = {}, opts = {}) {
     ? commentaryTextOf(state, opts) : '';
 
   // --- Geometry first, so the returned rects are exactly what is drawn. ---
-  const uiRects = [{ name: 'scoreboard', ...HUD_LAYOUT.topBar, opaque: 1 }];
+  // FIX2 F6/G: the cup celebration consolidates scoreboard + hint bar
+  // + final card into the banner, roster footer and ONE shop panel, so
+  // total opaque UI (incl. shop+daily+modes) stays <=26% of frame.
+  const uiRects = isCup ? [] : [{ name: 'scoreboard', ...HUD_LAYOUT.topBar, opaque: 1 }];
 
   let bannerRect = null;
   if (showBanner) {
@@ -767,6 +783,23 @@ function drawHud3D(g, state = {}, opts = {}) {
     };
     uiRects.push(multicamRect);
     noteBox('main', { ...multicamRect });
+  }
+
+  // FIX2 F6: li xi shop + daily + mode strip, ONE panel <=360x300.
+  // Cup shot always; live play when opened (S) or at match end.
+  const showShop = isCup || state.shopOpen || (!shot && state.phase === 'over');
+  let shopRect = null;
+  let shopInfo = null;
+  if (showShop) {
+    ensureShop(state);
+    ensureDaily(state);
+    shopRect = { name: 'li-xi-shop', ...SHOP_PANEL_RECT, opaque: 1 };
+    uiRects.push(shopRect);
+    if (isCup) {
+      // Final score + ends row live in the panel header (merged card).
+      uiRects.push({ name: 'final-scoreboard', x: SHOP_PANEL_RECT.x,
+        y: SHOP_PANEL_RECT.y, w: SHOP_PANEL_RECT.w, h: 52, opaque: 1 });
+    }
   }
 
   let callRect = null;
@@ -927,7 +960,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(rect);
   }
 
-  uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  if (!isCup) uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
 
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
   drawnTexts = [];
@@ -951,17 +984,28 @@ function drawHud3D(g, state = {}, opts = {}) {
     momentum: momentumInfo,
     replayMulticam: multicamInfo
       ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
+    liXiShop: shopInfo,
+    shopButtons: [],
     abilityCards: abilityRects.map((r) => ({
       name: r.name, kind: r.kind, team: r.team, skipId: r.skipId,
       ability: r.label, color: r.color, used: r.used, armed: r.armed,
       x: r.x, y: r.y, w: r.w, h: r.h, opaque: r.opaque,
     })),
   };
-  if (!g) return result;
+  if (!g) {
+    if (showShop) {
+      const panel = drawLiXiShopPanel(null, state, shopOpts(state, totals, isCup));
+      result.liXiShop = panel.info;
+      result.shopButtons = panel.buttons;
+    }
+    return result;
+  }
 
   g.save();
   try {
     // --- Top score bug: two team colour blocks, big digits, end, hammer ---
+    // (cup: banner + shop panel carry the score instead, F6/G budget)
+    if (!isCup) {
     g.fillStyle = C.lacquerDark;
     g.fillRect(0, 0, 1280, 48);
     g.fillStyle = C.gold;
@@ -1020,6 +1064,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
     // FIX2 F4 momentum bar (inside the bug, under the digits).
     if (momentumInfo) drawMomentumBar(g, momentum);
+    }
 
     // FIX3 item 3: no ENDS row inside the House Cam PiP. The score
     // bug above already shows the score; the PiP (drawn by
@@ -1296,8 +1341,19 @@ function drawHud3D(g, state = {}, opts = {}) {
     // --- FIX2 F2 aim decision: skip ability cards (icon + name) ---
     for (const rect of abilityRects) drawAbilityCard(g, rect, rect.entry, C);
 
-    // --- Bottom hint bar: one row (plain footer band on cup) ---
+    // --- FIX2 F6 shop panel (cup / live open / match end) ---
+    if (showShop) {
+      const panel = drawLiXiShopPanel(g, state, shopOpts(state, totals, isCup),
+        (label, tx, ty, size, color, align, maxW) => text(g, label, tx,
+          ty + size * 0.35, size, color, align, 800,
+          maxW == null ? Infinity : maxW));
+      result.liXiShop = panel.info;
+      result.shopButtons = panel.buttons;
+    }
+
+    // --- Bottom hint bar: one row (cup roster footer replaces it) ---
     const hy = HUD_LAYOUT.hintBar.y;
+    if (!isCup) {
     g.fillStyle = C.lacquerDark;
     g.fillRect(0, hy, 1280, 44);
     g.fillStyle = C.gold;
@@ -1343,6 +1399,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       text(g, abilityRects.length ? `RESURFACE×${resurfaces}` : `RESURFACE ×${resurfaces}`,
         1280 - 16 - pillW / 2, hy + 29, 18,
         resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
+    }
     }
   } finally {
     g.restore();

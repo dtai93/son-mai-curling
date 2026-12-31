@@ -18,6 +18,7 @@ import { buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT } fr
 import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-eight-calls.js';
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 import { crowdReactionFor } from './momentum-crowd-roar.js';
+import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
@@ -217,6 +218,9 @@ function layoutPeople(camera, people) {
       headDiameterM: person.headDiameterM,
       shoulderHeadRatio: person.shoulderM / person.headDiameterM,
       screenHeightPx: bbox ? bbox.h : 0,
+      jacketPattern: person.jacketPattern || null,
+      jacketAccent: person.jacketAccent || null,
+      broomHeadId: person.broomHeadId || null,
       offFrame, bbox, parts: offFrame ? {} : parts,
     };
   });
@@ -407,7 +411,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // Keep the stone mesh pool across frames (FIX2 F2): without it every
   // frame minted fresh meshes and a stale ability aura could never
   // switch off. syncStoneMeshes returns the pool map to hand back.
-  ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined);
+  ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined, cosmeticsForState(s));
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
@@ -530,8 +534,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
   let pip = null;
   // FIX2 A: House Cam top-right on cover/aim/replay; the aim thrower
   // inset is removed (the thrower is big in the main behind-hack view).
-  const showPip = s.shotName === 'cover' || s.shotName === 'aim'
-    || s.shotName === 'replay' || !s.shotName;
+  const showPip = (s.shotName === 'cover' || s.shotName === 'aim'
+    || s.shotName === 'replay' || !s.shotName)
+    && !s.shopOpen && s.phase !== 'over'; // F6 shop panel owns top-right
   const showThrowerPip = false;
   const renderPips = () => {
     if (showPip) {
@@ -662,6 +667,15 @@ function renderFrame3D(canvas, hudCanvas, state) {
       cam: { toWorld: (px) => [SHEET.hackX, clampAimY((px - 640) / 350)] },
     };
   }
+  // FIX2 F6: shop cells / daily row / mode strip are real tap targets.
+  if (hud.shopButtons && hud.shopButtons.length) {
+    const existing = (s.ui && s.ui.buttons) || [];
+    s.ui = {
+      buttons: existing.concat(hud.shopButtons),
+      view: (s.ui && s.ui.view) || { sheet: { x: 0, y: 48, w: FRAME_W, h: FRAME_H - 92 } },
+      cam: (s.ui && s.ui.cam) || { toWorld: (px) => [SHEET.hackX, clampAimY((px - 640) / 350)] },
+    };
+  }
   const areaFractions = frameAreaFractions(rig.camera, allUi);
   const actualIce = areaFractions.ice;
   s.layout = {
@@ -721,6 +735,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     momentum: hud.momentum || null,
     // FIX2 F5: multicam chip + three-camera plan as drawn (replay).
     replayMulticam: hud.replayMulticam || null,
+    // FIX2 F6: li xi shop panel + daily challenge as drawn (cup/live).
+    liXiShop: hud.liXiShop || null,
+    dailyChallenge: s.dailyChallenge || null,
+    cosmetics: cosmeticsForState(s),
     crowd: {
       value: crowdDrawn.value, leader: crowdDrawn.leader,
       excitement: crowdDrawn.excitement, standing: crowdDrawn.standing,

@@ -230,6 +230,9 @@ function pressButton(api, live, id) {
   else if (id === 'local') api.start('local');
   else if (id.indexOf('skip:') === 0 && live.phase === 'title') api.start('ai', id.slice(5));
   else if (id.indexOf('diff:') === 0) live.difficulty = id.slice(5);
+  else if (id.indexOf('shop:') === 0 && api.shop) api.shop(id.slice(5));
+  else if (id === 'daily:claim' && api.dailyClaim) api.dailyClaim();
+  else if (id.indexOf('shopMode:') === 0 && api.shopMode) api.shopMode(id.slice(9));
   else if (id.indexOf('wheel:') === 0) applyShotWheelCall(live, id.slice(6));
   else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
   else if (id === 'spin:1' || id === 'spin:-1') {

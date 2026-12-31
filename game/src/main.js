@@ -7,6 +7,8 @@ import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './phy
 import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
 import { applyMomentumToAiPlan, applyShotToMomentum, crowdReactionFor, ensureMomentum, momentumPressureFor, playCrowdRoar, tickMomentum } from './momentum-crowd-roar.js';
 import { MULTICAM_CAMS, beginMulticamRecording, finalizeMulticam, multicamInfoForState, multicamLabel, multicamPlan, noteMulticamImpact } from './replay-multicam-slowmo.js';
+import { SHOP_ITEMS, awardMatchReward, buyOrEquip, cosmeticsForState, ensureShop, loadShop, shopSummary } from './li-xi-shop-cosmetics.js';
+import { claimDailyReward, dailyChallengeForDate, ensureDaily, recordDailyShot } from './daily-challenge-seeded.js';
 import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
 import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
 import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
@@ -75,6 +77,12 @@ export const SON_MAI_SYSTEMS = {
   multicamPlan,
   multicamLabel,
   multicamInfoForState,
+  shopItems: SHOP_ITEMS,
+  shopSummary,
+  buyOrEquip,
+  cosmeticsForState,
+  dailyChallengeForDate,
+  claimDailyReward,
 };
 
 export function bootSonMai(canvas) {
@@ -83,6 +91,7 @@ export function bootSonMai(canvas) {
   const seed = Number(params.get('seed'));
   let state = shot ? buildShotScene(shot, Number.isFinite(seed) ? seed : 1) : createMatch(1, 'ai');
   ensureV61State(state);
+  if (!shot) { loadShop(state); ensureV61State(state); } // F6 wallet persists live
   const use2d = params.get('renderer') === '2d';
   const ctx = use2d ? canvas.getContext('2d') : null;
   const hudCanvas = typeof document !== 'undefined' ? document.getElementById('hud') : null;
@@ -145,6 +154,9 @@ export function bootSonMai(canvas) {
     },
     resurface: () => resurfaceNow(state),
     broom: () => cycleBroomStyle(state),
+    shop: (itemId) => shopBuyEquip(state, itemId),
+    dailyClaim: () => dailyClaim(state),
+    shopMode: (mode) => { state = shopModeSwitch(state, mode); },
     hall: () => cycleHall(state),
     trial: () => {
       state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
@@ -175,6 +187,12 @@ export function bootSonMai(canvas) {
       state.cameraId = nextCameraId(state.cameraId || 'broadcast');
     } else if (event.code === 'KeyE') {
       toggleAbilityCard(state);
+    } else if (event.code === 'KeyS') {
+      state.shopOpen = !state.shopOpen;
+      if (state.shopOpen) {
+        const daily = ensureDaily(state);
+        state.message = `Lì xì shop · balance ${ensureShop(state).balance} · daily: ${daily.goal} (${daily.progress}/${daily.target}) +${daily.reward}.`;
+      }
     } else if (event.code === 'KeyT') {
       state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     }
@@ -419,6 +437,15 @@ export function finishDelivery(state) {
     state.shotToast = gradeShotToast(event);
     state.lastGrade = state.shotToast.grade;
     state.commentaryCall = commentaryForEvent({ ...event, grade: state.lastGrade });
+    // FIX2 F6: daily seeded challenge tracks the real graded shot;
+    // completion pays lì xì at once (note appended to the message).
+    const dailyResult = recordDailyShot(state, { ...event, team });
+    if (dailyResult.completedNow) {
+      const claim = claimDailyReward(state);
+      if (claim.ok) {
+        state.dailyNote = ` Daily done: ${dailyResult.challenge.goal} +${claim.reward} lì xì (balance ${claim.balance}).`;
+      }
+    }
   }
   // F4: momentum from the real shot quality just graded above; a big
   // shot lifts the crowd and roars (audio only after user unlock).
@@ -482,6 +509,7 @@ export function finishDelivery(state) {
     state.message = result.blank ? 'Blank end.' : `${TEAMS[result.team].name} scores ${result.points}.`;
     state.message += ` Grade ${state.lastGrade}.`;
     if (state.endObjective.met) state.message += ` Objective met: ${state.endObjective.text}.`;
+    if (state.dailyNote) { state.message += state.dailyNote; state.dailyNote = null; }
     collectFeats(state);
     return;
   }
@@ -497,6 +525,7 @@ export function finishDelivery(state) {
     state.shotClock = 90;
     state.message = `${TEAMS[state.thrower].name} to throw. Grade ${state.lastGrade}.`;
   }
+  if (state.dailyNote) { state.message += state.dailyNote; state.dailyNote = null; }
 }
 
 export function switchGameMode(state, name) {
@@ -586,11 +615,56 @@ export function resurfaceNow(state) {
 export function cycleBroomStyle(state) {
   if (!state || state.frozen) return null;
   ensureV61State(state);
-  const index = BROOM_STYLES.findIndex((broom) => broom.id === state.broomStyleId);
-  const broom = BROOM_STYLES[(Math.max(0, index) + 1) % BROOM_STYLES.length];
+  // FIX2 F6: B cycles broom heads you OWN (shop); unowned heads are
+  // bought with lì xì in the shop panel (S), then equip from there.
+  const shop = ensureShop(state);
+  const owned = BROOM_STYLES.filter((broom) => shop.owned.includes(`broom-${broom.id}`));
+  const index = owned.findIndex((broom) => broom.id === state.broomStyleId);
+  const broom = owned[(Math.max(0, index) + 1) % owned.length] || BROOM_STYLES[0];
+  buyOrEquip(state, `broom-${broom.id}`);
   setBroomStyle(state, broom.id);
-  state.message = `Broom: ${broom.name} — ${broom.character}.`;
+  state.message = owned.length > 1
+    ? `Broom: ${broom.name} — ${broom.character}.`
+    : `Broom: ${broom.name} — ${broom.character}. Win lì xì, press S for more heads.`;
   return broom;
+}
+
+/** Shop cell tap: buy/equip, message carries stat + balance. */
+export function shopBuyEquip(state, itemId) {
+  if (!state || state.frozen) return null;
+  ensureV61State(state);
+  const result = buyOrEquip(state, itemId);
+  if (!result.ok) {
+    state.message = result.reason === 'insufficient'
+      ? `Need ${result.need} more lì xì for ${result.item.name} (balance ${result.balance}).`
+      : 'That item is not in the shop.';
+    return result;
+  }
+  if (result.item.kind === 'broom') setBroomStyle(state, result.item.equipId);
+  const broom = result.item.kind === 'broom' ? broomById(result.item.equipId) : null;
+  state.message = `${result.bought ? 'Bought' : 'Equipped'} ${result.item.name}`
+    + `${broom ? ` — ${broom.character}` : ''}. Lì xì balance ${result.balance}.`;
+  return result;
+}
+
+export function dailyClaim(state) {
+  if (!state || state.frozen) return null;
+  ensureV61State(state);
+  const daily = ensureDaily(state);
+  const claim = claimDailyReward(state);
+  state.message = claim.ok
+    ? `Daily done: ${daily.goal} +${claim.reward} lì xì (balance ${claim.balance}).`
+    : `Daily: ${daily.goal} (${daily.progress}/${daily.target}) for +${daily.reward} lì xì.`;
+  return claim;
+}
+
+function shopModeSwitch(state, mode) {
+  const map = { QUICK: 'quick', CUP: 'cup', TRIAL: 'trial', '2P': 'hotseat' };
+  const gameMode = map[mode];
+  if (!gameMode || gameMode === state.gameMode) return state;
+  const next = switchGameMode(state, gameMode);
+  next.shopOpen = false;
+  return next;
 }
 
 export function cycleHall(state) {
@@ -652,6 +726,10 @@ function ensureV61State(state) {
   if (typeof state.sweepStamina !== 'number') state.sweepStamina = 1;
   if (typeof state.broomHeat !== 'number') state.broomHeat = 0;
   if (!Array.isArray(state.log)) state.log = [];
+  // FIX2 F6: wallet + daily on every state; equipped broom head is
+  // the sweep rig (ensureShop syncs broomStyleId from the equip).
+  ensureShop(state);
+  ensureDaily(state);
   if (!state.broomStyleId) state.broomStyleId = 'gold-leaf';
   state.broomStyle = broomById(state.broomStyleId);
   state.broom = state.broomStyleId;
@@ -720,6 +798,9 @@ function freshMatch(prev, gameMode) {
   next.trialIndex = prev.trialIndex || 0;
   next.stats = prev.stats || {};
   next.broomStyleId = prev.broomStyleId || 'gold-leaf';
+  next.liXi = prev.liXi || null; // F6 wallet + cosmetics carry over
+  next.dailyChallenge = prev.dailyChallenge || null;
+  next.dailyDate = prev.dailyDate || null;
   if (gameMode === 'cup' && next.cup) {
     next.personality = cupSkipId(next.cup);
     next.hallId = cupHallId(next.cup);
@@ -974,6 +1055,15 @@ function closeEnd(state) {
   state.delivery = null;
   const winner = state.totals.hong === state.totals.bach ? null : state.totals.hong > state.totals.bach ? 'hong' : 'bach';
   state.message = winner ? `${TEAMS[winner].name} wins the match.` : 'The match is level.';
+  // FIX2 F6: match reward in lì xì (before the cup bracket advances,
+  // so the stage bonus prices the stage just played).
+  {
+    const reward = awardMatchReward(state, { winner, hong: state.totals.hong, bach: state.totals.bach });
+    if (reward) {
+      state.message += ` Lì xì +${reward.total} (${reward.label}), balance ${ensureShop(state).balance}. Press S for the shop.`;
+    }
+    state.shopOpen = true; // progression panel at match end
+  }
   if (state.mode === 'cup' && state.cup && !state.cupRecorded) {
     recordMatchResult(state.cup, { winner, hong: state.totals.hong, bach: state.totals.bach });
     state.cupPending = advanceTournamentBracket(state.cup);

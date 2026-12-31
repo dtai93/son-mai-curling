@@ -3900,7 +3900,8 @@ function checkM4(shot, layout, fails) {
   if (!Number.isFinite(layout.uiFreeFraction) || Math.abs(layout.uiFreeFraction - playFraction) > 0.005)
     fails.push(`${shot.id} 3d-uifree-recorded ${layout.uiFreeFraction} != recomputed ${playFraction.toFixed(3)}`);
   // Anti-clutter gate (FIX2 G): opaque UI excluding House Cam <=26% of
-  // frame on gameplay shots (cup panel is F6 scope, reported only).
+  // frame on EVERY shot. FIX2 F6 consolidated the cup (no scoreboard /
+  // hint bar / separate final card) so cup passes with the shop panel.
   {
     const excl = new Float32Array(FRAME_W * FRAME_H);
     for (const rect of ui) {
@@ -3915,8 +3916,8 @@ function checkM4(shot, layout, fails) {
     let exclCovered = 0;
     for (let i = 0; i < excl.length; i++) exclCovered += excl[i];
     const opaqueFrac = exclCovered / (FRAME_W * FRAME_H);
-    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=26% gameplay)`);
-    if (shot.kind !== 'cup' && opaqueFrac > 0.26)
+    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=26% every shot)`);
+    if (opaqueFrac > 0.26)
       fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > 26% excl House Cam`);
   }
   // iceFraction is the actual ray-sampled ice share (spec D), checked
@@ -3942,8 +3943,14 @@ function checkM4(shot, layout, fails) {
       fails.push(`${shot.id} 3d-actual-ice-recorded ${layout.actualIceFraction} != recomputed ${actualIce.toFixed(3)}`);
   }
   const names = new Set(ui.map((r) => r.name));
-  for (const n of ['scoreboard', 'hint-bar'])
-    if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+  if (shot.kind !== 'cup') {
+    for (const n of ['scoreboard', 'hint-bar'])
+      if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+  } else {
+    // F6 consolidation: cup carries banner + map + shop + roster only.
+    for (const n of ['scoreboard', 'hint-bar'])
+      if (names.has(n)) fails.push(`${shot.id} 3d-cup-clutter ${n} present, want consolidated away (F6/G)`);
+  }
   if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
   if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
     fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
@@ -4077,6 +4084,8 @@ function checkM4(shot, layout, fails) {
       fails.push(`${shot.id} 3d-replay-multicam present off-replay, want replay only (G budget)`);
     }
   }
+  if (shot.kind !== 'cup' && names.has('li-xi-shop'))
+    fails.push(`${shot.id} 3d-li-xi-shop present off-cup, want cup only (G budget)`);
   if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {
@@ -4085,10 +4094,39 @@ function checkM4(shot, layout, fails) {
       if (names.has(n)) fails.push(`4-cup 3d-cup-gameplay-ui ${n} present, want celebratory footer only`);
     const sb = ui.find((r) => r.name === 'final-scoreboard');
     if (!sb) fails.push('4-cup 3d-ui-missing final-scoreboard');
-    // FIX2 A/E: compact right-side card (measured 310x176 at 958,448),
-    // clear of the trophy; the old >=600 wide column is gone by design.
+    // FIX2 F6/G: final score + ends row merged into the shop panel
+    // header (340x52 at 928,64), clear of trophy and map.
     else if (sb.w < 260 || sb.w > 360 || sb.h > 200 || sb.x < 900)
       fails.push(`4-cup 3d-final-scoreboard ${sb.x},${sb.y} ${sb.w}x${sb.h} want compact right card w260..360 h<=200 x>=900`);
+    // FIX2 F6/G/H: ONE shop+daily+mode panel <=360x300, 3 broom heads
+    // + 3 jacket patterns + 3 handle colours, wallet from match
+    // rewards, daily seeded goal+reward, equipped cosmetics on models.
+    {
+      const panel = ui.find((r) => r.name === 'li-xi-shop');
+      const shop = layout.liXiShop || {};
+      const items = shop.items || [];
+      const kinds = ['broom', 'jacket', 'handle'].map((kind) =>
+        items.filter((item) => item.kind === kind).length);
+      const daily = shop.daily || layout.dailyChallenge || {};
+      const modes = shop.modes || [];
+      const celebrating = (layout.people || []).filter((person) => person.role === 'celebrating');
+      const mapRect = ui.find((r) => r.name === 'vietnam-tour-map');
+      const overlap = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w
+        && a.y < b.y + b.h && b.y < a.y + a.h;
+      if (!panel || panel.w > 360 || panel.h > 300
+        || items.length !== 9 || JSON.stringify(kinds) !== '[3,3,3]'
+        || !(shop.balance > 0) || !(shop.earned > 0) || !(shop.spent > 0)
+        || !daily.goal || !(daily.reward > 0) || !daily.date
+        || modes.length < 4
+        || !shop.cosmetics || !shop.cosmetics.broom || !shop.cosmetics.jacket
+        || !shop.cosmetics.handle
+        || celebrating.some((person) => person.jacketPattern !== shop.cosmetics.jacket.id)
+        || overlap(panel, mapRect)
+        || !(layout.texts || []).some((t) => String(t.text).includes('LI XI SHOP') || String(t.text).includes('LÌ XÌ SHOP'))
+        || !(layout.texts || []).some((t) => daily.short && String(t.text).includes(daily.short)))
+        fails.push('4-cup 3d-li-xi-shop ' + JSON.stringify({ panel, kinds, balance: shop.balance, earned: shop.earned, spent: shop.spent, daily, modes, cosmetics: shop.cosmetics }) + ' want one <=360x300 panel, 3+3+3 items, earned/spent wallet, daily goal+reward, modes, equipped jacket on winners');
+      else REPORT.push('4-cup li xi shop ' + panel.w + 'x' + panel.h + ' balance ' + shop.balance + ' earned ' + shop.earned + ' spent ' + shop.spent + ' equipped ' + shop.cosmetics.broom.id + '/' + shop.cosmetics.jacket.id + '/' + shop.cosmetics.handle.id + ' daily ' + daily.date + ' ' + daily.short + ' +' + daily.reward + ' modes ' + modes.join('/'));
+    }
   }
   const card = ui.find((r) => r.name === 'call-card');
   if (card && (card.x !== 8 || card.w !== 1264 || card.h > 88 || card.y + card.h > 756))

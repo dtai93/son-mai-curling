@@ -272,8 +272,14 @@ function validateLayout(shot, layout) {
     bad('ledBoard 0.5m scrolling board');
   }
   const uiNames = (layout.ui || []).map((rect) => rect.name);
-  for (const name of ['scoreboard', 'hint-bar']) {
-    if (!uiNames.includes(name)) bad(`ui ${name}`);
+  // FIX2 F6/G: cup consolidates scoreboard/hint into banner+shop+roster.
+  if (shot !== 'cup') {
+    for (const name of ['scoreboard', 'hint-bar']) {
+      if (!uiNames.includes(name)) bad(`ui ${name}`);
+    }
+  } else if (uiNames.includes('scoreboard') || uiNames.includes('hint-bar')
+    || !uiNames.includes('li-xi-shop')) {
+    bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
   }
   if (shot !== 'cup' && shot !== 'aim' && !uiNames.includes('call-card')) bad('ui call-card');
   if (shot === 'cover' && !uiNames.includes('legend')) bad('ui legend');

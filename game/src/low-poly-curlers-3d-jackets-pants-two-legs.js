@@ -1,5 +1,6 @@
 /** Low-poly curlers in 3D: slim 1.75 m figures with team jackets, gold trim, two separate pant legs, brooms, and delivery, sweeping, skip-pointing and idle poses placed from game state. */
 import * as THREE from '../vendor/three.module.min.js';
+import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
 export { syncCurlers3D, createCurler3D };
 
 // World contract (spec section 4): three.js X = sheet x (hack 1.22,
@@ -60,6 +61,16 @@ function material(colour, roughness, emissiveIntensity = 0) {
  * the figure reads as an athlete at broadcast / 0.6 scale. */
 function jacketMaterial(team) {
   return material(TEAM_JACKET[team], 0.45, 0.22);
+}
+
+/** FIX2 F6: jacket pattern accent (shop cosmetics). The Hong jacket
+ * stays team red; the pattern recolours trim/collar/stripes/swirls.
+ * Bach keeps gold trim. Colour string -> cached material. */
+function accentMaterial(team, cosmetics) {
+  if (team !== 'hong' || !cosmetics || !cosmetics.jacket
+    || cosmetics.jacket.id === 'lacquer-red') return material(GOLD, 0.55);
+  const hex = parseInt(String(cosmetics.jacket.accent || '#E7B53C').replace('#', ''), 16);
+  return material(Number.isFinite(hex) ? hex : GOLD, 0.45, 0.18);
 }
 
 function mesh(parent, geo, mat, name) {
@@ -129,11 +140,11 @@ function swirlMaterial() {
   return mat;
 }
 
-function buildTorso(team) {
+function buildTorso(team, cosmetics) {
   const group = new THREE.Group();
   group.name = 'torso';
   const jacket = jacketMaterial(team);
-  const gold = material(GOLD, 0.55);
+  const gold = accentMaterial(team, cosmetics);
   // Jacket as a lathe: profile radius is half the width (shoulder
   // 0.40, waist 0.34, hem 0.37), squashed in X to chest depth 0.22.
   // Local origin is the hem (standing Y 0.92), shoulders at local 0.55
@@ -174,6 +185,15 @@ function buildTorso(team) {
   const chest = mesh(group, geometry('chest-stripe', () => new THREE.BoxGeometry(0.02, 0.4, 0.045)), gold, 'chest-stripe');
   chest.position.set(0.104, 0.28, 0);
   chest.rotation.z = -0.06;
+  if (team === 'hong' && cosmetics && cosmetics.jacket
+    && cosmetics.jacket.pattern === 'double-band') {
+    const band2 = mesh(group, geometry('chest-band2', () => new THREE.BoxGeometry(0.02, 0.05, 0.3)), gold, 'pattern-band');
+    band2.position.set(0.1, 0.14, 0);
+  } else if (team === 'hong' && cosmetics && cosmetics.jacket
+    && cosmetics.jacket.pattern === 'band') {
+    const band2 = mesh(group, geometry('chest-band', () => new THREE.BoxGeometry(0.02, 0.07, 0.3)), gold, 'pattern-band');
+    band2.position.set(0.1, 0.18, 0);
+  }
   // Two gold cloud-swirl decals on the back (-X face of the jacket).
   for (const side of [-1, 1]) {
     const swirl = mesh(group, geometry('swirl-plane', () => new THREE.PlaneGeometry(0.14, 0.14)), swirlMaterial(), 'back-swirl');
@@ -205,7 +225,7 @@ function buildHead() {
   return group;
 }
 
-function buildArm(team, sideName) {
+function buildArm(team, sideName, cosmetics) {
   const group = new THREE.Group();
   group.name = sideName + 'Arm';
   const jacket = jacketMaterial(team);
@@ -213,7 +233,7 @@ function buildArm(team, sideName) {
   const upper = capsule(group, 0.056, 0.28, jacket, 'upper-arm');
   const fore = capsule(group, 0.049, 0.26, jacket, 'forearm');
   const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.052, 10, 8)), jacket, 'elbow');
-  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.056, 0.056, 0.045, 10)), material(GOLD, 0.55), 'gold-cuff');
+  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.056, 0.056, 0.045, 10)), accentMaterial(team, cosmetics), 'gold-cuff');
   cuff.userData.nominal = 0.045;
   // Hand as a group: flattened palm, finger block and thumb, skin tone
   // against the saturated sleeve and gold cuff.
@@ -269,19 +289,20 @@ function buildBroom() {
 // One slim curler at the origin facing +X, posed by role (sweeper
 // sweeping, skip pointing, thrower delivery slide, anything else
 // idle). syncCurlers3D reposes and places the figures it manages.
-function createCurler3D(team, role, broomStyleId) {
+function createCurler3D(team, role, broomStyleId, cosmetics) {
   const safeTeam = team === 'bach' ? 'bach' : 'hong';
   const figure = new THREE.Group();
   figure.name = 'curler-' + safeTeam + '-' + (role || 'idle');
-  const torso = buildTorso(safeTeam);
+  const torso = buildTorso(safeTeam, cosmetics);
   const head = buildHead();
-  const leftArm = buildArm(safeTeam, 'left');
-  const rightArm = buildArm(safeTeam, 'right');
+  const leftArm = buildArm(safeTeam, 'left', cosmetics);
+  const rightArm = buildArm(safeTeam, 'right', cosmetics);
   const leftLeg = buildLeg('left');
   const rightLeg = buildLeg('right');
   const broom = buildBroom();
   figure.add(torso, head, leftArm.group, rightArm.group, leftLeg.group, rightLeg.group, broom.group);
   figure.userData.team = safeTeam;
+  figure.userData.cosmeticKey = cosmetics && cosmetics.jacket ? cosmetics.jacket.id : 'lacquer-red';
   figure.userData.role = role || 'idle';
   figure.userData.parts = { torso, head, leftArm, rightArm, leftLeg, rightLeg, broom };
   const pose = role === 'sweeper' ? 'sweeping' : role === 'skip' ? 'pointing' : role === 'thrower' ? 'delivery' : role === 'celebrating' ? 'celebrating' : 'idle';
@@ -645,14 +666,23 @@ function syncCurlers3D(group, state) {
   const safeState = state || {};
   if (!group.userData.__curlers3D) group.userData.__curlers3D = new Map();
   const figures = group.userData.__curlers3D;
+  const cosmetics = cosmeticsForState(safeState);
   const cast = desiredCast(safeState);
   const wanted = new Set();
   const placed = [];
   for (const spec of cast) {
     wanted.add(spec.key);
     let figure = figures.get(spec.key);
+    // FIX2 F6: re-equipping a jacket pattern rebuilds the Hong figures
+    // so the new trim is really on the model, not just in the panel.
+    if (figure && spec.team === 'hong'
+      && figure.userData.cosmeticKey !== cosmetics.jacket.id) {
+      group.remove(figure);
+      figures.delete(spec.key);
+      figure = null;
+    }
     if (!figure) {
-      figure = createCurler3D(spec.team, spec.role, safeState.broomStyleId);
+      figure = createCurler3D(spec.team, spec.role, safeState.broomStyleId, cosmetics);
       figures.set(spec.key, figure);
     }
     if (figure.parent !== group) group.add(figure);
@@ -705,6 +735,9 @@ function syncCurlers3D(group, state) {
       depthM: Math.round((whole.max.z - whole.min.z) * 10000) / 10000,
       shoulderM: 0.4,
       headDiameterM: 0.21,
+      jacketPattern: spec.team === 'hong' ? cosmetics.jacket.id : null,
+      jacketAccent: spec.team === 'hong' ? cosmetics.jacket.accent : null,
+      broomHeadId: safeState.broomStyleId || cosmetics.broom.id,
       parts: partBoxes,
       broomHead,
       bboxWorld: boxRecord(whole),

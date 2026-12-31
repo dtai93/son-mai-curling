@@ -588,12 +588,13 @@ function text(g, value, x, y, size, color = '#F2D16B', align = 'center', weight 
  * markers north to south with leader lines to non-overlapping labels.
  */
 function drawVietnamTourMap(g, addRect, out) {
-  // FIX3 item 8: panel widened so the country box itself is w/h ~0.38
-  // (140x368) like the real map, labels in the right column.
-  const x = 12; const y = 64; const w = 244; const h = 452;
+  // FIX3 item 8: country box w/h ~0.38 like the real map, labels in
+  // the right column. FIX2 F6/G: panel 224x412 (country 128x336, still
+  // >=300 tall) so map + banner + shop panel + roster stay <=26%.
+  const x = 12; const y = 64; const w = 224; const h = 412;
   panel(g, x, y, w, h, 0.97);
-  text(g, 'VIETNAM TOUR', x + w / 2, y + 18, 17);
-  const box = { x: x + 12, y: y + 36, w: 140, h: 368 };
+  text(g, 'VIETNAM TOUR', x + w / 2, y + 18, 16);
+  const box = { x: x + 10, y: y + 34, w: 128, h: 336 };
   const px = (nx) => box.x + nx * box.w;
   const py = (ny) => box.y + ny * box.h;
   // Recognizable S outline, normalized 0..1 (x east, y south), traced
@@ -651,7 +652,7 @@ function drawVietnamTourMap(g, addRect, out) {
   });
   g.stroke();
   g.restore();
-  const labelX = x + 166;
+  const labelX = x + 148;
   stops.forEach((stop) => {
     const cx = px(stop.nx);
     const cy = py(stop.ny);
@@ -671,7 +672,7 @@ function drawVietnamTourMap(g, addRect, out) {
     g.strokeStyle = '#F2D16B';
     g.stroke();
     text(g, '★', cx, cy + 1, stop.final ? 15 : 13, '#FFF8EC');
-    text(g, stop.name, labelX, cy, 13, stop.final ? '#F2D16B' : CREAM, 'left');
+    text(g, stop.name, labelX, cy, 12, stop.final ? '#F2D16B' : CREAM, 'left');
   });
   text(g, 'HỘI AN · FINAL', x + w / 2, y + h - 16, 14);
   addRect('vietnam-tour-map', x, y, w, h);
@@ -711,26 +712,18 @@ function drawShotStagingHud(g, state, project) {
   if (state.shotName === 'cup') {
     const totals = state.totals || { hong: 6, bach: 5 };
     const progress = state.progress || {};
-    panel(g, 360, 60, 540, 62, 0.98);
-    text(g, 'HỒNG HẠC WINS THE LACQUER CUP', 630, 82, 31);
+    // FIX2 F6/G: compact banner at the top (scoreboard/hint bars are
+    // consolidated away on cup); final score also in the shop panel.
+    panel(g, 380, 10, 520, 52, 0.98);
+    text(g, 'HỒNG HẠC WINS THE LACQUER CUP', 640, 26, 28);
     text(g, `FINAL ${totals.hong}–${totals.bach} · ★ TRIALS ${progress.trials || 28}/${progress.trialsTotal || 36}`
       + ` · FEATS ${progress.feats || 12}/${progress.featsTotal || 18} · KNOTS ${progress.knots || 3}`,
-    630, 108, 16, CREAM);
-    addRect('final-banner', 360, 60, 540, 62);
-    out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 360, y: 60, w: 540, h: 62 });
+    640, 50, 15, CREAM);
+    addRect('final-banner', 380, 10, 520, 52);
+    out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 380, y: 10, w: 520, h: 52 });
 
-    // FIX2 A cup: compact final score card at the right side, clear
-    // of the trophy (foreground centre) and the celebrating team.
-    panel(g, 958, 448, 310, 176, 0.97);
-    text(g, 'FINAL SCORE · TẾT CUP 2027', 1113, 464, 17);
-    text(g, `HỒNG ${totals.hong} – ${totals.bach} BẠCH`, 1113, 500, 30, CREAM);
-    (state.endScores || []).slice(0, 8).forEach((end, i) => {
-      const cx = 1000 + (i % 4) * 76;
-      const cy = i < 4 ? 543 : 593; // FIX3 round2: 50px row pitch, >=6px glyph gap between score row and next E row
-      text(g, `E${i + 1}`, cx, cy - 15, 14, CREAM);
-      text(g, `${end.hong}–${end.bach}`, cx, cy + 11, 20, '#F2D16B');
-    });
-    addRect('final-scoreboard', 958, 448, 310, 176);
+    // FIX2 F6/G: the final score card is merged into the li xi shop
+    // panel header (HUD, top-right) with the ends row; no second card.
 
     // Eight-skip roster strip as the single celebratory footer,
     // inside the hint-bar band: the cup shot needs no gameplay

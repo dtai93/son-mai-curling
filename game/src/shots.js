@@ -14,6 +14,8 @@ import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
 import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.js';
 import { beginMulticamRecording, finalizeMulticam, setMulticamCursor } from './replay-multicam-slowmo.js';
+import { awardMatchReward, buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
+import { ensureDaily } from './daily-challenge-seeded.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -579,9 +581,20 @@ function buildSummary(state) {
   // along the tour route, lì xì envelopes opening as stages fall.
   state.cup = createLacquerCup(state.seed);
   const stageScores = [[7, 4], [6, 5], [7, 3], [6, 4], [6, 5]];
+  // FIX2 F6: the staged wallet is earned through the real reward
+  // formula for each stage win, then spent on real shop items that
+  // are equipped on the celebrating team / stones in this shot.
+  ensureShop(state);
   for (const [hong, bach] of stageScores) {
+    state.liXiRewarded = false;
+    awardMatchReward(state, { winner: 'hong', hong, bach });
     recordMatchResult(state.cup, { winner: 'hong', hong, bach });
   }
+  buyOrEquip(state, 'broom-jade');
+  buyOrEquip(state, 'jacket-jade-green');
+  buyOrEquip(state, 'handle-imperial-gold');
+  state.dailyDate = '2027-01-01';
+  ensureDaily(state);
   state.tetCup = state.cup;
   // Roster rows for the three skips outside the bracket path.
   for (const row of state.cup.ladder) {
