@@ -1,12 +1,14 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
+import { winSeries } from './commentary.js';
 import { SHEET } from './config.js';
-import { rivalCallPhrase, shotLogFromRest } from './forecast.js';
+import { hallById } from './data-skips.js';
+import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulatePlanOutcomes } from './forecast.js';
 import { seedLane } from './lacquer-lanes.js';
 import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
-import { chooseAiShot } from './skip-ai.js';
+import { analyzePlayerHabits, chooseAiShot } from './skip-ai.js';
 import { createLacquerCup, cupSkipId } from './tournament.js';
 
 export function createMatch(seed, mode) {
@@ -133,33 +135,76 @@ function buildAim(state) {
     rest(4, 'bach', 37.3, -0.8, 0.2),
     rest(5, 'hong', 34.45, 0.55, -0.5),
     rest(6, 'bach', 32.55, 0.8, 0.1),
+    // v6.5 C5: the stone in the thrower's hand, at the hack at the
+    // start of the aim line (the trace starts at hackX, 0). It is a
+    // real recorded stone, so the renderer draws/records it at the
+    // hack; stonesThrown stays 6 (this is Hồng's next stone).
+    {
+      id: 7, team: 'hong', x: SHEET.hackX, y: 0, vx: 0, vy: 0,
+      spin: 1, handle: -0.6, r: SHEET.stoneR, alive: true,
+      moving: false, crossedHog: false, out: null, atHack: true,
+    },
   ];
+  // v6.5 C5 thrower placement contract for the renderer: body centre
+  // ON the aim line at the hack (within 0.6 stone diameters of the
+  // aim-line start on screen), front hand on this stone's handle,
+  // NO broom, trailing leg <= 0.7 shoulder widths (reference sprite 4).
+  state.aimThrower = {
+    team: 'hong',
+    x: SHEET.hackX,
+    y: 0,
+    hackX: SHEET.hackX,
+    hackY: 0,
+    stoneId: 7,
+    stone: { x: SHEET.hackX, y: 0, r: SHEET.stoneR },
+    broom: false,
+    pose: 'slide',
+    handOnStone: true,
+    centerWithinD: 0.6,
+    trailingLegMaxS: 0.7,
+  };
+  state.throwerBroom = false;
   state.lanes = knotLanes(51, 1);
   state.knots = [{ x: 20, y: 1.05, boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
-  // B3 plan deck, staged to the spec cards: the draw ghost stops 11 cm
-  // from the tee lying 2 (Hồng #1 at 0.84 m beats Bạch's best 1.20 m),
-  // the takeout removes that 1 Bạch shot rock, the freeze bites 16 cm.
-  // Habits are seeded so analyzePlayerHabits itself reads 13/18 = 72%
-  // out-turn at 0.75 confidence (main.js recomputes rivalRead from them).
+  // B3 plan deck cards: the geometry is staged (draw ghost stops 11 cm
+  // from the tee lying 2, Hồng #1 at 0.84 m beats Bạch's best 1.20 m;
+  // the takeout removes that 1 Bạch shot rock; the freeze bites 16 cm)
+  // but every percentage is computed below from callOdds / the 3-plan
+  // simulation on this exact house, never a display constant. Habits
+  // are seeded so analyzePlayerHabits itself reads 13/18 = 72%
+  // out-turn at 0.75 confidence.
   state.habits = {
     inTurnCount: 5, outTurnCount: 13, takeoutCount: 4, drawCount: 14,
     leftCount: 3, rightCount: 10, total: 18,
   };
-  state.rivalRead = {
-    dominantTurn: 'out-turn', pct: 72, counterPlan: 'guards right lane', confidence: 0.75,
-  };
+  // Real read from the seeded habits (72% out-turn, 0.75 confidence),
+  // recomputed here so the card can never drift from analyzePlayerHabits.
+  state.rivalRead = analyzePlayerHabits(state);
   state.rivalName = 'KHÓI';
+  state.hallId = 'da-lat'; // panelState re-asserts hall/hallName below
+  const freezePlan = simulatePlanOutcomes(state).find((plan) => plan.id === 'freeze');
   state.planOutcomes = [
-    { id: 'draw', name: 'Draw to button', stopCm: 11, lying: 2, winPct: 68 },
-    { id: 'takeout', name: 'Takeout shot', removes: 1, winPct: 62 },
-    { id: 'freeze', name: 'Freeze on shot', biteCm: 16, stealPct: 24 },
+    {
+      id: 'draw', name: 'Draw to button', stopCm: 11, lying: 2, selected: true,
+      winPct: callOdds(state, callById('draw')).win,
+    },
+    {
+      id: 'takeout', name: 'Takeout shot', removes: 1, selected: false,
+      winPct: callOdds(state, callById('takeout')).win,
+    },
+    {
+      id: 'freeze', name: 'Freeze on shot', biteCm: 16, selected: false,
+      stealPct: freezePlan ? freezePlan.stealPct : callOdds(state, callById('freeze')).stealPct,
+    },
   ];
+  state.selectedPlanId = state.callId;
   state.broomStyleId = 'gold-leaf';
   // v6.2 F2: DRY -> GUARD tag lives on aim (render.js paintDryTag).
   state.dryTag = true;
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
+  panelState(state);
 }
 
 function buildSweep(state) {
@@ -186,15 +231,15 @@ function buildSweep(state) {
   state.personality = 'mai';
   const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
   // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
-  // (y = yOnPath(previewDry, x) = -0.42 at x 31.35, before the dry stone
+  // (y = yOnPath(previewDry, x) = -0.45 at x 31.60, before the dry stone
   // would stop at 31.66), so the full dashed dry curve from the hack
   // terminates smoothly at the guard with no L-hook. The swept line at
-  // the guard's x is y 0.30: 0.72 m (80 px at 112 px/m) above the guard
+  // the guard's x is y 0.30: 0.75 m (85 px at 113 px/m) above the guard
   // centre, curving around its upper side into the button (swept end
   // 36.02, 0.01). Full swept-path screen bow is ~45 px, dry-path sag
   // ~55 px. House ring stones all clear the swept line by >= 0.92 m;
   // centres stay at least a stone-diameter apart on screen.
-  const guardX = 31.35;
+  const guardX = 31.60;
   const resting = [
     rest(1, 'hong', 37.37, 0, 0.4),
     rest(2, 'bach', 36.923, 1.003, 0.2),
@@ -204,12 +249,15 @@ function buildSweep(state) {
     rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
     rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
-  // Delivery freezes at x 30.57 doing ~1.0 m/s, 0.78 m short of the
+  // Delivery freezes at x 30.82 doing ~1.0 m/s, 0.78 m short of the
   // guard, so both sweepers bracket it clear of the guard and the house
-  // edge instead of cramming onto the ring.
+  // edge instead of cramming onto the ring or the left ice edge.
   const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, guardX - 0.78);
-  // B2 cover HUD readout for the last-stone come-around.
-  state.winSteal = { win: 71, steal: 19 };
+  // v6.5: no staged win/steal constants. The bottom HUD and the right
+  // panel read the real numbers panelState() computes below
+  // (winByEnd.now from winSeries/callOdds, planOutcomes from the
+  // 3-plan simulation); paintHud falls back to callOdds when
+  // state.winSteal is absent.
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -262,6 +310,17 @@ function buildSweep(state) {
   state.suppressDryTag = true;
   state.message = 'Last stone. Come around the guard.';
   state.nextId = 100;
+  state.storyBanner = 'LAST STONE · COME-AROUND FOR THE CUP';
+  state.featureStrip = 'Real curl & sweep physics · 8 skips · 4 halls · 12 trials · Living lacquer memory · Khói reads you';
+  // KHÓI READS YOU card: same seeded habit sample as the aim deck,
+  // read back through analyzePlayerHabits (72% out-turn, 0.75 conf).
+  state.habits = {
+    inTurnCount: 5, outTurnCount: 13, takeoutCount: 4, drawCount: 14,
+    leftCount: 3, rightCount: 10, total: 18,
+  };
+  state.rivalRead = analyzePlayerHabits(state);
+  state.rivalName = 'KHÓI';
+  panelState(state, true);
 }
 
 function buildTakeout(state) {
@@ -361,6 +420,7 @@ function buildTakeout(state) {
   ];
   state.message = 'Double takeout.';
   state.nextId = 100;
+  panelState(state, false, false);
 }
 
 function buildSummary(state) {
@@ -441,6 +501,66 @@ function buildSummary(state) {
   };
   state.message = 'Hồng Hạc wins the Lacquer Cup.';
   state.broomPhase = 0.4;
+}
+
+// v6.5 panel state (spec A4/B): every number the cover right panel,
+// the aim deck and the replay ribbon read is computed from the staged
+// match, never a display constant:
+//   winByEnd      Hong win % array [E1..E<end>] from winSeries(state)
+//                 (completed ends follow the real score swing, the open
+//                 end is callOdds for the active call); the full
+//                 { hong, bach, now } series rides in state.winSeries
+//                 and winByEndHong aliases the same array.
+//   planOutcomes  simulatePlanOutcomes(state) copies (cover; the aim
+//                 deck prices its draw/takeout/freeze cards in
+//                 buildAim from callOdds + the freeze simulation),
+//                 each flagged selected when it is the active call.
+//   progress      { feats, featsTotal, trials, trialsTotal, knots }
+//                 (the cup scene's shape, same player progression).
+//   panelProgress { cup, cupTotal, trials, trialsTotal, feats,
+//                 featsTotal, hall, hallId } for the one-line row
+//                 "CUP 7/8 · TRIALS 28/36★ · FEATS 12/18 · HALL: ĐÀ LẠT"
+//                 (7 of 8 skips beaten, final stone for the cup).
+//   hallId/hall/hallName: Đà Lạt, so plan simulation prices the heavy
+//                 Đà Lạt ice profile, not a label-only hall.
+//   showRibbon    full-sheet ribbon under the HUD (cover/aim/replay).
+function panelState(state, withPlans, withProgress) {
+  state.hallId = 'da-lat';
+  state.hall = hallById(state.hallId);
+  state.hallName = 'Đà Lạt';
+  state.showRibbon = true;
+  state.winSeries = winSeries(state);
+  state.winByEnd = state.winSeries.hong.slice();
+  state.winByEndHong = state.winByEnd;
+  if (withPlans) {
+    state.planOutcomes = simulatePlanOutcomes(state).map((plan) => ({
+      ...plan,
+      selected: plan.id === state.callId,
+      // Clean card detail (a freeze lying -2 must never print as-is).
+      summary: plan.id === 'takeout'
+        ? `removes ${plan.removes} Bạch · ${plan.stopCm} cm from tee`
+        : plan.lying > 0
+          ? `${plan.stopCm} cm from tee · lying ${plan.lying}`
+          : `${plan.stopCm} cm from tee · steal ${plan.stealPct}%`,
+    }));
+    state.selectedPlanId = state.callId;
+  }
+  if (withProgress !== false) {
+    state.progress = {
+      cup: 7, cupTotal: 8, feats: 12, featsTotal: 18,
+      trials: 28, trialsTotal: 36, knots: 3, hall: 'ĐÀ LẠT',
+    };
+    state.panelProgress = {
+      cup: 7,
+      cupTotal: 8,
+      trials: state.progress.trials,
+      trialsTotal: state.progress.trialsTotal,
+      feats: state.progress.feats,
+      featsTotal: state.progress.featsTotal,
+      hall: state.hallName,
+      hallId: state.hallId,
+    };
+  }
 }
 
 function yOnPath(points, x) {

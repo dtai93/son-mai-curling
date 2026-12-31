@@ -1,40 +1,39 @@
-/** Broadcast frame: cover, aim deck, replay and the playable match.
- * v6.3 placement (Worker B), v6.4 compact figures: this file owns
- * WHERE every figure stands; render-players.js owns how a figure
- * looks (shoulder S = 1.8x stoneD nominal, gate 1.7-1.9, body
- * length head-top-to-shoe-tips <= 1.35S).
- * Placement never hard-codes the sprite size: every candidate is scored
- * with the actual figure box from players.playerBox() (the same box
- * logged to the layout sidecar as figure-<role>, broom head logged
- * separately as figure-<role>-broom-head and the shoulder line as
- * figure-<role>-shoulder), so a sprite rescale re-solves the
- * placement instead of silently covering stones.
- * Rules enforced by the search below (spec P2/P4):
- *  - sweeper bodies outside a +-1.2 stone-diameter corridor around the
- *    predicted path, one each side (compact body S wide, so the
- *    anchor sits >= ~2.1 diameters off the line); brush heads
- *    0.5-1.2 diameters in front of the moving stone, angled across
- *    its path, oscillating +-0.15S perpendicular to it;
- *  - skip centre outside the 12-ft ring (+ stone radius), beside/behind
- *    the house, target broom head planted at the ring edge pointing at
- *    the tee, on cover AND aim;
- *  - NO thrower on cover (hack stays clean), exactly one on aim;
- *  - no body or broom head overlaps a stone (+6px), the dashed path,
- *    a memory-ribbon knot, a tag, or HUD. Figure boxes are reserved in
- *    `boxes` BEFORE any label painter runs, so the knot whisper, speed
- *    pill, STOPS HERE tag and HURRY HARD! bubble route around people.
- * Cover clutter budget: stones + 3 figures + 3 tags + ribbons. */
+/**
+ * Broadcast frame: cover, aim deck, replay and the playable match.
+ * v6.5 layout (spec A/B): top HUD, full-sheet ribbon under it on
+ * cover/aim/replay, cover main view x 12..968 zoomed far-hog to
+ * back board (house 415px) with story banner, right panel
+ * x 980..1268 (calls / rival read / win graph / progress), feature
+ * strip above the bottom HUD. This file owns WHERE every figure
+ * stands; render-players.js owns how a figure looks (shoulder
+ * S = 1.8x stoneD) and records tight partBoxes (arms, hands, whole
+ * broom handle) that placement scores here.
+ * Placement rules enforced by the search below:
+ *  - sweeper bodies outside a +-1.2 stone-diameter corridor around
+ *    the predicted path, one each side; brush heads 0.5-1.2
+ *    diameters in front of the moving stone, oscillating +-0.15S;
+ *  - skip centre outside the 12-ft ring (+ stone radius), beside/
+ *    behind the house, pointing arm screen-left (never over a
+ *    panel/board), broom planted beside the feet;
+ *  - NO thrower on cover, exactly one on aim at the hack on the
+ *    aim line, front hand on the hack stone's handle, no broom;
+ *  - every figure part (body, arms, hands, handle, brush) >= 6px
+ *    inside the visible ice and >= 6px clear of every stone;
+ *  - figure boxes are reserved in `boxes` BEFORE any label painter
+ *    runs, so tags route around people.
+ * Cover clutter budget: stones + 3 figures + max 3 tags + lanes.
+ */
 
 import { pathBend, shotPaths, travelReadout } from './commentary.js';
 import { SHEET } from './config.js';
 import { paintCup } from './cup.js';
-import { paintAimPlanDeck, paintHud, paintNextCard, paintReplayBar, paintTitle, paintTop } from './hud.js';
+import { COVER_PANEL, FEATURE_STRIP, RIBBON, paintAimPlanDeck, paintCoverPanel, paintFeatureStrip, paintHud, paintNextCard, paintReplayBar, paintSheetRibbon, paintTitle, paintTop } from './hud.js';
 import { paintAnalysis } from './analysis.js';
 import * as players from './render-players.js';
-import { fullSheetCamera, paintCrowdBand, paintIceBed, paintLanes, paintSpray, paintVignette, replayCamera } from './render-sheet.js';
-import { paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
+import { paintIceBed, paintLanes, paintSpray, paintVignette } from './render-sheet.js';
+import { drawStone, paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, labelWidth, ribbon, roundRect, text } from './theme.js';
-import { beginLayout, finishLayout, noteBox, noteGame, noteLabel, notePath, noteThrower } from './layout-log.js';
+import { beginLayout, finishLayout, noteBox, noteGame, noteLabel, notePath, noteSheet, noteStone, noteThrower } from './layout-log.js';
 
 export function renderFrame(ctx, state) {
   const kind = sceneKind(state);
@@ -58,51 +57,97 @@ export function renderFrame(ctx, state) {
   const replay = kind === 'replay';
   const aim = kind === 'aim';
   const iceRect = replay ? REPLAY_ICE : aim ? AIM_ICE : ICE;
-  const cam = replay ? replayCamera(REPLAY_ICE) : fullSheetCamera(iceRect);
-  noteGame(iceRect.y, replay ? 792 : 800);
+  const cam = replay ? replayZoomCamera(REPLAY_ICE) : aim ? aimCamera(AIM_ICE) : coverCamera(ICE);
+  if (replay) cam.visibleIce = REPLAY_VISIBLE;
+  noteGame(RIBBON.y, replay ? 792 : 800);
   state.ui = { buttons: [], view: { sheet: iceRect }, cam };
   const boxes = stoneScreenBoxes(cam, state);
   ctx.fillStyle = '#2A0E0A';
   ctx.fillRect(0, 0, 1280, 800);
   paintTop(ctx, state);
-  if (!replay) {
-    paintCrowdBand(ctx, { x: 0, y: 56, w: 1280, h: 26 });
-    paintCrowdBand(ctx, aim ? { x: 0, y: 620, w: 1280, h: 26 } : { x: 0, y: 640, w: 1280, h: 26 });
-  }
+  // Full-sheet ribbon directly under the top HUD on cover/aim/replay,
+  // viewport rectangle showing the span the main view is zoomed to.
+  paintSheetRibbon(ctx, state, {
+    x0: cam.xStart,
+    x1: Math.min(cam.xEnd, SHEET.backBoard),
+  });
   const markingBoxes = paintIceBed(ctx, cam, state, true) || [];
+  // Sheet = the MAIN VIEW rect (cover x 12..968, replay x 12..800);
+  // visible ice (inside the decorative sideboards/board) and the
+  // board strip itself are recorded as their own boxes, and figure
+  // parts are gated against visible-ice/board, not the main view.
+  noteSheet({ l: iceRect.x, t: iceRect.y, r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h });
+  noteBox('main', { ...cam.visibleIce, kind: 'visible-ice' });
+  noteBox('main', {
+    l: cam.visibleIce.r, t: iceRect.y,
+    r: iceRect.x + iceRect.w, b: iceRect.y + iceRect.h, kind: 'board',
+  });
   // Tag marking labels so placement reserves them (kind-less boxes
   // are filtered out of `reserved` in placePlayers, which let the
   // replay skip stand on the BACK label).
   for (const box of markingBoxes) boxes.push({ ...box, kind: 'label-marking' });
-  // Reserve the side-board strip so every label painter flips inside
-  // the sheet instead of crossing the board (F4 STOPS HERE).
-  if (cam.v6) boxes.push({ l: 1246, t: iceRect.y, r: 1280, b: iceRect.y + iceRect.h, kind: 'board-reserve' });
+  if (!replay) paintExtraMarkings(ctx, cam, kind, boxes);
+  // Reserve the board strip and every panel/banner so placement and
+  // label painters stay inside the visible ice (spec A/D).
+  boxes.push({
+    l: cam.visibleIce.r, t: iceRect.y, r: iceRect.x + iceRect.w,
+    b: iceRect.y + iceRect.h, kind: 'board-reserve',
+  });
+  const banner = replay ? replayBannerBox(ctx, state) : aim ? null : storyBannerBox(state);
+  if (banner) boxes.push({ ...banner, kind: replay ? 'hud' : 'story-banner' });
+  if (!aim && !replay) {
+    boxes.push({
+      l: COVER_PANEL.x, t: COVER_PANEL.y,
+      r: COVER_PANEL.x + COVER_PANEL.w, b: COVER_PANEL.y + COVER_PANEL.h,
+      kind: 'right-panel',
+    });
+    boxes.push({
+      l: FEATURE_STRIP.x, t: FEATURE_STRIP.y,
+      r: FEATURE_STRIP.x + FEATURE_STRIP.w, b: FEATURE_STRIP.y + FEATURE_STRIP.h,
+      kind: 'feature-strip',
+    });
+  }
+  if (replay) {
+    boxes.push({
+      l: REPLAY_PANEL.x, t: REPLAY_PANEL.y,
+      r: REPLAY_PANEL.x + REPLAY_PANEL.w, b: REPLAY_PANEL.y + REPLAY_PANEL.h,
+      kind: 'hud',
+    });
+  }
   const paths = shotPaths(state);
-  // v6.3: placement reserves figure body + broom-head boxes before
-  // lanes/labels paint, so every tag routes around people.
+  // Placement reserves figure body + part boxes before lanes/labels
+  // paint, so every tag routes around people.
   const cast = placePlayers(cam, state, kind, paths, boxes);
-  if (!replay) paintLanes(ctx, cam, state, boxes, []);
+  // Memory lanes under the stones, only when a lane actually enters
+  // the zoomed view (off-view lanes would record off-sheet boxes).
+  if (!replay && lanesInView(cam, state)) paintLanes(ctx, cam, state, boxes, []);
   if (aim) {
     paintDryLine(ctx, cam, state, paths, false);
+    paintHackStone(ctx, cam, state);
     // Thrower + skip first: their boxes make STOPS HERE flip inside.
     drawCast(ctx, cam, state, kind, cast, boxes);
     if (typeof players.paintAimLine === 'function') players.paintAimLine(ctx, cam, paths, state, boxes);
     paintDryTag(ctx, cam, state, paths, boxes);
   } else if (!replay) {
-    // F2: cover keeps the dry curve but NOT its tag (max 3 on-ice tags:
-    // HURRY HARD bubble, speed/bend pill, knot label). paintDryDash in
-    // render-stones always draws the tag, so the curve is drawn here
-    // until it honours state.suppressDryTag.
+    // Cover keeps the dry curve but NOT its tag (max 3 on-ice tags:
+    // HURRY HARD bubble, speed/bend pill, knot label when in view).
     state.suppressDryTag = true;
     paintDryLine(ctx, cam, state, paths, true);
+    // cam.v6 selects the broadcast brush-swath / predicted-arc /
+    // speed-pill painters in render-stones; the ice bed above is the
+    // zoom bed, so the flag is only on for those painters.
+    cam.v6 = true;
     paintPaths(ctx, cam, state, paths, boxes);
+    cam.v6 = false;
   }
   if (replay) paintBeforeGhosts(ctx, cam, state);
   if (replay) {
-    // F3: flightPolys clips arrows to cam.rect inset 10px; handing it a
-    // rect inset 2px more makes every arrow tip/path sit >= 12px inside
-    // the ice, arrowhead included (head trails behind the tip).
-    const arrowCam = { ...cam, rect: { x: iceRect.x + 2, y: iceRect.y + 2, w: iceRect.w - 4, h: iceRect.h - 4 } };
+    // flightPolys clips arrows to cam.rect inset 10px; handing it the
+    // VISIBLE ice inset 2px more makes every arrow tip/path sit
+    // >= 12px inside the visible ice (never onto the board strip),
+    // arrowhead included.
+    const vi = cam.visibleIce;
+    const arrowCam = { ...cam, rect: { x: vi.l + 2, y: vi.t + 2, w: vi.r - vi.l - 4, h: vi.b - vi.t - 4 } };
     paintFlights(ctx, arrowCam, state.flights, state);
     paintStones(ctx, cam, state);
     paintMotion(ctx, cam, state);
@@ -110,53 +155,270 @@ export function renderFrame(ctx, state) {
     paintStarbursts(ctx, cam, state.marks, state);
   } else {
     paintStones(ctx, cam, state);
+    if (!aim) cam.v6 = true;
     paintMotion(ctx, cam, state);
+    cam.v6 = false;
   }
   paintSpray(ctx, cam, state);
   if (!aim) drawCast(ctx, cam, state, kind, cast, boxes);
   if (!aim && !replay) {
-    // Cover tags, exactly 3: knot whisper (lanes), HURRY HARD! bubble
-    // from the skip, speed/bend pill last so it routes around both.
+    paintStoryBanner(ctx, state, banner);
+    // Cover tags, max 3: knot whisper (lanes, when in view), HURRY
+    // HARD! bubble from the skip, speed/bend pill last.
     if (state.sweeping || state.lastStone) paintHurryBubble(ctx, cam, state, cast, boxes, paths);
     const readout = travelReadout(state);
     readout.bend = pathBend(paths.wet, paths.dry);
+    cam.v6 = true;
     paintReadout(ctx, cam, state, readout, boxes);
+    cam.v6 = false;
   }
   if (replay) {
     paintVignette(ctx, iceRect.x, iceRect.y, iceRect.w, iceRect.h);
-    const head = headline(state);
-    ctx.font = `700 18px ${SANS}`;
-    const tw = Math.min(ctx.measureText(head).width + 28, REPLAY_ICE.w - 8);
-    const hx = REPLAY_ICE.x + REPLAY_ICE.w / 2 - tw / 2;
-    const banner = { l: hx, t: 62, r: hx + tw, b: 94 };
-    boxes.push(banner);
     noteLabel('main', banner);
-    ribbon(ctx, REPLAY_ICE.x + REPLAY_ICE.w / 2, 62, head, 18);
+    ribbon(ctx, REPLAY_ICE.x + REPLAY_ICE.w / 2, banner.t, headline(state), 18);
     paintAnalysis(ctx, state, REPLAY_PANEL);
     paintReplayBar(ctx, state);
   } else if (aim) paintAimPlanDeck(ctx, state);
-  else paintHud(ctx, state);
+  else {
+    paintCoverPanel(ctx, state);
+    paintFeatureStrip(ctx, state);
+    paintHud(ctx, state);
+  }
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
   state.layout = finishLayout();
 }
 
-// v6.1 broadcast geometry. Cover: top bar 0..56, crowd 56..82,
-// ice 82..640, crowd 640..666, HUD 666..800. Aim: ice 82..620,
-// crowd 620..646, plan deck 646..800. Replay: ribbon 62..94,
-// ice 100..716, panel 66..716, scrubber 724..792.
-const ICE = { x: 0, y: 82, w: 1280, h: 558 };
-const AIM_ICE = { x: 0, y: 82, w: 1280, h: 538 };
-const REPLAY_ICE = { x: 10, y: 100, w: 800, h: 616 };
-const REPLAY_PANEL = { x: 822, y: 66, w: 448, h: 650 };
+// v6.5 broadcast geometry (1280x800). Top HUD 0..56, full-sheet
+// ribbon 60..104 (44px, x 12..1268). Cover: main view x 12..968,
+// y 112..632 (house 415px), right panel x 980..1268 y 112..632,
+// feature strip 638..660, bottom HUD 666..800. Aim: ice x 12..1268
+// y 108..638, plan deck 646..800. Replay: ice x 12..800 y 112..708,
+// analysis/trial panel x 812..1268 y 112..708, scrubber 716..800.
+const ICE = { x: 12, y: 112, w: 956, h: 520 };
+const COVER_VISIBLE = { l: 12, t: 118, r: 962, b: 626 };
+const AIM_ICE = { x: 12, y: 108, w: 1256, h: 530 };
+const AIM_VISIBLE = { l: 12, t: 114, r: 1234, b: 632 };
+const REPLAY_ICE = { x: 12, y: 112, w: 788, h: 596 };
+const REPLAY_VISIBLE = { l: 12, t: 118, r: 778, b: 702 };
+const REPLAY_PANEL = { x: 812, y: 112, w: 456, h: 596 };
 
 export const SCENE = {
+  ribbon: RIBBON,
   ice: ICE,
+  visibleIce: COVER_VISIBLE,
+  rightPanel: COVER_PANEL,
+  featureStrip: FEATURE_STRIP,
   aimIce: AIM_ICE,
+  aimVisibleIce: AIM_VISIBLE,
   replayIce: REPLAY_ICE,
+  replayVisibleIce: REPLAY_VISIBLE,
   replayPanel: REPLAY_PANEL,
   hud: { x: 0, y: 666, w: 1280, h: 134 },
   aimDeck: { x: 0, y: 646, w: 1280, h: 154 },
 };
+
+/** Piecewise-linear sheet-x map (approach compressed, house band at
+ * the true circle scale), shared by the cover and aim cameras. */
+function knotCamera(rect, ppm, midY, knots, board, visibleIce) {
+  const map = (value, from, to) => {
+    if (value <= knots[0][from]) {
+      const a = knots[0];
+      const b = knots[1];
+      return a[to] + ((value - a[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+    }
+    for (let i = 1; i < knots.length; i++) {
+      if (value <= knots[i][from]) {
+        const a = knots[i - 1];
+        const b = knots[i];
+        return a[to] + ((value - a[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+      }
+    }
+    const a = knots[knots.length - 2];
+    const b = knots[knots.length - 1];
+    return b[to] + ((value - b[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+  };
+  return {
+    ppm,
+    ppmX: ppm,
+    ppmY: ppm,
+    x0: knots[0][1],
+    midY,
+    xStart: knots[0][0],
+    xEnd: knots[knots.length - 1][0],
+    rect,
+    fillIce: true,
+    board,
+    stoneDraw: 0.95,
+    visibleIce,
+    toScreen(x, y) {
+      return [map(x, 0, 1), midY - y * ppm];
+    },
+    toWorld(sx, sy) {
+      return [map(sx, 1, 0), (midY - sy) / ppm];
+    },
+  };
+}
+
+/** Cover zoom: just before the far hog line to the back board,
+ * house 415px diameter centred (650, 372) in x 12..968. */
+function coverCamera(rect) {
+  const ppm = 415 / (SHEET.houseR * 2);
+  const teeCx = 650;
+  const knots = [
+    [28.85, 12],
+    [SHEET.hogX, 86],
+    [SHEET.teeX - SHEET.houseR, teeCx - SHEET.houseR * ppm],
+    [SHEET.teeX, teeCx],
+    [SHEET.teeX + SHEET.houseR, teeCx + SHEET.houseR * ppm],
+    [SHEET.backBoard, 962],
+  ];
+  return knotCamera(rect, ppm, rect.y + rect.h / 2, knots, 6, COVER_VISIBLE);
+}
+
+/** Aim full sheet: hack to back board across x 12..1268, house
+ * 388px centred (990, 373). The hack sits at x=128 so the thrower
+ * (centre within 0.6 stone diameters of the aim-line start, spec
+ * C5) and the whole figure stay >= 6px inside the visible ice;
+ * the smaller house lets the upright skip stand outside the ring
+ * in the top corner with the ribbon taking the old crowd band. */
+function aimCamera(rect) {
+  const ppm = 388 / (SHEET.houseR * 2);
+  const teeCx = 990;
+  const knots = [
+    [0.4, 40],
+    [SHEET.hackX, 128],
+    [SHEET.nearHogX, 300],
+    [16, 470],
+    [24, 600],
+    [SHEET.hogX, 690],
+    [SHEET.teeX - SHEET.houseR, teeCx - SHEET.houseR * ppm],
+    [SHEET.teeX, teeCx],
+    [SHEET.teeX + SHEET.houseR, teeCx + SHEET.houseR * ppm],
+    [SHEET.backBoard, 1234],
+  ];
+  return knotCamera(rect, ppm, rect.y + rect.h / 2, knots, 34, AIM_VISIBLE);
+}
+
+/** Replay zoom: far hog to past the back board, house 470px centred
+ * (406, 410). Smaller than the old 512px house so both sweepers'
+ * whole handles stay >= 6px inside the visible ice under the ribbon
+ * (spec B/C3: the old lower handle reached y=715). */
+function replayZoomCamera(rect) {
+  const ppm = 470 / (SHEET.houseR * 2);
+  const teeCx = 406;
+  const knots = [
+    [SHEET.hogX, 12],
+    [SHEET.teeX - SHEET.houseR, teeCx - SHEET.houseR * ppm],
+    [SHEET.teeX, teeCx],
+    [SHEET.teeX + SHEET.houseR, teeCx + SHEET.houseR * ppm],
+    [SHEET.backBoard, 730],
+    [SHEET.backX + 1.8, 778],
+  ];
+  const cam = knotCamera(rect, ppm, rect.y + rect.h / 2, knots, 22, REPLAY_VISIBLE);
+  cam.stoneDraw = 1;
+  return cam;
+}
+
+function lanesInView(cam, state) {
+  for (const lane of state.lanes || []) {
+    for (const point of lane.points || []) {
+      if (point.x >= cam.xStart - 0.5 && point.x <= cam.xEnd + 0.5) return true;
+    }
+  }
+  return false;
+}
+
+/** Story banner centred at the top of the cover main view, clear of
+ * the house (banner bottom 154, house top 164.5). */
+function storyBannerBox(state) {
+  const label = storyLabel(state);
+  const w = labelWidth(20, label) + 36;
+  const cx = ICE.x + ICE.w / 2;
+  return { l: cx - w / 2, t: 120, r: cx + w / 2, b: 154 };
+}
+
+function storyLabel(state) {
+  if (state.lastStone || state.shotName) return 'LAST STONE · COME-AROUND FOR THE CUP';
+  return `END ${state.end || 1} · ${String(state.callId || 'draw').toUpperCase()}`;
+}
+
+function paintStoryBanner(ctx, state, box) {
+  noteBox('main', { ...box, kind: 'story-banner' });
+  roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 10);
+  ctx.fillStyle = '#B3261E';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#F2D16B';
+  ctx.stroke();
+  text(ctx, storyLabel(state), (box.l + box.r) / 2, box.t + 7, 20, '#FFF8EC', 'center');
+}
+
+function replayBannerBox(ctx, state) {
+  const head = headline(state);
+  ctx.font = `700 18px ${SANS}`;
+  const tw = Math.min(ctx.measureText(head).width + 28, REPLAY_ICE.w - 8);
+  const hx = REPLAY_ICE.x + REPLAY_ICE.w / 2 - tw / 2;
+  return { l: hx, t: 120, r: hx + tw, b: 152 };
+}
+
+/** HOG / FGZ (cover) and HACK / HOG / FGZ (aim) marking labels along
+ * the bottom ice edge, matching the TEE/BACK labels paintIceBed
+ * already paints; reserved before placement like the bed markings. */
+function paintExtraMarkings(ctx, cam, kind, boxes) {
+  const marks = kind === 'aim'
+    ? [['HACK', SHEET.hackX], ['HOG', SHEET.nearHogX], ['HOG', SHEET.hogX],
+      ['FGZ', (SHEET.hogX + SHEET.teeX - SHEET.houseR) / 2]]
+    : [['HOG', SHEET.hogX], ['FGZ', (SHEET.hogX + SHEET.teeX - SHEET.houseR) / 2]];
+  const y = cam.rect.y + cam.rect.h - 22;
+  ctx.save();
+  ctx.font = `700 13px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1E2D46';
+  for (const [label, wx] of marks) {
+    const w = ctx.measureText(label).width;
+    const sx = cam.toScreen(wx, 0)[0];
+    const x = Math.max(cam.rect.x + 4, Math.min(sx - w / 2, cam.rect.x + cam.rect.w - w - 4));
+    ctx.fillText(label, x + w / 2, y);
+    const box = { l: x, t: y, r: x + w, b: y + 16 };
+    noteLabel('main', box);
+    noteBox('main', { ...box, kind: `label-${label.toLowerCase()}` });
+    boxes.push({ ...box, kind: 'label-marking' });
+  }
+  ctx.restore();
+  if (kind === 'aim') {
+    // Hack footholds on the centre line.
+    const [hackX, hackY] = cam.toScreen(SHEET.hackX, 0);
+    ctx.fillStyle = '#3A2418';
+    for (const sgn of [-1, 1]) {
+      roundRect(ctx, hackX - 5, hackY + sgn * 16 - 11, 10, 22, 3);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#C9A227';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(hackX - 5, hackY - 27, 10, 22);
+    ctx.strokeRect(hackX - 5, hackY + 5, 10, 22);
+    boxes.push({ l: hackX - 7, t: hackY - 29, r: hackX + 7, b: hackY + 29, kind: 'hack' });
+  }
+}
+
+/** The stone at the hack at the start of the aim line (spec C5),
+ * recorded as a delivered stone; the thrower's front hand holds
+ * its handle. */
+function paintHackStone(ctx, cam, state) {
+  // Staged/live states may already carry the hack stone in
+  // state.stones (paintStones paints + records it); only add it
+  // when absent so it is never recorded twice.
+  const staged = (state.stones || []).some((stone) => stone.alive
+    && Math.hypot(stone.x - SHEET.hackX, stone.y) < 0.3);
+  if (staged) return;
+  const [sx, sy] = cam.toScreen(SHEET.hackX, 0);
+  const r = SHEET.stoneR * cam.ppm * (cam.stoneDraw || 1);
+  drawStone(ctx, sx, sy, r, state.thrower || 'hong', state.spin && state.spin < 0 ? 0.6 : -0.6, 1);
+  noteStone('main', {
+    team: state.thrower || 'hong', x: sx, y: sy, r, moving: false, delivered: true,
+  });
+}
 
 function sceneKind(state) {
   const name = state.shotName;
@@ -214,6 +476,11 @@ function stripBox(box, kind) {
   // carries shoulderW (layout-log preserves them into the sidecar).
   if (Number.isFinite(box.shoulderW) && box.shoulderW > 0) out.shoulderW = box.shoulderW;
   if (Number.isFinite(box.stoneD) && box.stoneD > 0) out.stoneD = box.stoneD;
+  // Segment endpoints for exact stone clearance scoring (internal;
+  // the recorded box stays the AABB).
+  if (Array.isArray(box.from) && Array.isArray(box.to)) {
+    out.from = box.from; out.to = box.to;
+  }
   return out;
 }
 
@@ -247,12 +514,17 @@ function figureBoxesExact(kind, x, y, opts, head, broomAngle) {
     if (box && [box.l, box.t, box.r, box.b].every(Number.isFinite)) {
       return {
         bodyBox: stripBox(box, `figure-${kind}`),
+        // Thrower never has a broom (spec C5): no fake broom box.
         broomBox: box.broomBox
           ? stripBox(box.broomBox, `figure-${kind}-broom-head`)
-          : broomHeadBox(head, broomAngle, opts.stoneD || 62, kind),
+          : kind === 'thrower' ? null
+            : broomHeadBox(head, broomAngle, opts.stoneD || 62, kind),
         shoulderBox: box.shoulderBox
           ? stripBox(box.shoulderBox, `figure-${kind}-shoulder`)
           : shoulderLineBox(kind, x, y, opts),
+        // Tight arm/hand/handle segment boxes as drawn (spec C2/C3).
+        partBoxes: (box.partBoxes || []).map((part) => stripBox(part, part.kind)),
+        broomHead: box.broomHead || null,
         shoulderW: Number.isFinite(box.shoulderW) && box.shoulderW > 0
           ? box.shoulderW : PLAYER_W * (opts.stoneD || 62),
       };
@@ -261,15 +533,16 @@ function figureBoxesExact(kind, x, y, opts, head, broomAngle) {
   const D = opts.stoneD || 62;
   return {
     bodyBox: figureBodyBox(kind, x, y, opts),
-    broomBox: broomHeadBox(head, broomAngle, D, kind),
+    broomBox: kind === 'thrower' ? null : broomHeadBox(head, broomAngle, D, kind),
     shoulderBox: shoulderLineBox(kind, x, y, opts),
+    partBoxes: [],
     shoulderW: PLAYER_W * D,
   };
 }
 
 /** Approx brush-head box for prefiltering: 1.0 x 0.4 stone diameters. */
 function broomHeadBox(head, angle, D, kind) {
-  return stripBox(rotatedBox(head[0], head[1], angle, 0.5 * D, 0.2 * D),
+  return stripBox(rotatedBox(head[0], head[1], angle, 0.51 * D, 0.30 * D),
     `figure-${kind}-broom-head`);
 }
 
@@ -349,7 +622,7 @@ function samplePts(pts, max) {
 
 /** Hard-rule penalty for one box. corridor=null exempts the path test
  * (broom heads work the ice in front of the stone, on the line). */
-function scoreBox(box, P, corridor) {
+function scoreBox(box, P, corridor, skipStones) {
   let penalty = 0;
   const b = P.bounds;
   // Fix2: outside-ice is HARD, on par with covering a stone. The
@@ -357,11 +630,11 @@ function scoreBox(box, P, corridor) {
   // label/HUD/ring preference, so overflow outranks those penalties.
   // 0.6px tolerance matches the gate slack, so an exact ice-edge
   // anchor (float dust past the edge) is not charged as overflow.
-  if (box.l < b.l - 0.6) penalty += 100000 + (b.l - box.l) * 6000;
-  if (box.t < b.t - 0.6) penalty += 100000 + (b.t - box.t) * 6000;
-  if (box.r > b.r + 0.6) penalty += 100000 + (box.r - b.r) * 6000;
-  if (box.b > b.b + 0.6) penalty += 100000 + (box.b - b.b) * 6000;
-  for (const disc of P.discs) {
+  if (box.l < b.l - 0.6) penalty += 400000 + (b.l - box.l) * 6000;
+  if (box.t < b.t - 0.6) penalty += 400000 + (b.t - box.t) * 6000;
+  if (box.r > b.r + 0.6) penalty += 400000 + (box.r - b.r) * 6000;
+  if (box.b > b.b + 0.6) penalty += 400000 + (box.b - b.b) * 6000;
+  for (const disc of skipStones ? [] : P.discs) {
     const gap = boxDiscGap(box, disc);
     // Stone/path are hard gates: they outrank label (42000) and
     // HUD/top-bar/scrubber (20000) reserved overlaps below, so the
@@ -370,21 +643,26 @@ function scoreBox(box, P, corridor) {
     // stricter at the corners than the disc gap, so test both.
     const ox = Math.min(box.r, disc.x + disc.r + 6) - Math.max(box.l, disc.x - disc.r - 6);
     const oy = Math.min(box.b, disc.y + disc.r + 6) - Math.max(box.t, disc.y - disc.r - 6);
-    if (ox > 0 && oy > 0) penalty += 100000 + Math.min(ox, oy) * 6000;
-    else if (gap < 6) penalty += 100000 + (6 - gap) * 6000; // stone + 6px gate
+    if (ox > 0 && oy > 0) penalty += 400000 + Math.min(ox, oy) * 6000;
+    else if (gap < 6) penalty += 400000 + (6 - gap) * 6000; // stone + 6px gate
     else if (gap < 9) penalty += (9 - gap) * 700; // breathing room
   }
   for (const other of P.reserved) {
     if (boxesOverlap(box, other)) {
       const ox = Math.min(box.r, other.r) - Math.max(box.l, other.l);
       const oy = Math.min(box.b, other.b) - Math.max(box.t, other.t);
-      // Hierarchy: stone/ice (100k) and corridor (80k) outrank
+      // Hierarchy: stone/ice (400k) and corridor (80k) outrank
       // label/HUD/knot covers (70k, gated), which outrank figure-on-
       // figure overlap (60k, visual: two bodies must not merge into
       // one blob, but never at the cost of a gated cover).
       const kind = String(other.kind || '');
-      const base = kind.startsWith('figure-') ? 60000 : 70000;
-      penalty += base + ox * oy * 0.5;
+      // Figure body-on-body is a visual merge (60k); a diagonal
+      // arm/handle AABB crossing another figure's part AABB is
+      // usually empty ice, so it only breaks ties. Stone/ice hard
+      // penalties must never be traded against part AABBs.
+      const base = /^figure-(sweeper|skip|thrower)$/.test(kind) ? 60000
+        : kind.startsWith('figure-') ? 2000 : 70000;
+      penalty += base + ox * oy * (base === 2000 ? 0.05 : 0.5);
     }
   }
   if (corridor != null && P.pathPts.length) {
@@ -410,13 +688,18 @@ function makeSpot(kind, x, y, angle, side, pose, head, broomAngle, exact, P, pha
     const swing = Math.sin(phase || 0) * 0.15 * 1.8 * P.D; // +-0.15S, S = 1.8D
     broomAt = [head[0] + Math.sin(angle) * swing, head[1] - Math.cos(angle) * swing];
   }
-  const { bodyBox, broomBox, shoulderBox } = exact;
+  const { bodyBox, broomBox, shoulderBox, partBoxes } = exact;
+  const parts = partBoxes || [];
+  const union = [bodyBox, broomBox, ...parts].filter(Boolean);
   return {
     kind, x, y, angle, side, pose, phase: phase || 0,
     team: P.team, stoneD: P.D, head, broomAt, broomAngle, bodyBox, broomBox, shoulderBox,
+    partBoxes: parts,
+    pointDir: kind === 'skip' ? 'left' : undefined,
+    stoneAt: exact.stoneAt || undefined,
     box: {
-      l: Math.min(bodyBox.l, broomBox.l), t: Math.min(bodyBox.t, broomBox.t),
-      r: Math.max(bodyBox.r, broomBox.r), b: Math.max(bodyBox.b, broomBox.b),
+      l: Math.min(...union.map((b) => b.l)), t: Math.min(...union.map((b) => b.t)),
+      r: Math.max(...union.map((b) => b.r)), b: Math.max(...union.map((b) => b.b)),
     },
   };
 }
@@ -437,25 +720,28 @@ function pickJoint(P, kind, bodies, broomFor, corridor, pose, phase) {
       // (perpendicular to facing) so the oscillating head never
       // reaches a stone at either end of the stroke; the recorded
       // box stays the head as drawn.
-      let broomScoreBox = exact.broomBox;
-      if (kind === 'sweeper') {
-        const amp = 0.15 * exact.shoulderW;
-        const ex = amp * Math.abs(Math.sin(body.angle));
-        const ey = amp * Math.abs(Math.cos(body.angle));
-        broomScoreBox = {
-          l: exact.broomBox.l - ex, t: exact.broomBox.t - ey,
-          r: exact.broomBox.r + ex, b: exact.broomBox.b + ey,
-          kind: exact.broomBox.kind,
-        };
-      }
+      // Brush scored as drawn at this phase (the recorded box);
+      // a stroke-envelope expansion would charge the shot for
+      // positions the brush never occupies in the frame.
+      const broomScoreBox = exact.broomBox;
       let total = body.soft + broom.soft
         + scoreBox(exact.bodyBox, P, corridor)
-        + scoreBox(broomScoreBox, P, null)
-        + reachPenalty(reach, maxReach, P.D)
-        + gripPenalty(P, kind, body, broom.head, exact.shoulderW);
-      for (const other of P.reserved) {
-        if (String(other.kind || '').endsWith('-broom-head') && boxesOverlap(exact.broomBox, other)) {
-          total += 6000;
+        + (broomScoreBox ? scoreBox(broomScoreBox, P, null)
+          + brushStonePenalty(P, exact) : 0)
+        + jointGatePenalty(P, kind, exact)
+        + partBoxPenalty(P, kind, body, exact)
+        + (exact.broomBox ? reachPenalty(reach, maxReach, P.D) : 0)
+        + (exact.broomBox ? gripPenalty(P, kind, body, broom.head, exact.shoulderW) : 0);
+      if (exact.broomBox) {
+        for (const other of P.reserved) {
+          if (String(other.kind || '').endsWith('-broom-head') && boxesOverlap(exact.broomBox, other)) {
+            // Two brush heads stacked on the same ice reads as one
+            // broom; separate them unless a hard stone/ice gate
+            // (400k) forces the overlap.
+            const ox = Math.min(exact.broomBox.r, other.r) - Math.max(exact.broomBox.l, other.l);
+            const oy = Math.min(exact.broomBox.b, other.b) - Math.max(exact.broomBox.t, other.t);
+            total += 90000 + ox * oy * 20;
+          }
         }
       }
       if (body.extra) total += body.extra(exact.bodyBox);
@@ -463,8 +749,142 @@ function pickJoint(P, kind, bodies, broomFor, corridor, pose, phase) {
     }
   }
   const { body, broom, exact } = best;
+  exact.stoneAt = body.opts.stoneAt;
   return makeSpot(kind, body.x, body.y, body.angle, body.side, pose,
     broom.head, broom.broomAngle, exact, P, phase);
+}
+
+/** Gate-shaped penalties the body/broom/part scores do not cover:
+ * - sweeper brush-head centre 0.5-1.2 stone diameters ahead of the
+ *   delivery stone (box centre, travel projection; margin inside);
+ * - sweeper parts not hugging the visible-ice edge (bodies read as
+ *   clipped at the left edge when a part sits within ~25px of it);
+ * - cover skip FULLY outside the 12-ft ring: every part box's
+ *   closest point to the tee at/after the ring radius. */
+function jointGatePenalty(P, kind, exact) {
+  let penalty = 0;
+  const boxes = [exact.bodyBox, exact.broomBox, exact.shoulderBox,
+    ...(exact.partBoxes || [])].filter(Boolean);
+  if (kind === 'sweeper' && exact.broomBox && P.aheadRef) {
+    const cx = (exact.broomBox.l + exact.broomBox.r) / 2;
+    const cy = (exact.broomBox.t + exact.broomBox.b) / 2;
+    const ahead = ((cx - P.aheadRef.x) * P.aheadRef.ax
+      + (cy - P.aheadRef.y) * P.aheadRef.ay) / P.D;
+    if (ahead > 1.19) penalty += 400000 + (ahead - 1.19) * P.D * 6000;
+    else if (ahead < 0.56) penalty += 400000 + (0.56 - ahead) * P.D * 6000;
+    else if (ahead > 1.10) penalty += (ahead - 1.10) * P.D * 300;
+  }
+  if (kind === 'sweeper') {
+    const b = P.bounds; // visible ice inset 7; want ~18px more
+    for (const box of boxes) {
+      const deficit = Math.max(0, (b.l + 18) - box.l)
+        + Math.max(0, (b.t + 14) - box.t)
+        + Math.max(0, box.b - (b.b - 14));
+      penalty += deficit * 350;
+    }
+  }
+  if (kind === 'skip' && P.kind === 'cover') {
+    for (const box of boxes) {
+      const px = Math.max(box.l, Math.min(P.tee[0], box.r));
+      const py = Math.max(box.t, Math.min(P.tee[1], box.b));
+      const dist = Math.hypot(px - P.tee[0], py - P.tee[1]);
+      if (dist < P.houseR + 2) penalty += 400000 + (P.houseR + 2 - dist) * 6000;
+    }
+  }
+  return penalty;
+}
+
+/** Distance from a point to a segment. */
+function segPointDist(px, py, a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / len2));
+  return Math.hypot(px - (a[0] + dx * t), py - (a[1] + dy * t));
+}
+
+/** Brush stone clearance by the drawn rotated rect (extents mirror
+ * render-players broomBox: x -0.27..0.30 SW, y +-0.17 SW local
+ * units at stoneD 62), not its AABB: the AABB corners are empty
+ * ice and no lower-brush spot between the delivery stone and the
+ * guard could ever clear both stone squares. C2 is pixel-based. */
+function brushStonePenalty(P, exact) {
+  const head = exact.broomHead;
+  if (!head) return 0;
+  const u = P.D / 62;
+  const SW = 111.6;
+  const x0 = -0.27 * SW * u; const x1 = 0.30 * SW * u;
+  const y1 = 0.17 * SW * u;
+  const cos = Math.cos(head.angle);
+  const sin = Math.sin(head.angle);
+  let penalty = 0;
+  for (const disc of P.discs) {
+    const dx = disc.x - head.x;
+    const dy = disc.y - head.y;
+    const lx = dx * cos + dy * sin;
+    const ly = -dx * sin + dy * cos;
+    const cx = Math.max(x0, Math.min(x1, lx));
+    const cy = Math.max(-y1, Math.min(y1, ly));
+    const gap = Math.hypot(lx - cx, ly - cy) - disc.r;
+    if (gap < 6) penalty += 400000 + (6 - gap) * 6000;
+    else if (gap < 9) penalty += (9 - gap) * 700;
+  }
+  return penalty;
+}
+
+/** Figure-part clearance (spec C2/C3): every tight part box
+ * render-players records (torso, head, legs, arms, hands, whole
+ * handle) must stay >= 6px inside the visible ice (P.bounds is
+ * visible ice inset 7px) and >= 6px clear of every stone edge.
+ * Stone test is the recorded AABB's box-to-disc gap (the sidecar
+ * carries AABBs only, so placement must clear what the gate reads;
+ * segment boxes are segmented tight in render-players so the AABB
+ * tracks the drawn capsule). Torso/head/leg additionally take the
+ * square+6 and path-corridor tests the body box takes. Parts are
+ * scored as drawn at the frame's phase. */
+function partBoxPenalty(P, kind, body, exact) {
+  let penalty = 0;
+  for (const part of exact.partBoxes || []) {
+    if (String(part.kind || '').endsWith('-broom-head')) continue; // scored above
+    penalty += scorePartBox(part, P, kind);
+  }
+  return penalty;
+}
+
+function scorePartBox(box, P, role) {
+  let penalty = 0;
+  const b = P.bounds;
+  if (box.l < b.l - 0.6) penalty += 400000 + (b.l - box.l) * 6000;
+  if (box.t < b.t - 0.6) penalty += 400000 + (b.t - box.t) * 6000;
+  if (box.r > b.r + 0.6) penalty += 400000 + (box.r - b.r) * 6000;
+  if (box.b > b.b + 0.6) penalty += 400000 + (box.b - b.b) * 6000;
+  const bodyPart = /-(torso|head|leg)$/.test(String(box.kind || ''));
+  for (const disc of P.discs) {
+    const gap = boxDiscGap(box, disc);
+    if (gap < 6) penalty += 400000 + (6 - gap) * 6000;
+    else if (gap < 9) penalty += (9 - gap) * 700;
+    if (bodyPart) {
+      const ox = Math.min(box.r, disc.x + disc.r + 6) - Math.max(box.l, disc.x - disc.r - 6);
+      const oy = Math.min(box.b, disc.y + disc.r + 6) - Math.max(box.t, disc.y - disc.r - 6);
+      if (ox > 0 && oy > 0) penalty += 400000 + Math.min(ox, oy) * 6000;
+    }
+  }
+  if (bodyPart && role !== 'thrower' && P.pathPts.length) {
+    const gap = boxPathGap(box, P.pathPts);
+    const corridor = 0.6 * P.D + 4;
+    if (gap < corridor) penalty += 80000 + (corridor - gap) * 300;
+  }
+  for (const other of P.reserved) {
+    if (boxesOverlap(box, other)) {
+      const ox = Math.min(box.r, other.r) - Math.max(box.l, other.l);
+      const oy = Math.min(box.b, other.b) - Math.max(box.t, other.t);
+      const kind = String(other.kind || '');
+      const base = /^figure-(sweeper|skip|thrower)$/.test(kind) ? 60000
+        : kind.startsWith('figure-') ? 2000 : 70000;
+      penalty += base + ox * oy * (base === 2000 ? 0.05 : 0.5);
+    }
+  }
+  return penalty;
 }
 
 /** Broom grip-end penalty: the drawn shaft is one handle length
@@ -479,8 +899,7 @@ function gripPenalty(P, kind, body, head, shoulderW) {
   // Hip anchors mirror render-players shaftGeometry (local units at
   // stoneD 62, S = 111.6): sweeper far hip, skip/thrower broom-side hip.
   const local = kind === 'sweeper' ? [-20, side * 36]
-    : kind === 'skip' ? [-17, -side * 33]
-      : [-11, -side * 33];
+    : [-17, -side * 33];
   const cos = Math.cos(body.angle);
   const sin = Math.sin(body.angle);
   const hip = [
@@ -490,13 +909,14 @@ function gripPenalty(P, kind, body, head, shoulderW) {
   const dx = head[0] - hip[0];
   const dy = head[1] - hip[1];
   const len = Math.hypot(dx, dy) || 1;
-  const handle = (kind === 'sweeper' ? 2.2 : kind === 'skip' ? 1.35 : 1.55) * shoulderW;
+  const handle = (kind === 'sweeper' ? 2.2 : 1.35) * shoulderW;
   const gx = head[0] - (dx / len) * handle;
   const gy = head[1] - (dy / len) * handle;
   const b = P.bounds;
   const out = Math.max(0, b.l - gx) + Math.max(0, gx - b.r)
     + Math.max(0, b.t - gy) + Math.max(0, gy - b.b);
-  return out > 0 ? 20000 + out * 500 : 0;
+  // Handle end outside visible ice is a hard C3 failure.
+  return out > 0 ? 400000 + out * 6000 : 0;
 }
 
 function topBy(list, n) {
@@ -521,6 +941,10 @@ function pickSweeper(P, stone, sign, phase) {
   const px = -ay;
   const py = ax;
   const angle = Math.atan2(ay, ax);
+  // Brush-ahead gate reference (box centre projection, jointGatePenalty):
+  // +x, matching the gate's tangent (predicted path's first segment
+  // on cover, +x on replay at rest).
+  P.aheadRef = { x: sx, y: sy, ax: 1, ay: 0 };
   const opts = { team: P.team, stoneD: D, angle, side: sign, phase, pose: 'sweep' };
 
   const bodies = [];
@@ -531,34 +955,42 @@ function pickSweeper(P, stone, sign, phase) {
   // (along -0.75D) with the S-wide body just outside the +-1.2D
   // corridor (lat 2.2D, inner edge ~1.3D off the line). Hard
   // stone/path/ice penalties still decide every candidate.
-  for (let along = -3.4; along <= 1.21; along += P.fast ? 0.44 : 0.22) {
-    for (let lat = 1.8; lat <= 3.61; lat += P.fast ? 0.3 : 0.15) {
+  for (let along = -3.0; along <= 1.41; along += P.fast ? 0.44 : 0.2) {
+    for (let lat = 1.8; lat <= 3.81; lat += P.fast ? 0.3 : 0.15) {
       const x = sx + (ax * along + px * lat * sign) * D;
       const y = sy + (ay * along + py * lat * sign) * D;
       const soft = Math.hypot(along + 0.55, (lat - 2.2) * 1.4) * D * 0.55;
+      const bodyBox = figureBodyBox('sweeper', x, y, opts);
+      // Prefilter ranking only: corridor is soft here so bodies just
+      // inside it (whose brush/handle can still clear every stone)
+      // are not ranked out by the 80k joint corridor penalty before
+      // the exact part-box scoring ever sees them. The joint score
+      // below still charges the full corridor penalty.
+      const corridorGap = P.pathPts.length ? boxPathGap(bodyBox, P.pathPts) : Infinity;
       bodies.push({
         x, y, angle, side: sign, opts, soft,
-        approx: soft + scoreBox(figureBodyBox('sweeper', x, y, opts), P, 1.2 * D + 4),
+        approx: soft + scoreBox(bodyBox, P, null)
+          + Math.max(0, 1.2 * D + 4 - corridorGap) * 30,
       });
     }
   }
-  const broomAngle = angle + sign * 0.75;
+  const broomAngle = angle + sign * 0.68;
   const brooms = [];
-  for (const along of [0.58, 0.69, 0.80, 0.91, 1.02, 1.10, 1.16]) {
-    for (let lat = 0.05; lat <= 1.13; lat += 0.13) {
+  for (const along of [0.56, 0.66, 0.76, 0.86, 0.94, 1.00, 1.06, 1.11, 1.15, 1.17, 1.19]) {
+    for (let lat = -0.65; lat <= 1.31; lat += 0.08) {
       const head = [
         sx + (ax * along + px * lat * sign) * D,
         sy + (ay * along + py * lat * sign) * D,
       ];
-      const soft = Math.hypot(along - 1.02, (lat - 0.45) * 1.2) * D * 0.55;
+      const soft = Math.hypot(along - 0.98, (lat - 0.45) * 1.2) * D * 0.55;
       brooms.push({
         head, broomAngle, soft,
         approx: soft + scoreBox(broomHeadBox(head, broomAngle, D, 'sweeper'), P, null),
       });
     }
   }
-  const topBroooms = topBy(brooms, P.fast ? 12 : brooms.length);
-  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 64), () => topBroooms,
+  const topBroooms = topBy(brooms, P.fast ? 12 : 72);
+  return pickJoint(P, 'sweeper', topBy(bodies, P.fast ? 24 : 96), () => topBroooms,
     1.2 * D + 4, 'sweep', phase);
 }
 
@@ -578,11 +1010,17 @@ function pickSkip(P) {
   // upright skip's ice-corner centre sits ~1px past the gate on
   // aim, so a larger margin would push it back inside the ring.
   const minCentre = P.houseR + D / 2 + 0.5;
-  const angles = [-Math.PI / 2]; // upright vertical, head north (fix2)
-  const x0 = P.kind === 'replay' ? 70 : 560;
-  const x1 = P.kind === 'replay' ? 770 : 1230;
-  const y0 = P.kind === 'replay' ? 130 : 84;
-  const y1 = P.kind === 'replay' ? 690 : 640;
+  const angles = [-Math.PI / 2]; // upright vertical, head north
+  // Candidate anchors span the visible ice; hard bounds/stone/part
+  // penalties decide. Cover main view ends x=968, so the skip must
+  // solve inside the visible ice, never over the right panel (spec C3/C4).
+  const x0 = P.bounds.l;
+  const x1 = P.bounds.r;
+  const y0 = P.bounds.t;
+  const y1 = P.bounds.b;
+  const corner = P.kind === 'replay'
+    ? [P.bounds.r - 95, P.tee[1] + 150]
+    : [P.bounds.r - 95, P.bounds.t + 75];
   const bodies = [];
   for (const angle of angles) {
     // Candidate rows that put the body edge just clear of the top
@@ -593,7 +1031,7 @@ function pickSkip(P) {
     // skip body overlaps the bar by ~4px. Scoring still decides:
     // stone/path/ring penalties outrank these edges.
     const ys = [];
-    for (let y = y0; y <= y1; y += P.fast ? 26 : (y < 190 ? 6.5 : 13)) ys.push(y);
+    for (let y = y0; y <= y1; y += P.fast ? 26 : (y < y0 + 110 ? 6.5 : 13)) ys.push(y);
     const xs = [];
     for (let x = x0; x <= x1; x += P.fast ? 40 : 10) xs.push(x);
     if (!P.fast) {
@@ -602,7 +1040,7 @@ function pickSkip(P) {
       // or the right ice edge (replay); the plain grid steps over
       // that narrow window and would strand the centre inside the
       // ring or the body across the board. Scoring still decides.
-      const probe = figureBodyBox('skip', 0, 0, { team: P.team, stoneD: D, angle, side: 1, pose: 'target' });
+      const probe = figureBodyBox('skip', 0, 0, { team: P.team, stoneD: D, angle, side: 1, pose: 'target', pointDir: 'left' });
       for (const y of [P.bounds.t - probe.t, P.bounds.b - probe.b]) {
         if (y >= y0 - 60 && y <= y1 + 60) ys.push(y);
       }
@@ -612,13 +1050,17 @@ function pickSkip(P) {
     }
     for (const x of xs) {
       for (const y of ys) {
-        const side = y <= P.tee[1] ? 1 : -1;
-        const opts = { team: P.team, stoneD: D, angle, side, pose: 'target' };
+       for (const side of [1, -1]) {
+        // Pointing arm screen-left toward the hack, never over a
+        // panel/board (spec C4); part boxes are scored in pickJoint.
+        const opts = { team: P.team, stoneD: D, angle, side, pose: 'target', pointDir: 'left' };
         const bodyBox = figureBodyBox('skip', x, y, opts);
         const cx = (bodyBox.l + bodyBox.r) / 2;
         const cy = (bodyBox.t + bodyBox.b) / 2;
         const centreDist = Math.hypot(cx - P.tee[0], cy - P.tee[1]);
-        let soft = Math.abs(centreDist - (P.houseR + 0.8 * D)) * 0.4
+        let soft = (side === (y <= P.tee[1] ? 1 : -1) ? 0 : 6)
+          + Math.abs(centreDist - (P.houseR + 0.8 * D)) * 0.4
+          + Math.hypot(cx - corner[0], cy - corner[1]) * 0.12
           + (P.kind === 'replay' ? (cy < P.tee[1] ? 70 : 0) : (cy > P.tee[1] ? 40000 : 0))
           + (cx < P.tee[0] ? 90000 + (P.tee[0] - cx) * 200 : 0); // body centre behind the tee (gated)
         if (centreDist <= minCentre) soft += 90000 + (minCentre - centreDist) * 400;
@@ -631,15 +1073,10 @@ function pickSkip(P) {
             const dist = Math.hypot(ex - P.tee[0], ey - P.tee[1]);
             let penalty = dist <= minCentre ? 90000 + (minCentre - dist) * 400 : 0;
             if (ex < P.tee[0]) penalty += 90000 + (P.tee[0] - ex) * 200;
-            // Pointing arm (0.87S to the side) must stay on the ice:
-            // a skip flush with the board has its arm cropped off
-            // frame. Upright skip: tip is side * 0.97S east/west.
-            const tipX = x + side * 0.87 * 1.8 * D;
-            const outTip = Math.max(0, tipX - P.bounds.r) + Math.max(0, P.bounds.l - tipX);
-            if (outTip > 0) penalty += 30000 + outTip * 400;
             return penalty;
           },
         });
+       }
       }
     }
   }
@@ -654,8 +1091,8 @@ function pickSkip(P) {
     // house, so the planted brush sits at the ring edge.
     const S = 1.8 * D;
     const out = [];
-    for (const backS of [0.35, 0.55, 0.75]) {
-      for (const sideS of [0.60, 0.72, 0.85]) {
+    for (const backS of [0.30, 0.45, 0.60, 0.75, 0.90, 1.05]) {
+      for (const sideS of [0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.92]) {
         const lx = -backS * S;
         const ly = -body.side * sideS * S;
         const cos = Math.cos(body.angle);
@@ -674,36 +1111,44 @@ function pickSkip(P) {
   // can rank below many approx-cheap bodies whose exact broom /
   // ring score then blows up, which used to strand the replay
   // skip under the scrubber.
-  return pickJoint(P, 'skip', topBy(bodies, P.fast ? 60 : 480), broomFor, 0.6 * D + 4, 'target', 0);
+  return pickJoint(P, 'skip', topBy(bodies, P.fast ? 60 : 320), broomFor, 0.6 * D + 4, 'target', 0);
 }
 
-/** Thrower, aim only: setup crouch beside the hack, clear of the aim
- * corridor, broom planted on the ice beside them. Exactly one. */
+/** Thrower, aim only (spec C5): at the hack ON the aim line, body
+ * centre within 0.6 stone diameters of the aim-line start (the hack
+ * stone), front hand on that stone's handle via stoneAt, NO broom.
+ * Exactly one. The hack stone itself is painted/recorded by
+ * paintHackStone and is not a placement disc: the hand holds it. */
 function pickThrower(P) {
   const D = P.D;
   const [hackSx, hackSy] = P.cam.toScreen(SHEET.hackX, 0);
   const bodies = [];
   for (const sign of [1, -1]) {
-    const opts = { team: P.team, stoneD: D, angle: 0, side: sign, pose: 'setup' };
-    for (let dx = 0.7; dx <= 3.11; dx += 0.2) {
-      for (let dy = 1.55; dy <= 2.91; dy += 0.225) {
+    const opts = {
+      team: P.team, stoneD: D, angle: 0, side: sign, pose: 'slide',
+      broom: false, stoneAt: [hackSx, hackSy],
+    };
+    for (let dx = -0.55; dx <= 0.11; dx += 0.11) {
+      for (let dy = -0.35; dy <= 0.36; dy += 0.118) {
         const x = hackSx + dx * D;
-        const y = hackSy + sign * dy * D;
-        const soft = Math.hypot(dx - 1.9, (dy - 2.1) * 1.3) * D * 0.55 + (sign < 0 ? 40 : 0);
+        const y = hackSy + dy * D;
+        const bodyBox = figureBodyBox('thrower', x, y, opts);
+        const cx = (bodyBox.l + bodyBox.r) / 2;
+        const cy = (bodyBox.t + bodyBox.b) / 2;
+        const centreDist = Math.hypot(cx - hackSx, cy - hackSy);
+        let soft = Math.hypot(dx + 0.35, (dy - sign * 0.18) * 1.3) * D * 0.55
+          + (sign < 0 ? 20 : 0);
+        if (centreDist > 0.6 * D) soft += 90000 + (centreDist - 0.6 * D) * 600;
         bodies.push({
           x, y, angle: 0, side: sign, opts, soft,
-          approx: soft + scoreBox(figureBodyBox('thrower', x, y, opts), P, 0.6 * D + 4),
+          approx: soft + scoreBox(bodyBox, P, null),
         });
       }
     }
   }
-  const broomFor = (body) => [[1.25, -0.55], [1.0, -0.95], [0.55, -1.25], [1.45, 0.1]]
-    .map(([ox, oy]) => ({
-      head: [body.x + ox * D, body.y + body.side * oy * D],
-      broomAngle: body.side * 0.75,
-      soft: 0,
-    }));
-  return pickJoint(P, 'thrower', topBy(bodies, 40), broomFor, 0.6 * D + 4, 'setup', 0);
+  // No broom head to place: one dummy candidate at the hack stone.
+  const broomFor = () => [{ head: [hackSx, hackSy], broomAngle: 0, soft: 0 }];
+  return pickJoint(P, 'thrower', topBy(bodies, 40), broomFor, null, 'slide', 0);
 }
 
 const castCache = new Map();
@@ -711,7 +1156,8 @@ const castCache = new Map();
 function placePlayers(cam, state, kind, paths, boxes) {
   const delivery = state.delivery;
   const cacheKey = [
-    kind, state.thrower || 'hong', state.sweeping ? 1 : 0,
+    kind, cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h,
+    state.thrower || 'hong', state.sweeping ? 1 : 0,
     delivery && delivery.alive
       ? Math.round(delivery.x / 0.35) + ':' + Math.round(delivery.y / 0.35) : '-',
     (state.stones || []).map((st) => st.id + ':' + st.x.toFixed(2) + ':' + st.y.toFixed(2) + ':' + (st.alive ? 1 : 0)).join(','),
@@ -719,34 +1165,48 @@ function placePlayers(cam, state, kind, paths, boxes) {
   ].join('|');
   const cached = castCache.get(cacheKey);
   if (cached) {
-    for (const spot of cached) boxes.push(spot.bodyBox, spot.broomBox);
+    // Thrower broomBox is null (no broom, C5): pushing it poisoned
+    // `boxes` and the next frame crashed reading null.r in the label
+    // painters (aim sheet empty, no stones/deck). Reserve the same
+    // body + broom + part boxes the uncached path reserves.
+    for (const spot of cached) {
+      boxes.push(spot.bodyBox, ...(spot.broomBox ? [spot.broomBox] : []),
+        ...(spot.partBoxes || []));
+    }
     return cached;
   }
   const D = stoneDiameter(cam);
-  const rect = cam.rect;
-  const boardR = kind === 'replay' ? rect.x + rect.w - 2 : Math.min(rect.x + rect.w - 2, 1246);
   // Reserved before figures: marking labels, hack/board marks. The
   // house AABB and lane ribbons are not obstacles (figures stand beside
   // the house; ribbons paint under people), the knot point is.
   const reserved = boxes.filter((box) => box && typeof box.kind === 'string'
-    && box.kind !== 'house' && !box.kind.startsWith('lane-') && box.kind !== 'ghost');
+    && box.kind !== 'house' && !box.kind.startsWith('lane-') && box.kind !== 'ghost'
+    && box.kind !== 'hack'); // thrower stands in the hack by design (C5)
   for (const knot of state.knots || []) {
     const [kx, ky] = cam.toScreen(knot.x, knot.y);
     reserved.push({ l: kx - 20, t: ky - 20, r: kx + 20, b: ky + 20, kind: 'knot' });
   }
-  // HUD / top bar / panel / banner / scrubber: hard obstacles.
+  // HUD / ribbon / panel / banner / deck / scrubber: hard obstacles.
+  // (Right panel, feature strip, story banner and replay panel are
+  // already in `boxes` from renderFrame and filtered in above.)
+  reserved.push({ l: 0, t: 0, r: 1280, b: 56, kind: 'hud' });
+  reserved.push({
+    l: RIBBON.x, t: RIBBON.y, r: RIBBON.x + RIBBON.w, b: RIBBON.y + RIBBON.h, kind: 'ribbon',
+  });
   if (kind === 'cover') {
-    reserved.push({ l: 0, t: 0, r: 1280, b: 56, kind: 'hud' });
     reserved.push({ l: 0, t: 666, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'aim') {
-    reserved.push({ l: 0, t: 0, r: 1280, b: 56, kind: 'hud' });
     reserved.push({ l: 0, t: 646, r: 1280, b: 800, kind: 'hud' });
   } else if (kind === 'replay') {
-    reserved.push({ l: 822, t: 66, r: 1270, b: 716, kind: 'hud' });
-    reserved.push({ l: 10, t: 724, r: 1270, b: 792, kind: 'hud' });
-    reserved.push({ l: 200, t: 58, r: 620, b: 98, kind: 'hud' });
+    reserved.push({ l: 0, t: 716, r: 1280, b: 800, kind: 'hud' });
   }
-  const discs = stoneDiscs(cam, state);
+  let discs = stoneDiscs(cam, state);
+  if (kind === 'aim') {
+    // The thrower's front hand holds the hack stone (spec C5); it
+    // is not an obstacle disc for placement.
+    const [hackSx, hackSy] = cam.toScreen(SHEET.hackX, 0);
+    discs = discs.filter((disc) => Math.hypot(disc.x - hackSx, disc.y - hackSy) > 2);
+  }
   let pathPts = [];
   if (kind === 'replay') {
     for (const flight of state.flights || []) {
@@ -770,15 +1230,23 @@ function placePlayers(cam, state, kind, paths, boxes) {
     fast: !state.shotName,
     tee: cam.toScreen(SHEET.teeX, 0),
     houseR: SHEET.houseR * cam.ppm,
-    bounds: { l: rect.x + 2, t: rect.y + 2, r: boardR, b: rect.y + rect.h - 2 },
+    // Every figure part >= 6px inside the visible ice (spec C3):
+    // bounds are the visible-ice rect inset 7px for rounding slack.
+    bounds: {
+      l: cam.visibleIce.l + 7, t: cam.visibleIce.t + 7,
+      r: cam.visibleIce.r - 7, b: cam.visibleIce.b - 7,
+    },
   };
   const cast = [];
   const add = (spot) => {
     if (!spot) return;
     cast.push(spot);
-    // Reserve body + broom head before any label painter runs.
-    boxes.push(spot.bodyBox, spot.broomBox);
-    P.reserved.push(spot.bodyBox, spot.broomBox);
+    // Reserve body + brush + arm/hand/handle parts before any label
+    // painter runs, and against the next figure placed.
+    const spotBoxes = [spot.bodyBox, ...(spot.broomBox ? [spot.broomBox] : []),
+      ...(spot.partBoxes || [])];
+    boxes.push(...spotBoxes);
+    P.reserved.push(...spotBoxes);
   };
   const phase = state.broomPhase || 0;
   if (kind === 'aim') {
@@ -789,9 +1257,21 @@ function placePlayers(cam, state, kind, paths, boxes) {
     return cast;
   }
   const stone = state.delivery;
-  if (stone && stone.alive && (kind === 'replay' || stone.moving || state.sweeping)) {
-    add(pickSweeper(P, stone, -1, phase));
-    add(pickSweeper(P, stone, 1, phase + 1.2));
+  const stoneSx = stone && stone.alive ? cam.toScreen(stone.x, stone.y)[0] : -999;
+  const stoneInView = stoneSx >= cam.rect.x - 20 && stoneSx <= cam.rect.x + cam.rect.w + 20;
+  if (stone && stone.alive && stoneInView
+    && (kind === 'replay' || stone.moving || state.sweeping)) {
+    // Cover: lower sweeper first (guard below the line constrains
+    // it), so the upper sweeper separates its brush instead of
+    // stacking both on the line. Replay: upper first (its brush
+    // window above the rested stone is the narrow one).
+    if (kind === 'cover') {
+      add(pickSweeper(P, stone, 1, phase + 1.2));
+      add(pickSweeper(P, stone, -1, phase));
+    } else {
+      add(pickSweeper(P, stone, -1, phase));
+      add(pickSweeper(P, stone, 1, phase + 1.2));
+    }
   }
   add(pickSkip(P));
   // Cover/replay: NO thrower. After release the hack area stays clean.
@@ -821,17 +1301,20 @@ function drawPlayers(ctx, cam, state, cast) {
       phase,
       side: spot.side,
       pose: spot.pose,
+      broom: spot.kind !== 'thrower',
       broomAt,
       broomAngle: spot.broomAngle,
+      pointDir: spot.pointDir,
+      stoneAt: spot.stoneAt,
     };
     const fn = spot.kind === 'sweeper' ? players.drawSweeper
       : spot.kind === 'skip' ? players.drawSkip
         : players.drawThrower;
     if (typeof fn === 'function') {
-      fn(ctx, spot.x, spot.y, opts); // draw* logs broom-head + shoulder
+      fn(ctx, spot.x, spot.y, opts); // draw* logs part boxes + shoulder
     } else {
       drawFigureFallback(ctx, spot, phase);
-      noteBox('main', spot.broomBox);
+      if (spot.broomBox) noteBox('main', spot.broomBox);
       if (spot.shoulderBox) noteBox('main', spot.shoulderBox);
     }
     // Log the body box placement actually used (broom head separate).
@@ -855,10 +1338,9 @@ function paintHurryBubble(ctx, cam, state, cast, boxes, paths) {
   const pathPts = samplePts(((paths && paths.wet) || []).map((pt) => cam.toScreen(pt.x, pt.y)), 140);
   let chosen = null;
   let bestScore = Infinity;
-  for (let x = Math.max(cam.rect.x + 4, skip.box.l - w - 240); x <= Math.min(1246 - w, skip.box.r); x += 16) {
-    // Fix2: bubble fully inside the sheet (was y=60, crossing the
-    // top ice edge at y=82 and failing label-crosses-sheet).
-    for (let y = cam.rect.y + 4; y <= cam.rect.y + cam.rect.h - h - 4; y += 16) {
+  for (let x = Math.max(cam.visibleIce.l + 4, skip.box.l - w - 240); x <= Math.min(cam.visibleIce.r - 4 - w, skip.box.r); x += 16) {
+    // Bubble fully inside the visible ice.
+    for (let y = cam.visibleIce.t + 4; y <= cam.visibleIce.b - h - 4; y += 16) {
       const box = { l: x, t: y, r: x + w, b: y + h };
       const cx = Math.max(box.l, Math.min(teeSx, box.r));
       const cy = Math.max(box.t, Math.min(teeSy, box.b));
@@ -872,8 +1354,8 @@ function paintHurryBubble(ctx, cam, state, cast, boxes, paths) {
     }
   }
   if (!chosen) {
-    const x = Math.max(cam.rect.x + 4, Math.min(skip.box.l - w - 12, 1246 - w));
-    const y = Math.max(cam.rect.y + 4, skip.box.t + 8);
+    const x = Math.max(cam.visibleIce.l + 4, Math.min(skip.box.l - w - 12, cam.visibleIce.r - 4 - w));
+    const y = Math.max(cam.visibleIce.t + 4, skip.box.t + 8);
     chosen = { l: x, t: y, r: x + w, b: y + h };
   }
   // Tail from the bubble edge nearest the skip to the skip's head.
@@ -997,8 +1479,8 @@ function paintDryTag(ctx, cam, state, paths, boxes) {
   ];
   for (const [x, y] of slots) {
     const box = { l: x, t: y, r: x + w, b: y + h };
-    if (box.l < cam.rect.x + 4 || box.t < cam.rect.y + 4
-      || box.r > 1246 || box.b > cam.rect.y + cam.rect.h - 4) continue;
+    if (box.l < cam.visibleIce.l + 4 || box.t < cam.visibleIce.t + 4
+      || box.r > cam.visibleIce.r - 4 || box.b > cam.visibleIce.b - 4) continue;
     const cx = Math.max(box.l, Math.min(teeSx, box.r));
     const cy = Math.max(box.t, Math.min(teeSy, box.b));
     if (Math.hypot(cx - teeSx, cy - teeSy) < houseR + 2) continue;

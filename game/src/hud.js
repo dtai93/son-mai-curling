@@ -1,8 +1,9 @@
-/** Broadcast top bar, 3-column cover HUD and the aim plan deck. */
+/** Broadcast top bar, full-sheet ribbon, cover right panel, feature
+ * strip, 3-column cover HUD and the aim plan deck (v6.5 layout). */
 
 import { PALETTE, SHEET, SKIPS, TEAMS } from './config.js';
 import { weightZoneBounds } from './physics.js';
-import { CALLS, activeCall, callById, callOdds } from './forecast.js';
+import { CALLS, activeCall, callById, callOdds, simulatePlanOutcomes } from './forecast.js';
 import { pathBend, shotPaths, formatClock } from './commentary.js';
 import { paintLineScore, remainingRocks } from './scoreboard.js';
 import { SANS, button, panel, roundRect, text } from './theme.js';
@@ -27,6 +28,349 @@ export function paintTop(ctx, state) {
   const headline = hong === bach ? `END ${state.end} · TIED ${hong}–${bach}` : `END ${state.end} · ${hong}–${bach}`;
   text(ctx, headline, 892, 5, 24, '#FFF8EC', 'left');
   text(ctx, `SHOT CLOCK ${formatClock(state.shotClock == null ? 73 : state.shotClock)}`, 892, 33, 15, '#F2D16B', 'left');
+}
+
+/** v6.5 geometry shared with render.js: ribbon directly under the
+ * 56px top HUD, cover right panel, feature strip above the bottom HUD. */
+export const RIBBON = { x: 12, y: 60, w: 1256, h: 44 };
+export const COVER_PANEL = { x: 980, y: 112, w: 288, h: 520 };
+export const FEATURE_STRIP = { x: 12, y: 638, w: 1256, h: 22 };
+
+/** Full-sheet ribbon (hack to back board) under the top HUD: HOG /
+ * HOUSE labels, stone dots at their real sheet positions (moving
+ * stone ringed in gold), and the viewport rectangle for the zoomed
+ * main view. viewport is { x0, x1 } in sheet metres. */
+export function paintSheetRibbon(ctx, state, viewport) {
+  const box = RIBBON;
+  noteBox('main', { l: box.x, t: box.y, r: box.x + box.w, b: box.y + box.h, kind: 'ribbon' });
+  roundRect(ctx, box.x, box.y, box.w, box.h, 8);
+  ctx.fillStyle = '#FFF8EC';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.stroke();
+  roundRect(ctx, box.x + 4, box.y + 4, box.w - 8, box.h - 8, 6);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.stroke();
+  const trackL = 30;
+  const trackR = 1250;
+  const trackT = box.y + 19;
+  const trackH = 14;
+  const midY = trackT + trackH / 2;
+  const mapX = (wx) => trackL + ((Math.max(0.4, Math.min(39.4, wx)) - 0.4) / 39) * (trackR - trackL);
+  ctx.fillStyle = '#EEF5FA';
+  ctx.fillRect(trackL, trackT, trackR - trackL, trackH);
+  ctx.strokeStyle = 'rgba(15,47,102,0.45)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(trackL, trackT, trackR - trackL, trackH);
+  ctx.save();
+  ctx.setLineDash([7, 6]);
+  ctx.strokeStyle = 'rgba(15,47,102,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(trackL, midY);
+  ctx.lineTo(trackR, midY);
+  ctx.stroke();
+  ctx.restore();
+  // Mini house at the tee, hack footholds, hog/back lines.
+  const teeX = mapX(SHEET.teeX);
+  for (const [r, color] of [[8, PALETTE.houseBlue], [5, '#FFFFFF'], [2.6, PALETTE.houseRed]]) {
+    ctx.beginPath();
+    ctx.arc(teeX, midY, r, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.fillStyle = '#3A2418';
+  ctx.fillRect(mapX(SHEET.hackX) - 2, midY - 5, 4, 4);
+  ctx.fillRect(mapX(SHEET.hackX) - 2, midY + 1, 4, 4);
+  for (const [wx, color, w] of [
+    [SHEET.nearHogX, PALETTE.lacquer, 2.5],
+    [SHEET.hogX, PALETTE.lacquer, 2.5],
+    [SHEET.backX, PALETTE.ink, 2],
+  ]) {
+    ctx.fillStyle = color;
+    ctx.fillRect(mapX(wx) - w / 2, trackT, w, trackH);
+  }
+  // Viewport rectangle: the sheet span the main view is zoomed to.
+  if (viewport && Number.isFinite(viewport.x0) && Number.isFinite(viewport.x1)) {
+    const vx0 = mapX(viewport.x0);
+    const vx1 = mapX(viewport.x1);
+    ctx.fillStyle = 'rgba(242,209,107,0.22)';
+    ctx.fillRect(vx0, box.y + 14, vx1 - vx0, 24);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = PALETTE.lacquer;
+    ctx.strokeRect(vx0, box.y + 14, vx1 - vx0, 24);
+  }
+  // Stone dots at real positions; the moving stone is highlighted.
+  const stones = ((state && state.stones) || []).filter((stone) => stone && stone.alive);
+  const live = state && state.delivery;
+  if (live && live.alive && stones.indexOf(live) < 0) stones.push(live);
+  for (const stone of stones) {
+    const sx = mapX(stone.x);
+    const sy = midY - Math.max(-2, Math.min(2, stone.y || 0)) * 3;
+    const moving = !!stone.moving || stone === live;
+    if (moving) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#C9A227';
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(sx, sy, moving ? 5 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = stone.team === 'bach' ? '#1FA88B' : '#D7263D';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+  }
+  text(ctx, 'FULL SHEET', 18, box.y + 2, 11, PALETTE.ink, 'left');
+  text(ctx, 'HOG', mapX(SHEET.nearHogX), box.y + 2, 11, PALETTE.ink, 'center');
+  text(ctx, 'HOG', mapX(SHEET.hogX), box.y + 2, 11, PALETTE.ink, 'center');
+  text(ctx, 'HOUSE', teeX, box.y + 2, 11, PALETTE.ink, 'center');
+  text(ctx, 'HACK', 18, box.y + 34, 10, PALETTE.ink, 'left');
+}
+
+/** Cover right panel (x 980..1268): CALLS 3 real plan cards, the
+ * rival read with confidence bar, WIN % BY END graph E1-E8 and the
+ * cup/trials/feats/hall progress row. Padding 10px, fonts >= 13px
+ * (axis labels included). */
+export function paintCoverPanel(ctx, state) {
+  const p = COVER_PANEL;
+  noteBox('main', { l: p.x, t: p.y, r: p.x + p.w, b: p.y + p.h, kind: 'right-panel' });
+  panel(ctx, p.x, p.y, p.w, p.h);
+  const ix = p.x + 10;
+  const iw = p.w - 20;
+  const team = TEAMS[state.thrower] || TEAMS.hong;
+  text(ctx, `CALLS · ${team.name}`, ix, p.y + 10, 16, PALETTE.lacquer, 'left');
+  const plans = coverPlans(state);
+  let y = p.y + 32;
+  for (const plan of plans) {
+    noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 56, kind: 'call-card' });
+    roundRect(ctx, ix, y, iw, 56, 9);
+    ctx.fillStyle = plan.selected ? '#F2D16B' : '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = plan.selected ? 3 : 1.5;
+    ctx.strokeStyle = plan.selected ? PALETTE.lacquer : PALETTE.gold;
+    ctx.stroke();
+    fitText(ctx, plan.name, ix + 10, y + 7, 17, PALETTE.ink, iw - 92);
+    text(ctx, `WIN ${plan.win}%`, ix + iw - 10, y + 7, 17, PALETTE.lacquer, 'right');
+    if (plan.detail) fitText(ctx, plan.detail, ix + 10, y + 32, 13, '#5A3A28', iw - 20);
+    if (plan.id) button(state.ui && state.ui.buttons, `call:${plan.id}`, ix, y, iw, 56);
+    y += 63;
+  }
+  // Rival read card.
+  const read = rivalRead(state);
+  y += 1;
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 68, kind: 'read-card' });
+  roundRect(ctx, ix, y, iw, 68, 9);
+  ctx.fillStyle = 'rgba(31,168,139,0.14)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#1FA88B';
+  ctx.stroke();
+  fitText(ctx, read.title, ix + 10, y + 6, 15, '#0B6B5C', iw - 20);
+  fitText(ctx, read.line, ix + 10, y + 27, 14, PALETTE.ink, iw - 20);
+  roundRect(ctx, ix + 10, y + 50, iw - 62, 10, 5);
+  ctx.fillStyle = '#D8E8E2';
+  ctx.fill();
+  const confW = Math.max(6, (iw - 62) * read.confidence);
+  roundRect(ctx, ix + 10, y + 50, confW, 10, 5);
+  ctx.fillStyle = '#1FA88B';
+  ctx.fill();
+  text(ctx, `${Math.round(read.confidence * 100)}%`, ix + iw - 10, y + 47, 14, '#0B6B5C', 'right');
+  y += 75;
+  // Win % by end graph.
+  const selected = plans.find((plan) => plan.selected) || plans[0];
+  const values = winByEnd(state, selected ? selected.win : 50);
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: y + 140, kind: 'win-graph' });
+  roundRect(ctx, ix, y, iw, 140, 9);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.stroke();
+  text(ctx, 'WIN % BY END', ix + 10, y + 7, 15, PALETTE.ink, 'left');
+  text(ctx, `${values[7]}%`, ix + iw - 10, y + 7, 15, PALETTE.lacquer, 'right');
+  const gx0 = ix + 14;
+  const gx1 = ix + iw - 14;
+  const gy0 = y + 34;
+  const gy1 = y + 108;
+  const px = (i) => gx0 + (i * (gx1 - gx0)) / 7;
+  const py = (v) => gy1 - (Math.max(0, Math.min(100, v)) / 100) * (gy1 - gy0);
+  ctx.lineWidth = 1;
+  for (const v of [25, 50, 75]) {
+    ctx.strokeStyle = 'rgba(43,27,18,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(gx0, py(v));
+    ctx.lineTo(gx1, py(v));
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(values[0]));
+  for (let i = 1; i < 8; i++) ctx.lineTo(px(i), py(values[i]));
+  ctx.lineTo(px(7), gy1);
+  ctx.lineTo(px(0), gy1);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(215,38,61,0.16)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(values[0]));
+  for (let i = 1; i < 8; i++) ctx.lineTo(px(i), py(values[i]));
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = PALETTE.lacquer;
+  ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    ctx.arc(px(i), py(values[i]), i === 7 ? 5.5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = i === 7 ? '#F2D16B' : '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PALETTE.lacquer;
+    ctx.stroke();
+    text(ctx, `E${i + 1}`, px(i), gy1 + 6, 13, '#5A3A28', 'center');
+  }
+  y += 147;
+  // Progress row: cup, trials, feats, hall (two centred lines so the
+  // full row stays readable at >= 13px inside the 288px panel).
+  const prog = progressRow(state);
+  noteBox('main', { l: ix, t: y, r: ix + iw, b: p.y + p.h - 10, kind: 'progress-row' });
+  roundRect(ctx, ix, y, iw, p.y + p.h - 10 - y, 9);
+  ctx.fillStyle = '#5A1410';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.stroke();
+  text(ctx, prog.line1, p.x + p.w / 2, y + 9, 15, '#F2D16B', 'center');
+  text(ctx, prog.line2, p.x + p.w / 2, y + 32, 15, '#FFF8EC', 'center');
+}
+
+/** Feature strip above the bottom HUD, clear of it. */
+export function paintFeatureStrip(ctx, state) {
+  const s = FEATURE_STRIP;
+  noteBox('main', { l: s.x, t: s.y, r: s.x + s.w, b: s.y + s.h, kind: 'feature-strip' });
+  text(ctx,
+    'Real curl & sweep physics · 8 skips · 4 halls · 12 trials · Living lacquer memory · Khói reads you',
+    640, s.y + 3, 15, '#F2D16B', 'center');
+}
+
+const PLAN_NAMES = {
+  come: 'COME-AROUND', draw: 'DRAW', freeze: 'FREEZE', takeout: 'TAKEOUT',
+  guard: 'GUARD', hitroll: 'HIT & ROLL', double: 'DOUBLE', raise: 'RAISE',
+};
+
+/** The 3 cover call cards: staged/supplied plan outcomes when the
+ * state carries them, otherwise the real 3-plan simulation
+ * (simulatePlanOutcomes) with the active call selected first. */
+function coverPlans(state) {
+  const supplied = state.planOutcomes || state.plans || state.planCards;
+  let plans;
+  if (supplied && supplied.length >= 3) {
+    plans = supplied.slice(0, 3).map((plan) => ({
+      id: plan.id || plan.callId,
+      name: PLAN_NAMES[plan.id || plan.callId]
+        || String(plan.name || plan.id || '').toUpperCase(),
+      win: Math.round(plan.winPct != null ? plan.winPct
+        : plan.win != null ? plan.win
+          : callOdds(state, callById(plan.id || plan.callId)).win),
+      detail: plan.summary || planLine(plan),
+    }));
+  } else {
+    plans = simulatePlanOutcomes(state).slice(0, 3).map((plan) => ({
+      id: plan.id,
+      name: PLAN_NAMES[plan.id] || String(plan.name || '').toUpperCase(),
+      win: Math.round(plan.winPct),
+      detail: plan.id === 'takeout'
+        ? `removes ${plan.removes} · ${plan.stopCm} cm from tee`
+        : `${plan.stopCm} cm from tee · lying ${plan.lying}`,
+    }));
+    const at = plans.findIndex((plan) => plan.id === state.callId);
+    if (at > 0) plans.unshift(plans.splice(at, 1)[0]);
+  }
+  for (const plan of plans) plan.selected = plan.id === state.callId;
+  if (!plans.some((plan) => plan.selected) && plans[0]) plans[0].selected = true;
+  return plans;
+}
+
+function rivalRead(state) {
+  const rival = state.rivalRead || {};
+  const habits = state.habits || {};
+  const total = habits.total || ((habits.inTurnCount || 0) + (habits.outTurnCount || 0));
+  const pct = rival.pct != null ? rival.pct
+    : total > 0
+      ? Math.round((Math.max(habits.inTurnCount || 0, habits.outTurnCount || 0) / total) * 100)
+      : 72;
+  const turn = rival.dominantTurn
+    || (total > 0 && (habits.inTurnCount || 0) > (habits.outTurnCount || 0) ? 'in-turn' : 'out-turn');
+  let confidence = rival.confidence == null ? 0.75 : rival.confidence;
+  if (confidence > 1) confidence /= 100;
+  const name = String(state.rivalName || 'KHÓI').toUpperCase();
+  return {
+    title: `${name} READS YOU`,
+    line: `${pct}% ${turn} · ${rival.counterPlan || 'guards right lane'}`,
+    confidence: Math.max(0, Math.min(1, confidence)),
+  };
+}
+
+/** Win % after each end E1-E8, derived from the real end scores:
+ * cumulative Hồng-Bạch diff priced harder as the match runs out,
+ * current end (and any projection past it) at the selected call's
+ * win %. A supplied winByEnd/winHistory array wins when present. */
+function winByEnd(state, currentWin) {
+  const supplied = state.winByEnd || state.winHistory || state.winPctByEnd;
+  if (supplied && supplied.length >= 8) {
+    return supplied.slice(0, 8).map((v) => Math.round(Math.max(0, Math.min(100, v))));
+  }
+  const scores = state.endScores || [];
+  const currentEnd = Math.max(1, Math.min(8, state.end || scores.length + 1));
+  const values = [];
+  let diff = 0;
+  for (let end = 1; end <= 8; end++) {
+    if (end >= currentEnd) {
+      values.push(Math.round(currentWin));
+      continue;
+    }
+    const score = scores[end - 1] || { hong: 0, bach: 0 };
+    diff += (score.hong || 0) - (score.bach || 0);
+    const weight = 4 + end * 0.8;
+    values.push(Math.round(Math.max(15, Math.min(85, 50 + diff * weight))));
+  }
+  return values;
+}
+
+/** CUP / TRIALS / FEATS / HALL from real state where available
+ * (progress, cup results, trial stars, feats earned, hall), with
+ * the staged cover values only when the state carries none of it. */
+function progressRow(state) {
+  const progress = state.progress || {};
+  const cupWins = progress.cupWins != null ? progress.cupWins
+    : progress.cup != null ? progress.cup
+      : state.cup
+        ? (state.cup.results || []).filter((row) => row.winner === 'hong').length
+        : 7;
+  const trials = progress.trials != null ? progress.trials
+    : state.trialStarsTotal != null ? state.trialStarsTotal
+      : state.trial && state.trial.earned != null ? state.trial.earned
+        : 28;
+  const feats = progress.feats != null ? progress.feats
+    : Array.isArray(state.featsEarned) ? state.featsEarned.length
+      : 12;
+  const hall = progress.hall || hallShort(state) || 'ĐÀ LẠT';
+  return {
+    line1: `CUP ${cupWins}/${progress.cupTotal || 8} · TRIALS ${trials}/${progress.trialsTotal || 36}★`,
+    line2: `FEATS ${feats}/${progress.featsTotal || 18} · HALL ${hall}`,
+  };
+}
+
+function hallShort(state) {
+  const names = {
+    'cuu-long': 'CỬU LONG', 'ha-noi': 'HÀ NỘI', 'da-lat': 'ĐÀ LẠT', hue: 'HUẾ',
+  };
+  const id = state.hallId || (state.hall && typeof state.hall === 'object' ? state.hall.id : state.hall);
+  if (id && names[id]) return names[id];
+  const name = state.hall && typeof state.hall === 'object' ? state.hall.name : null;
+  if (!name) return null;
+  return String(name).replace(/ Ice Hall| Pine Sheet| Red Pavilion| Imperial Rink/i, '').toUpperCase();
 }
 
 export function paintHud(ctx, state) {

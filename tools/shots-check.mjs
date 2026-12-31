@@ -68,6 +68,46 @@
  * (cover: 'predicted' path tangent at the stone; replay: +x toward
  * the house, matching placement for the rested delivery stone;
  * placement keeps bodies outside the wider +/-1.2D corridor).
+ *
+ * v6.5 gates (checkV65, spec B/C5/D): v5 tactical layout on cover
+ * (main view x 12..968, house 400-430px, full-sheet ribbon under the
+ * HUD, right panel x ~980..1268, feature strip above the bottom HUD)
+ * plus the ribbon on aim/replay. Recording contract, box kinds as
+ * named (noteBox kind, main.boxes; the ribbon box may also ride in
+ * strip.boxes):
+ *   'ribbon'        full-sheet ribbon under the top HUD (cover/aim/replay)
+ *   'visible-ice'   the VISIBLE ice rect from the renderer (not the
+ *                   sheet rect incl. decorative border)
+ *   'board'         end/side board rect
+ *   'story-banner'  cover story pill, centred atop the main view
+ *   'right-panel'   cover panel; inside it exactly 3 'call-card',
+ *                   1 'read-card', 1 'win-graph', 1 'progress-row'
+ *   'feature-strip' cover feature line above the bottom HUD
+ *   figure segments 'figure-<role>-arm' / 'figure-<role>-hand' /
+ *                   'figure-<role>-handle' (or '-broom-handle'; polyline
+ *                   segment boxes, >= 2 per broom figure; the aim
+ *                   thrower records arm+hand and NO handle/broom-head)
+ *   figure body parts 'figure-<role>-torso' / '-head' / '-leg'
+ *                   (torso slabs, head disc, leg segments; gated like
+ *                   body/broom-head: stone square+6, label/knot/HUD,
+ *                   path corridor, plus the segment checks below).
+ *                   Figure parts are people, not labels: they are
+ *                   exempt from the cover house-LABEL rule, and the
+ *                   skip is kept out of the ring by the figure gates
+ *                   (centre outside ring+stoneR everywhere; on cover
+ *                   every skip part fully outside the 12-ft ring).
+ * Gates: every figure part (body/broom-head/shoulder/arm/hand/handle)
+ * sits >= 4px inside visible-ice and off the board; arm/hand/handle
+ * segment boxes clear every stone disc by >= 6px (the aim thrower's
+ * hand/body exempt only against the hack stone it holds, and its body
+ * is exempt from the aim corridor it stands on); aim thrower body
+ * centre within 0.6 stone diameters of the aim-line start with a
+ * thrower stone recorded at the hack; cover ribbon/story-banner/
+ * right-panel/feature-strip pairwise non-overlapping and clear of the
+ * house, panel children inside the panel, pairwise non-overlapping
+ * and clear of the house. Scene-state gates pin the real panel values
+ * staged in shots.js (winByEnd per end, planOutcomes, rivalRead,
+ * panelProgress cup/trials/feats/hall, aimThrower at the hack).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -176,7 +216,10 @@ function checkLayout(shot, layout, fails) {
   const main = layout.main || {};
   const stones = Array.isArray(main.stones) ? main.stones : [];
   const labels = Array.isArray(main.labels) ? main.labels : [];
-  const boxes = Array.isArray(main.boxes) ? main.boxes : [];
+  // The v6.5 ribbon box may be recorded in strip.boxes; merge it in so
+  // every kind lookup sees it (strip stones/labels still fail below).
+  const stripBoxes = layout.strip && Array.isArray(layout.strip.boxes) ? layout.strip.boxes : [];
+  const boxes = (Array.isArray(main.boxes) ? main.boxes : []).concat(stripBoxes);
   const sheet = normBox(layout.sheet);
   const house = houseBox(boxes);
 
@@ -214,6 +257,7 @@ function checkLayout(shot, layout, fails) {
   checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
   checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
   checkV63(shot, house, stones, labels, boxes, paths, fails);
+  checkV65(shot, layout, sheet, house, stones, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -229,23 +273,37 @@ function checkLayout(shot, layout, fails) {
   }
 }
 
-// Cover/aim v6: one full-width sheet, no strip, no sidebar, house big
-// enough to read (>= 280px across). "Full width" is measured off the
-// recorded sheet box: it must span at least 90% of the frame and reach
-// towards both edges, which the v5 sheet (ending where the sidebar
-// began) cannot do, whatever margins the redesign picks.
+// Cover/aim v6.5: cover is the v5 tactical layout again — main play
+// view x 12..968 with the right panel beside it, house 400-430px —
+// while aim keeps a wide sheet (full width, or the same 12..968 main
+// view) so the hack thrower and the house both stay in frame. The
+// only strip content allowed is the ribbon box; ribbon stone dots are
+// paint, never recorded stones (they would pollute the stone gates).
 function checkFullWidth(shot, layout, sheet, house, fails) {
   const strip = layout.strip || {};
-  const stripCount = ['stones', 'labels', 'boxes']
-    .reduce((n, key) => n + (Array.isArray(strip[key]) ? strip[key].length : 0), 0);
-  if (stripCount > 0) fails.push(`${shot.id} strip-present ${stripCount} recorded boxes, v6 has no strip`);
+  const stripStones = Array.isArray(strip.stones) ? strip.stones.length : 0;
+  const stripLabels = Array.isArray(strip.labels) ? strip.labels.length : 0;
+  const stripOther = (Array.isArray(strip.boxes) ? strip.boxes : [])
+    .filter((box) => !/^ribbon/.test((box && box.kind) || '')).length;
+  if (stripStones + stripLabels + stripOther > 0) {
+    fails.push(`${shot.id} strip-present ${stripStones} stones ${stripLabels} labels ${stripOther} non-ribbon boxes in strip, only the ribbon box may ride there`);
+  }
   if (!sheet) {
     fails.push(`${shot.id} sheet-missing`);
-  } else if (sheet.r - sheet.l < FRAME_W * 0.9 || sheet.l > 64 || sheet.r < FRAME_W - 64) {
-    fails.push(`${shot.id} sheet-not-full-width ${boxText(sheet)}`);
+  } else if (shot.kind === 'cover') {
+    if (sheet.l < 4 || sheet.l > 20 || sheet.r < 960 || sheet.r > 976) {
+      fails.push(`${shot.id} v65 main-view-x ${boxText(sheet)} want x 12..968 (l 4-20, r 960-976)`);
+    }
+  } else if (sheet.l > 20 || sheet.r < 960 || sheet.r - sheet.l < 940) {
+    fails.push(`${shot.id} v65 aim-sheet ${boxText(sheet)} want l <= 20, r >= 960, width >= 940`);
   }
   if (!house) {
     fails.push(`${shot.id} house-missing`);
+  } else if (shot.kind === 'cover') {
+    const d = house.r - house.l;
+    if (d < 400 - 0.6 || d > 430 + 0.6) {
+      fails.push(`${shot.id} v65 house-diameter ${d.toFixed(1)} want 400-430`);
+    }
   } else if (house.r - house.l < 280) {
     fails.push(`${shot.id} house-diameter ${(house.r - house.l).toFixed(1)} < 280`);
   }
@@ -298,8 +356,12 @@ function checkReplay(shot, layout, sheet, house, labels, boxes, fails) {
     fails.push(`${shot.id} house-not-zoomed diameter ${(house.r - house.l).toFixed(1)} < 340`);
   }
 
-  const taggedStars = boxes.filter((box) => box && box.kind === 'star');
-  const stars = (taggedStars.length ? taggedStars : boxes.filter((box) => isSquare(box, 20, 45)))
+  // Impact stars only: tagged 'star'/'impact' boxes, else UNTAGGED
+  // square boxes. Figure part boxes (hands, head) and panel/ribbon
+  // chrome are square-ish too and must never count as stars.
+  const taggedStars = boxes.filter((box) => box && ['star', 'impact', 'impact-mark'].includes(box.kind));
+  const stars = (taggedStars.length ? taggedStars
+    : boxes.filter((box) => !(box && box.kind) && isSquare(box, 20, 45)))
     .map(normBox)
     .filter(Boolean);
   if (stars.length !== 2) {
@@ -451,6 +513,10 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
     // the union bbox claims empty corners. Without '-body' boxes,
     // 'figure-<role>' IS the body box and is fully gated (v6.3: no
     // figure-* exemption).
+    // v6.5 C5: the aim thrower stands ON the aim line holding the hack
+    // stone, so that one stone and the aim path itself are exempt for
+    // the thrower only; every other stone/path cover still fails.
+    const hackStone = shot.kind === 'aim' ? hackStoneOf(stones, paths, stoneD) : null;
     const preciseRoles = new Set(boxes
       .map((box) => /^(?:figure-)?(sweeper|skip|thrower)-body$/.exec((box && box.kind) || ''))
       .filter(Boolean)
@@ -466,12 +532,14 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
         fails.push(`${shot.id} v62 player-crosses-board ${entry.kind} ${boxText(box)} board l ${board.l}`);
       }
       for (const stone of stones) {
+        if (hackStone && stone === hackStone && entry.kind === 'thrower') continue;
         if (!unionOnly && boxDisc(box, stone)) {
           fails.push(`${shot.id} v62 player-covers-stone ${entry.kind} ${boxText(box)} stone ${stone.team}@${stone.x},${stone.y}`);
         }
       }
       for (const pts of protectedPaths) {
         if (!pts) continue;
+        if (shot.kind === 'aim' && entry.kind === 'thrower') continue;
         const hit = pts.map(pointOf).filter(Boolean)
           .some((pt) => pt[0] > box.l && pt[0] < box.r && pt[1] > box.t && pt[1] < box.b);
         if (hit && !unionOnly) {
@@ -504,10 +572,14 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
   if (shot.kind === 'cover' && sheet) {
     const marking = boxes.filter((box) => /^label-|-label$/.test((box && box.kind) || ''))
       .map(normBox).filter(Boolean);
+    const banner = kindBox(boxes, 'story-banner');
     const tags = labels.map(normBox).filter(Boolean).filter((box) => {
       const cx = (box.l + box.r) / 2;
       const cy = (box.t + box.b) / 2;
       if (cx < sheet.l || cx > sheet.r || cy < sheet.t || cy > sheet.b) return false;
+      // The story banner is chrome atop the view, not a small on-ice tag.
+      if (banner && Math.abs(banner.l - box.l) < 1 && Math.abs(banner.t - box.t) < 1
+        && Math.abs(banner.r - box.r) < 1 && Math.abs(banner.b - box.b) < 1) return false;
       return !marking.some((mark) => Math.abs(mark.l - box.l) < 1 && Math.abs(mark.t - box.t) < 1
         && Math.abs(mark.r - box.r) < 1 && Math.abs(mark.b - box.b) < 1);
     });
@@ -519,8 +591,12 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
   // F3: every replay arrow, arrowhead corners included, >= 12px inside
   // the ice rect. Head geometry mirrors arrowHead in render-stones.js
   // (42px long, 18px half-width, trailing behind the tip).
+  const visibleIce = kindBox(boxes, 'visible-ice');
   if (shot.kind === 'replay' && sheet) {
-    const inset = { l: sheet.l + 12, t: sheet.t + 12, r: sheet.r - 12, b: sheet.b - 12 };
+    // Arrows stay >= 12px inside the VISIBLE ice (board excluded),
+    // falling back to the sheet rect only if visible-ice is absent.
+    const ice = visibleIce || sheet;
+    const inset = { l: ice.l + 12, t: ice.t + 12, r: ice.r - 12, b: ice.b - 12 };
     for (const name of Object.keys(paths).filter((key) => /^arrow/.test(key))) {
       const pts = (paths[name] || []).map(pointOf).filter(Boolean);
       if (pts.length < 2) continue;
@@ -628,7 +704,12 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
       }
       continue;
     }
-    if (parts.brooms[role].length !== bodies.length) {
+    if (role === 'thrower' && shot.kind === 'aim') {
+      // v6.5 C5: the aim thrower holds the stone, no broom at all.
+      if (parts.brooms[role].length !== 0) {
+        fails.push(`${shot.id} v65 figure-thrower-broom-present ${parts.brooms[role].length} broom-head box(es) on the aim thrower, want 0 (no broom)`);
+      }
+    } else if (parts.brooms[role].length !== bodies.length) {
       fails.push(`${shot.id} v63 figure-${role}-broom-head-missing ${parts.brooms[role].length} recorded for ${bodies.length} ${role} bod${bodies.length === 1 ? 'y' : 'ies'}, want one per body (noteBox kind 'figure-${role}-broom-head')`);
     }
     const numeric = bodies.filter((entry) => Number.isFinite(entry.shoulderW) && entry.shoulderW > 0);
@@ -675,8 +756,13 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
     for (const entry of parts.brooms[role]) gated.push({ role, part: 'broom-head', box: entry.box });
     for (const entry of parts.shoulders[role]) gated.push({ role, part: 'shoulder', box: entry.box });
   }
+  // Torso/head/leg are body parts: same square+6 / label / corridor
+  // gates as body+broom-head (arm/hand/handle keep the disc+6 rule).
+  for (const entry of parts.bodyParts || []) gated.push(entry);
+  const hackStone = shot.kind === 'aim' ? hackStoneOf(stones, paths, stoneD) : null;
   for (const entry of gated) {
     for (const stone of stones) {
+      if (hackStone && stone === hackStone && entry.role === 'thrower') continue;
       const stoneBox = {
         l: stone.x - stone.r - 6, t: stone.y - stone.r - 6,
         r: stone.x + stone.r + 6, b: stone.y + stone.r + 6,
@@ -694,7 +780,7 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
   // render.js SCENE (top bar, cover HUD, aim deck, replay panel /
   // scrubber / banner).
   const hudRects = {
-    cover: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 666, r: FRAME_W, b: FRAME_H }],
+    cover: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 656, r: FRAME_W, b: FRAME_H }],
     aim: [{ l: 0, t: 0, r: FRAME_W, b: 56 }, { l: 0, t: 646, r: FRAME_W, b: FRAME_H }],
     replay: [{ l: 822, t: 66, r: 1270, b: 716 }, { l: 10, t: 724, r: 1270, b: 792 }, { l: 200, t: 58, r: 620, b: 98 }],
   }[shot.kind] || [];
@@ -760,6 +846,7 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
       const refArc = moving ? arcAtNearest(pts, [moving.x, moving.y]) : 0;
       const corridor = 0.6 * stoneD;
       for (const entry of gated) {
+        if (shot.kind === 'aim' && entry.role === 'thrower') continue;
         const dist = distBoxPolyline(entry.box, pts);
         if (dist >= corridor - 0.6) continue;
         if (entry.part === 'broom-head') {
@@ -796,6 +883,344 @@ function checkV63(shot, house, stones, labels, boxes, paths, fails) {
   }
 }
 
+// ---------------------------------------------------------------------
+// v6.5 gates (spec B/C5/D): ribbon under the HUD on cover/aim/replay,
+// arm/hand/handle segment boxes vs stone+6 / visible-ice 4px inset /
+// board, aim thrower at the hack on the aim line with no broom, and
+// the cover tactical layout (story banner, right panel with 3 call
+// cards + read card + win graph + progress row, feature strip) with
+// no overlaps among themselves or with the house. Recording contract
+// is in the file header; every missing box fails closed naming its kind.
+// ---------------------------------------------------------------------
+
+function kindBoxes(boxes, kind) {
+  return boxes.filter((box) => box && box.kind === kind).map(normBox).filter(Boolean);
+}
+
+// The recorded stone at the aim-line start (the hack stone in the
+// thrower's hand), or null when no stone sits within 0.6 diameters.
+function hackStoneOf(stones, paths, stoneD) {
+  const pts = ((paths && paths.aim) || []).map(pointOf).filter(Boolean);
+  if (!pts.length || !(stoneD > 0)) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const stone of stones || []) {
+    const dist = Math.hypot(stone.x - pts[0][0], stone.y - pts[0][1]);
+    if (dist < bestDist) { bestDist = dist; best = stone; }
+  }
+  return bestDist <= 0.6 * stoneD + 0.6 ? best : null;
+}
+
+function checkV65(shot, layout, sheet, house, stones, boxes, paths, fails) {
+  if (shot.kind === 'cup') return;
+  const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+  const parts = figureParts(shot, boxes, []);
+  const segments = parts.segments || [];
+
+  // Ribbon: full-sheet strip directly under the top HUD (0..56),
+  // ~44px tall, full width minus the 12px margins, sheet below it.
+  const ribbon = kindBox(boxes, 'ribbon');
+  if (!ribbon) {
+    fails.push(`${shot.id} v65 ribbon-missing full-sheet ribbon not recorded (noteBox kind 'ribbon')`);
+  } else {
+    if (ribbon.t < 54 || ribbon.t > 72 || ribbon.b - ribbon.t < 30 || ribbon.b - ribbon.t > 56) {
+      fails.push(`${shot.id} v65 ribbon-geometry ${boxText(ribbon)} want directly under HUD (t 54-72, height 30-56)`);
+    }
+    if (ribbon.l > 24 || ribbon.r < FRAME_W - 80) {
+      fails.push(`${shot.id} v65 ribbon-not-full-width ${boxText(ribbon)} want l <= 24, r >= ${FRAME_W - 80}`);
+    }
+    if (sheet && sheet.t < ribbon.b - 1) {
+      fails.push(`${shot.id} v65 sheet-over-ribbon sheet t ${sheet.t} above ribbon b ${ribbon.b}`);
+    }
+  }
+
+  // Visible ice + board, recorded by the renderer.
+  const ice = kindBox(boxes, 'visible-ice');
+  if (!ice) {
+    fails.push(`${shot.id} v65 visible-ice-missing visible ice rect not recorded (noteBox kind 'visible-ice')`);
+  } else if (sheet && !inside(ice, sheet)) {
+    fails.push(`${shot.id} v65 visible-ice-outside-sheet ${boxText(ice)} sheet ${boxText(sheet)}`);
+  }
+  const board = kindBox(boxes, 'board');
+  if (!board) {
+    fails.push(`${shot.id} v65 board-missing board rect not recorded (noteBox kind 'board')`);
+  }
+
+  // Segment presence: arm+hand per body, broom handle as >= 2 segment
+  // boxes per broom figure, aim thrower handle-free (no broom, C5).
+  for (const role of FIGURE_ROLES) {
+    const bodies = parts.bodies[role].length;
+    const arms = segments.filter((entry) => entry.role === role && entry.part === 'arm').length;
+    const hands = segments.filter((entry) => entry.role === role && entry.part === 'hand').length;
+    const handles = segments.filter((entry) => entry.role === role && entry.part === 'handle').length;
+    const bodyParts = parts.bodyParts || [];
+    const torsos = bodyParts.filter((entry) => entry.role === role && entry.part === 'torso').length;
+    const heads = bodyParts.filter((entry) => entry.role === role && entry.part === 'head').length;
+    const legs = bodyParts.filter((entry) => entry.role === role && entry.part === 'leg').length;
+    if (!bodies) {
+      if (arms + hands + handles + torsos + heads + legs > 0) {
+        fails.push(`${shot.id} v65 figure-${role}-segment-orphan ${arms} arm ${hands} hand ${handles} handle ${torsos} torso ${heads} head ${legs} leg box(es) with no ${role} body`);
+      }
+      continue;
+    }
+    if (torsos < bodies || heads < bodies || legs < 2 * bodies) {
+      fails.push(`${shot.id} v65 figure-${role}-body-part-missing ${torsos} torso ${heads} head ${legs} leg box(es) for ${bodies} ${role} bod${bodies === 1 ? 'y' : 'ies'}, want >= 1 torso, >= 1 head, >= 2 leg per body (noteBox kind 'figure-${role}-torso'/'-head'/'-leg')`);
+    }
+    if (arms < bodies) {
+      fails.push(`${shot.id} v65 figure-${role}-arm-missing ${arms} recorded for ${bodies} ${role} bod${bodies === 1 ? 'y' : 'ies'}, want >= 1 per body (noteBox kind 'figure-${role}-arm')`);
+    }
+    if (hands < bodies) {
+      fails.push(`${shot.id} v65 figure-${role}-hand-missing ${hands} recorded for ${bodies} ${role} bod${bodies === 1 ? 'y' : 'ies'}, want >= 1 per body (noteBox kind 'figure-${role}-hand')`);
+    }
+    if (role === 'thrower') {
+      if (handles !== 0) {
+        fails.push(`${shot.id} v65 figure-thrower-handle-present ${handles} handle segment box(es) on the thrower, want 0 (no broom)`);
+      }
+    } else if (handles < 2 * bodies) {
+      fails.push(`${shot.id} v65 figure-${role}-handle-missing ${handles} handle segment box(es) for ${bodies} ${role} bod${bodies === 1 ? 'y' : 'ies'}, want >= 2 segments per broom (noteBox kind 'figure-${role}-handle')`);
+    }
+  }
+
+  // Every figure part >= 4px inside the visible ice and off the board;
+  // arm/hand/handle segments also clear every stone disc by >= 6px
+  // (disc distance, the C2 pixel rule; body/broom-head keep the
+  // stricter square stone+6 gate in checkV63). The aim thrower's
+  // segments are exempt only against the hack stone it holds.
+  const hackStone = shot.kind === 'aim' ? hackStoneOf(stones, paths, stoneD) : null;
+  const allParts = [];
+  for (const role of FIGURE_ROLES) {
+    for (const entry of parts.bodies[role]) allParts.push({ role, part: 'body', box: entry.box });
+    for (const entry of parts.brooms[role]) allParts.push({ role, part: 'broom-head', box: entry.box });
+    for (const entry of parts.shoulders[role]) allParts.push({ role, part: 'shoulder', box: entry.box });
+  }
+  for (const entry of parts.bodyParts || []) allParts.push({ ...entry, segment: true });
+  for (const entry of segments) allParts.push({ ...entry, segment: true });
+  const chrome = [['ribbon', ribbon],
+    ['story-banner', kindBox(boxes, 'story-banner')],
+    ['right-panel', kindBox(boxes, 'right-panel')],
+    ['feature-strip', kindBox(boxes, 'feature-strip')]].filter(([, box]) => box);
+  for (const entry of allParts) {
+    const box = entry.box;
+    if (ice && (box.l < ice.l + 4 - 0.6 || box.t < ice.t + 4 - 0.6
+      || box.r > ice.r - 4 + 0.6 || box.b > ice.b - 4 + 0.6)) {
+      fails.push(`${shot.id} v65 figure-${entry.role}-${entry.part}-outside-visible-ice ${boxText(box)} want >= 4px inside visible-ice ${boxText(ice)}`);
+    }
+    if (board && intersectsBox(box, board)) {
+      fails.push(`${shot.id} v65 figure-${entry.role}-${entry.part}-crosses-board ${boxText(box)} board ${boxText(board)}`);
+    }
+    for (const [name, rect] of chrome) {
+      if (intersectsBox(box, rect)) {
+        fails.push(`${shot.id} v65 figure-${entry.role}-${entry.part}-covers-${name} ${boxText(box)} intersects ${name} ${boxText(rect)}`);
+      }
+    }
+    if (entry.segment) {
+      for (const stone of stones) {
+        if (hackStone && stone === hackStone && entry.role === 'thrower') continue;
+        const gap = distBoxPoint(box, stone.x, stone.y) - stone.r;
+        if (gap < 6 - 0.6) {
+          fails.push(`${shot.id} v65 figure-${entry.role}-${entry.part}-near-stone ${boxText(box)} ${gap.toFixed(1)}px from stone ${stone.team}@${stone.x},${stone.y} edge, want >= 6`);
+        }
+      }
+    }
+  }
+
+  // Cover skip FULLY outside the 12-ft ring: every skip part box
+  // (body, broom-head, shoulder, torso/head/leg, arm/hand/handle)
+  // closest point to the tee at/after the ring radius. Figure parts
+  // are exempt from the house-label rule, so this is the gate that
+  // keeps the skip (and its planted broom) off the rings on cover.
+  if (shot.kind === 'cover' && house) {
+    const cx = (house.l + house.r) / 2;
+    const cy = (house.t + house.b) / 2;
+    const radius = (house.r - house.l) / 2;
+    for (const entry of allParts) {
+      if (entry.role !== 'skip') continue;
+      const dist = distBoxPoint(entry.box, cx, cy);
+      if (dist < radius - 0.6) {
+        fails.push(`${shot.id} v65 figure-skip-${entry.part}-inside-ring ${boxText(entry.box)} closest ${dist.toFixed(1)}px from tee < houseR ${radius.toFixed(1)} (cover skip fully outside the 12-ft ring)`);
+      }
+    }
+  }
+
+  // Aim thrower (C5): body centre within 0.6D of the aim-line start,
+  // a thrower stone recorded at the hack, no broom (gated above).
+  if (shot.kind === 'aim' && stoneD > 0) {
+    const pts = (paths.aim || []).map(pointOf).filter(Boolean);
+    const body = parts.bodies.thrower[0];
+    if (body && pts.length) {
+      const cx = (body.box.l + body.box.r) / 2;
+      const cy = (body.box.t + body.box.b) / 2;
+      const dist = Math.hypot(cx - pts[0][0], cy - pts[0][1]);
+      if (dist > 0.6 * stoneD + 0.6) {
+        fails.push(`${shot.id} v65 aim-thrower-off-line body centre ${cx.toFixed(1)},${cy.toFixed(1)} is ${dist.toFixed(1)}px from aim-line start ${pts[0][0]},${pts[0][1]}, want <= 0.6D ${(0.6 * stoneD).toFixed(1)}`);
+      }
+    }
+    if (!hackStone) {
+      fails.push(`${shot.id} v65 hack-stone-missing no stone recorded within 0.6D of the aim-line start (stone at the hack)`);
+    } else {
+      if (layout.thrower && hackStone.team !== layout.thrower) {
+        fails.push(`${shot.id} v65 hack-stone-team ${hackStone.team} at the hack, thrower is ${layout.thrower}`);
+      }
+      const hack = kindBox(boxes, 'hack');
+      if (hack) {
+        const dist = Math.hypot(hackStone.x - (hack.l + hack.r) / 2, hackStone.y - (hack.t + hack.b) / 2);
+        if (dist > 0.6 * stoneD + 0.6) {
+          fails.push(`${shot.id} v65 hack-stone-off-hack stone ${hackStone.x},${hackStone.y} is ${dist.toFixed(1)}px from hack centre, want <= 0.6D ${(0.6 * stoneD).toFixed(1)}`);
+        }
+      }
+    }
+  }
+
+  if (shot.kind === 'cover') checkCoverPanel(shot, sheet, house, boxes, ribbon, fails);
+  checkPanelState(shot, fails);
+}
+
+// Cover tactical layout (spec A): story banner centred atop the main
+// view, right panel x ~980..1268 holding 3 call cards + read card +
+// win graph + progress row, feature strip above the bottom HUD.
+// Ribbon/banner/panel/feature pairwise non-overlapping, panel children
+// inside the panel and pairwise non-overlapping, none over the house.
+function checkCoverPanel(shot, sheet, house, boxes, ribbon, fails) {
+  const banner = kindBox(boxes, 'story-banner');
+  const panel = kindBox(boxes, 'right-panel');
+  const feature = kindBox(boxes, 'feature-strip');
+  const calls = kindBoxes(boxes, 'call-card');
+  const read = kindBox(boxes, 'read-card');
+  const graph = kindBox(boxes, 'win-graph');
+  const progress = kindBox(boxes, 'progress-row');
+  if (!banner) fails.push(`${shot.id} v65 story-banner-missing not recorded (noteBox kind 'story-banner')`);
+  if (!panel) fails.push(`${shot.id} v65 right-panel-missing not recorded (noteBox kind 'right-panel')`);
+  if (!feature) fails.push(`${shot.id} v65 feature-strip-missing not recorded (noteBox kind 'feature-strip')`);
+  if (calls.length !== 3) {
+    fails.push(`${shot.id} v65 call-card-count ${calls.length} recorded, want exactly 3 (noteBox kind 'call-card')`);
+  }
+  if (!read) fails.push(`${shot.id} v65 read-card-missing not recorded (noteBox kind 'read-card')`);
+  if (!graph) fails.push(`${shot.id} v65 win-graph-missing not recorded (noteBox kind 'win-graph')`);
+  if (!progress) fails.push(`${shot.id} v65 progress-row-missing not recorded (noteBox kind 'progress-row')`);
+
+  if (banner && sheet) {
+    const cx = (banner.l + banner.r) / 2;
+    const sheetCx = (sheet.l + sheet.r) / 2;
+    if (Math.abs(cx - sheetCx) > 90) {
+      fails.push(`${shot.id} v65 story-banner-off-centre centre x ${cx.toFixed(1)}, main view centre ${sheetCx.toFixed(1)}`);
+    }
+    if (banner.l < sheet.l - 1 || banner.r > sheet.r + 1) {
+      fails.push(`${shot.id} v65 story-banner-outside-view ${boxText(banner)} main view x ${sheet.l}..${sheet.r}`);
+    }
+    if (ribbon && banner.t < ribbon.b - 1) {
+      fails.push(`${shot.id} v65 story-banner-over-ribbon banner t ${banner.t} above ribbon b ${ribbon.b}`);
+    }
+  }
+  if (panel) {
+    if (panel.l < 968 || panel.l > 996 || panel.r < 1256 || panel.r > 1276) {
+      fails.push(`${shot.id} v65 right-panel-x ${boxText(panel)} want x ~980..1268`);
+    }
+    if (ribbon && panel.t < ribbon.b - 1) {
+      fails.push(`${shot.id} v65 right-panel-over-ribbon panel t ${panel.t} above ribbon b ${ribbon.b}`);
+    }
+    if (panel.b > 672) {
+      fails.push(`${shot.id} v65 right-panel-into-hud panel b ${panel.b} below 672`);
+    }
+  }
+  if (feature) {
+    if (feature.r - feature.l < 600) {
+      fails.push(`${shot.id} v65 feature-strip-width ${(feature.r - feature.l).toFixed(1)} < 600`);
+    }
+    if (feature.b > 670) {
+      fails.push(`${shot.id} v65 feature-strip-into-hud feature b ${feature.b}, want above the bottom HUD (b <= 670)`);
+    }
+    if (sheet && feature.t < sheet.b - 1) {
+      fails.push(`${shot.id} v65 feature-strip-over-view feature t ${feature.t} above main view b ${sheet.b}`);
+    }
+  }
+
+  const children = calls.map((box, i) => [`call-card-${i + 1}`, box])
+    .concat([['read-card', read], ['win-graph', graph], ['progress-row', progress]])
+    .filter(([, box]) => box);
+  for (const [name, box] of children) {
+    if (panel && !inside(box, panel)) {
+      fails.push(`${shot.id} v65 ${name}-outside-panel ${boxText(box)} panel ${boxText(panel)}`);
+    }
+    if (box.r - box.l < 160) {
+      fails.push(`${shot.id} v65 ${name}-narrow width ${(box.r - box.l).toFixed(1)} < 160`);
+    }
+  }
+
+  const named = [['ribbon', ribbon], ['story-banner', banner],
+    ['right-panel', panel], ['feature-strip', feature]].filter(([, box]) => box);
+  const overlapPairs = (list, what) => {
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (intersectsBox(list[i][1], list[j][1])) {
+          fails.push(`${shot.id} v65 ${what}-overlap ${list[i][0]} ${boxText(list[i][1])} intersects ${list[j][0]} ${boxText(list[j][1])}`);
+        }
+      }
+    }
+  };
+  overlapPairs(named, 'cover-chrome');
+  overlapPairs(children, 'panel-child');
+  for (const [name, box] of children) {
+    for (const [chromeName, rect] of named) {
+      if (chromeName === 'right-panel') continue; // containment, gated above
+      if (intersectsBox(box, rect)) {
+        fails.push(`${shot.id} v65 panel-child-overlap ${name} ${boxText(box)} intersects ${chromeName} ${boxText(rect)}`);
+      }
+    }
+  }
+  if (house) {
+    for (const [name, box] of named.concat(children)) {
+      if (intersectsBox(box, house)) {
+        fails.push(`${shot.id} v65 ${name}-over-house ${boxText(box)} intersects house ${boxText(house)}`);
+      }
+    }
+    if (sheet && !inside(house, sheet)) {
+      fails.push(`${shot.id} v65 house-outside-view house ${boxText(house)} main view ${boxText(sheet)}`);
+    }
+  }
+}
+
+// Scene-state gates: the panel numbers staged in shots.js are real
+// computed values with the shapes the painters read (see panelState).
+function checkPanelState(shot, fails) {
+  const scene = sceneFor(shot.kind, fails);
+  if (!scene) return;
+  const series = scene.winByEnd;
+  if (!Array.isArray(series) || series.length !== scene.end
+    || series.some((value) => !(value >= 1 && value <= 99))) {
+    fails.push(`${shot.id} v65 win-by-end ${JSON.stringify(series)} want ${scene.end} values 1-99 (state.winByEnd array, E1..E${scene.end})`);
+  } else if (!scene.winSeries || scene.winSeries.now !== series[series.length - 1]) {
+    fails.push(`${shot.id} v65 win-by-end-now ${scene.winSeries && scene.winSeries.now} != last point ${series[series.length - 1]}`);
+  }
+  if (shot.kind === 'replay') return;
+  const progress = scene.panelProgress || {};
+  const wantProgress = [['cup', 7], ['cupTotal', 8], ['trials', 28], ['trialsTotal', 36],
+    ['feats', 12], ['featsTotal', 18], ['hallId', 'da-lat']];
+  for (const [key, want] of wantProgress) {
+    if (progress[key] !== want) {
+      fails.push(`${shot.id} v65 panel-progress ${key} ${progress[key]} != ${want} (state.panelProgress)`);
+    }
+  }
+  const plans = scene.planOutcomes || [];
+  if (plans.length !== 3 || plans.filter((plan) => plan.selected).length !== 1) {
+    fails.push(`${shot.id} v65 plan-outcomes ${plans.length} plan(s), ${plans.filter((plan) => plan.selected).length} selected, want 3 plans 1 selected (state.planOutcomes)`);
+  }
+  const read = scene.rivalRead || {};
+  if (!(read.confidence > 0) || !(read.pct >= 1 && read.pct <= 99)) {
+    fails.push(`${shot.id} v65 rival-read pct ${read.pct} confidence ${read.confidence} (state.rivalRead from analyzePlayerHabits)`);
+  }
+  if (shot.kind === 'aim') {
+    const thrower = scene.aimThrower || {};
+    const hackStone = (scene.stones || []).find((stone) => stone.atHack);
+    if (!hackStone || hackStone.x !== SHEET.hackX || hackStone.y !== 0 || hackStone.team !== scene.thrower) {
+      fails.push(`${shot.id} v65 hack-stone-scene ${hackStone ? `${hackStone.team}@${hackStone.x},${hackStone.y}` : 'missing'} want ${scene.thrower} stone at hack ${SHEET.hackX},0`);
+    }
+    if (thrower.broom !== false || thrower.x !== SHEET.hackX || thrower.y !== 0
+      || !hackStone || thrower.stoneId !== hackStone.id) {
+      fails.push(`${shot.id} v65 aim-thrower-scene ${JSON.stringify(thrower)} want state.aimThrower at hack ${SHEET.hackX},0, broom false, stoneId of the hack stone`);
+    }
+  }
+}
+
 // Split recorded boxes into figure bodies / broom-heads / shoulders.
 // 'figure-<role>-body' wins over 'figure-<role>' when both exist
 // (counts must then match); unknown 'figure-*' kinds and role-less
@@ -805,6 +1230,8 @@ function figureParts(shot, boxes, fails) {
   const plain = { sweeper: [], skip: [], thrower: [] };
   const brooms = { sweeper: [], skip: [], thrower: [] };
   const shoulders = { sweeper: [], skip: [], thrower: [] };
+  const bodyParts = [];
+  const segments = [];
   for (const raw of boxes) {
     const kind = (raw && raw.kind) || '';
     const box = normBox(raw);
@@ -814,12 +1241,22 @@ function figureParts(shot, boxes, fails) {
     if (match) { if (box) brooms[match[1]].push({ rawKind: kind, box }); continue; }
     match = /^(?:figure-)?(sweeper|skip|thrower)-shoulder$/.exec(kind);
     if (match) { if (box) shoulders[match[1]].push({ rawKind: kind, box }); continue; }
+    match = /^(?:figure-)?(sweeper|skip|thrower)-(torso|head|leg)$/.exec(kind);
+    if (match) {
+      if (box) bodyParts.push({ role: match[1], part: match[2], rawKind: kind, box });
+      continue;
+    }
+    match = /^(?:figure-)?(sweeper|skip|thrower)-(arm|hand|handle|broom-handle)$/.exec(kind);
+    if (match) {
+      if (box) segments.push({ role: match[1], part: match[2] === 'broom-handle' ? 'handle' : match[2], rawKind: kind, box });
+      continue;
+    }
     match = /^(?:figure-)?(sweeper|skip|thrower)$/.exec(kind);
     if (match) { if (box) plain[match[1]].push({ rawKind: kind, box, shoulderW: raw.shoulderW }); continue; }
     if (kind === 'figure' || kind === 'player') {
       fails.push(`${shot.id} v63 figure-role-missing '${kind}' box ${box ? boxText(box) : 'unparsed'} has no role; record 'figure-<role>-body' + 'figure-<role>-broom-head' + 'figure-<role>-shoulder' instead`);
     } else if (kind.startsWith('figure-')) {
-      fails.push(`${shot.id} v63 figure-kind-unknown '${kind}' box ${box ? boxText(box) : 'unparsed'}; want 'figure-<role>-body' / 'figure-<role>-broom-head' / 'figure-<role>-shoulder' (role sweeper/skip/thrower)`);
+      fails.push(`${shot.id} v63 figure-kind-unknown '${kind}' box ${box ? boxText(box) : 'unparsed'}; want 'figure-<role>-body' / 'figure-<role>-broom-head' / 'figure-<role>-shoulder' / 'figure-<role>-torso' / 'figure-<role>-head' / 'figure-<role>-leg' / 'figure-<role>-arm' / 'figure-<role>-hand' / 'figure-<role>-handle' (role sweeper/skip/thrower)`);
     }
   }
   const bodies = { sweeper: [], skip: [], thrower: [] };
@@ -829,7 +1266,7 @@ function figureParts(shot, boxes, fails) {
     }
     bodies[role] = precise[role].length ? precise[role] : plain[role];
   }
-  return { bodies, brooms, shoulders };
+  return { bodies, brooms, shoulders, bodyParts, segments };
 }
 
 function intersectsBox(a, b) {
@@ -1073,7 +1510,13 @@ function occupancyBoxes(layout) {
     }
   }
   pushBoxes(boxes, main.labels);
-  pushBoxes(boxes, main.boxes);
+  // Full-view structural rects (visible-ice/board/ribbon/panels)
+  // would intersect every window and mask genuinely blank ice.
+  pushBoxes(boxes, (Array.isArray(main.boxes) ? main.boxes : []).filter((box) => {
+    const kind = (box && box.kind) || '';
+    return !['visible-ice', 'board', 'board-reserve', 'ribbon',
+      'right-panel', 'analysis-panel', 'feature-strip'].includes(kind);
+  }));
   const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
   const names = Object.keys(paths);
   for (let i = 0; i < names.length; i++) addPathBoxes(boxes, paths[names[i]]);
@@ -1233,10 +1676,26 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
       'sweeper-broom-head', 'skip-broom-head', 'thrower-broom-head',
       'sweeper-shoulder', 'skip-shoulder', 'thrower-shoulder',
       'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
-      'trial-card', 'cup-ladder', 'cup-stats'];
+      'trial-card', 'cup-ladder', 'cup-stats',
+      'ribbon', 'visible-ice', 'board-reserve', 'story-banner', 'right-panel',
+      'call-card', 'read-card', 'win-graph', 'progress-row', 'feature-strip',
+      'figure-sweeper-arm', 'figure-skip-arm', 'figure-thrower-arm',
+      'figure-sweeper-hand', 'figure-skip-hand', 'figure-thrower-hand',
+      'figure-sweeper-handle', 'figure-skip-handle', 'figure-thrower-handle',
+      'sweeper-arm', 'skip-arm', 'thrower-arm',
+      'sweeper-hand', 'skip-hand', 'thrower-hand',
+      'sweeper-handle', 'skip-handle', 'thrower-handle'];
     const overlays = labels.map((box) => ({ box, what: 'label' }))
-      .concat(boxes.filter((box) => !structural.includes(box && box.kind))
-        .map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
+      .concat(boxes.filter((box) => {
+        const kind = (box && box.kind) || '';
+        // People are not labels: every figure part (body, torso,
+        // head, leg, arm, hand, handle, broom-head, shoulder) is
+        // exempt here and gated by the figure rules instead (stone
+        // +6, visible ice, skip outside the ring). Lane ribbons
+        // paint under the stones by design.
+        return !structural.includes(kind) && !kind.startsWith('figure-')
+          && !kind.startsWith('lane-');
+      }).map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
     for (let i = 0; i < overlays.length; i++) {
       const box = normBox(overlays[i].box);
       if (!box || (overlays[i].box && overlays[i].box.kind === 'ghost')) continue;
@@ -1324,10 +1783,13 @@ function checkAimC(shot, sheet, boxes, paths, fails) {
       x: SHEET.hackX, y: 0, aimY: scene.aimY, weight: scene.weight,
       spin: scene.spin, sweep: 0, lanes: scene.lanes,
     });
-    // Real trace clears EVERY resting stone by >= 2*stoneR + 0.05 m.
+    // Real trace clears EVERY resting stone by >= 2*stoneR + 0.05 m,
+    // except the hack stone in the thrower's hand: the trace starts
+    // at that stone (v6.5 C5), it is not an obstacle on the line.
     const need = 2 * SHEET.stoneR + 0.05;
     for (let i = 0; i < (scene.stones || []).length; i++) {
       const stone = scene.stones[i];
+      if (stone.atHack) continue;
       let min = Infinity;
       for (let j = 0; j < trace.length; j++) {
         min = Math.min(min, Math.hypot(trace[j].x - stone.x, trace[j].y - stone.y));
@@ -1413,7 +1875,7 @@ function checkReplayC(shot, sheet, labels, boxes, paths, fails) {
     fails.push(`${shot.id} C before-ghosts ${ghosts.length} recorded, want >= 2 (noteBox kind 'before-ghost')`);
   }
   const taggedMarks = boxes.filter((box) => ['star', 'impact', 'impact-mark'].includes(box && box.kind));
-  const squareMarks = boxes.filter((box) => isSquare(box, 20, 45));
+  const squareMarks = boxes.filter((box) => !(box && box.kind) && isSquare(box, 20, 45));
   const marks = Math.max(taggedMarks.length, squareMarks.length);
   if (marks < 2) fails.push(`${shot.id} C impact-marks ${marks} recorded, want >= 2`);
   if (!kindBoxAny(boxes, ['trial-card'])) {
