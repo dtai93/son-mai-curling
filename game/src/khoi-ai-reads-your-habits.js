@@ -6,6 +6,11 @@ import { laneBiasCached, releaseVelocity, stepWorld, weightZoneBounds } from './
 import { evaluateFreeGuardZone, measureButtonDistances, snapshotStones } from './rules.js';
 import { SHEET, SKIPS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
+import {
+  abilityFitsShot,
+  abilityForSkip,
+  abilityStoneFlags,
+} from './skip-ability-cards-once-per-match.js';
 
 export function analyzePlayerHabits(state) {
   const habits = (state && state.habits) || {};
@@ -119,11 +124,26 @@ export function chooseAiShot(state, rng) {
   if (!pick) {
     pick = { aimY: 0, weight: 0.4, spin: 1, kind: 'draw', sweepFrom: null, score: 0 };
   }
+  // F2 skip ability: the AI spends its once-per-match card at a good
+  // moment (aiAbilityIntent) and marks the intent on the returned shot.
+  // chooseAiShot does NOT consume the card: the plan may sit pending or
+  // be discarded, so the coordinator arms+consumes state.abilities at
+  // launch and puts plan.ability.stoneFlags on the delivered stone.
+  // Error-scaling cards (Mai/Ngọc) already shrink the delivery noise
+  // below, so the coordinator must not scale AI error a second time.
+  const oppInHouse = measured.filter((m) => m.inHouse && m.team === opp).length;
+  const abilityCard = aiAbilityIntent(state, personality, pick, {
+    oppBest,
+    oppInHouse,
+    lastRock,
+  });
   const diff = state && state.difficulty === 'easy' ? 1.7 : state && state.difficulty === 'master' ? 0.45 : 1;
   const noise = personality.noise * diff;
+  const aimError = (rng() - 0.5) * noise * 2.2 * (abilityCard ? abilityCard.aimErrorScale : 1);
+  const weightError = (rng() - 0.5) * noise * 0.45 * (abilityCard ? abilityCard.weightErrorScale : 1);
   return {
-    aimY: clamp(pick.aimY + (rng() - 0.5) * noise * 2.2, -1.4, 1.4),
-    weight: clamp(pick.weight + (rng() - 0.5) * noise * 0.45, 0.08, 0.97),
+    aimY: clamp(pick.aimY + aimError, -1.4, 1.4),
+    weight: clamp(pick.weight + weightError, 0.08, 0.97),
     spin: pick.spin,
     kind: pick.kind,
     sweepFrom: pick.sweepFrom,
@@ -131,6 +151,16 @@ export function chooseAiShot(state, rng) {
     rideKnot: !!pick.rideKnot,
     rideLane: !!pick.rideLane,
     signature: pick.signature || null,
+    abilityIntent: !!abilityCard,
+    ability: abilityCard
+      ? {
+        skipId: abilityCard.skipId,
+        name: abilityCard.name,
+        icon: abilityCard.icon,
+        color: abilityCard.color,
+        stoneFlags: abilityStoneFlags(abilityCard),
+      }
+      : null,
     counterPlan: pick.counterPlan || null,
     counterTurn: pick.counterTurn || null,
     read,
@@ -606,6 +636,54 @@ function gradeSim(state, sim) {
 function findId(stones, id) {
   for (let i = 0; i < stones.length; i++) if (stones[i].id === id) return stones[i];
   return null;
+}
+
+/** F2: should the AI spend its once-per-match card on this pick?
+ * Returns the ability card or null. Requires coordinator-owned
+ * state.abilities (createAbilityState) with an unused card for the
+ * throwing team whose skip matches this personality; without it the AI
+ * never fires, so legacy states and playthroughs are unchanged.
+ * Deterministic: reads only state/pick, draws no rng. Situational cards
+ * (raise/tick/double/takeout/pine guard) fire when their situation is
+ * the pick; draw-family cards wait for pressure (opponent lying shot,
+ * late end, or the signature shot itself) instead of burning rock one. */
+export function aiAbilityIntent(state, personality, pick, ctx) {
+  if (!state || !personality || !pick) return null;
+  const slot = state.abilities && state.abilities[state.thrower];
+  if (!slot || slot.used) return null;
+  const card = abilityForSkip(personality.id);
+  if (!card || slot.skipId !== card.skipId) return null;
+  if (slot.armed) return card; // already committed by the coordinator
+  const kind = pick.kind || 'draw';
+  const fits = abilityFitsShot(card, kind);
+  if (!fits) return null;
+  const context = ctx || {};
+  const thrown = state.stonesThrown || 0;
+  const end = state.end || 1;
+  const late = end >= 7 || thrown >= 12;
+  const lastChance = end >= 8 && !!context.lastRock;
+  const pressure = !!context.oppBest || late || thrown >= 8;
+  const signaturePick = !!pick.signature;
+  switch (card.skipId) {
+    case 'mai': // Lotus Draw: a draw that matters
+      return signaturePick && pressure || kind === 'draw' && pressure || lastChance ? card : null;
+    case 'khoi': // Smoke Freeze: freeze to a stone, or late draw
+      return kind === 'freeze' || (kind === 'draw' && context.oppBest) || lastChance ? card : null;
+    case 'lan': // Jade Raise: the raise itself, or a hit that must move stone
+      return kind === 'raise' || !!context.oppBest || lastChance ? card : null;
+    case 'binh': // River Takeout: a takeout on a stone that is lying well
+      return (context.oppBest && context.oppBest.meters < 0.9) || late || lastChance ? card : null;
+    case 'tung': // Pine Guard: root an early guard they cannot tap away
+      return kind === 'guard' && (thrown < 8 || signaturePick) ? card : null;
+    case 'ngoc': // Pearl Tick: the tick itself
+      return kind === 'tick' || lastChance ? card : null;
+    case 'hung': // Drum Double: the double, or two opponent stones in house
+      return kind === 'double' || (context.oppInHouse || 0) >= 2 || lastChance ? card : null;
+    case 'son': // Lacquer Corner: riding a lane/knot, or a late corner draw
+      return pick.rideLane || pick.rideKnot || (signaturePick && pressure) || lastChance ? card : null;
+    default:
+      return null;
+  }
 }
 
 function clamp(value, lo, hi) {

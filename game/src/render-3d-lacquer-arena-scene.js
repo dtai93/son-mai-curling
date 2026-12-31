@@ -8,7 +8,7 @@ import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-dis
 import { predictShotTrajectory } from './physics-sim.js';
 import { SHEET } from './config.js';
 import { buildArenaSheet, updateArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
-import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';
+import { syncStoneMeshes, abilityColorOf } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES, updateArenaDetail } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
@@ -85,7 +85,7 @@ function initContext(canvas) {
   const bandsGroup = buildWeightZoneBands3D(THREE); scene.add(bandsGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
+  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -337,8 +337,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
   ctx.rig = rig;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
-  const synced = syncStoneMeshes(stonesGroup, stones);
-  if (synced && synced.isObject3D && synced.parent !== scene) scene.add(synced);
+  // Keep the stone mesh pool across frames (FIX2 F2): without it every
+  // frame minted fresh meshes and a stale ability aura could never
+  // switch off. syncStoneMeshes returns the pool map to hand back.
+  ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined);
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
@@ -473,6 +475,29 @@ function renderFrame3D(canvas, hudCanvas, state) {
       min: [stone.x - stoneR0, 0, stone.y - stoneR0],
       max: [stone.x + stoneR0, 0.115, stone.y + stoneR0],
     }),
+    // FIX2 F2: armed/active ability on this stone, as drawn (aura).
+    ...(stone.ability ? {
+      ability: {
+        id: (stone.ability && typeof stone.ability === 'object')
+          ? (stone.ability.id || stone.ability.skipId || null) : stone.ability,
+        color: abilityColorOf(stone.ability, stone.team),
+      },
+    } : {}),
+  }));
+  // Ability aura screen boxes (ring radius stoneR + 0.19 m halo), so
+  // shots-check can gate that the armed stone really glows in frame.
+  const abilityAuras = stoneLayout.filter((st) => st.ability).map((st) => ({
+    name: 'ability-aura',
+    kind: 'ability-aura',
+    stoneId: st.id,
+    team: st.team,
+    abilityId: st.ability.id,
+    color: st.ability.color,
+    screen: st.screen,
+    bbox: projectBox(rig.camera, {
+      min: [st.x - stoneR0 - 0.19, 0, st.y - stoneR0 - 0.19],
+      max: [st.x + stoneR0 + 0.19, 0.17, st.y + stoneR0 + 0.19],
+    }),
   }));
   // UI must not cover house ring, stones in/near the house, the moving
   // stone, the knot or people: HUD legend/bubble/tags place around these.
@@ -528,6 +553,11 @@ function renderFrame3D(canvas, hudCanvas, state) {
       return { id: `wheel:${call.id}`, x: bx, y: by, w: 68, h: 68 };
     });
     buttons.push({ id: 'weight-meter', ...WEIGHT_METER_RECT });
+    // FIX2 F2: ability cards are tap targets (id ability:<team>) for
+    // the coordinator's arm/activate wiring; geometry matches the HUD.
+    for (const card of hud.abilityCards || []) {
+      buttons.push({ id: `ability:${card.team}`, x: card.x, y: card.y, w: card.w, h: card.h });
+    }
     s.ui = {
       buttons,
       view: { sheet: { x: 0, y: 48, w: FRAME_W, h: FRAME_H - 92 } },
@@ -579,6 +609,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     vietnamMap: stagingHud.vietnamMap || null,
     weightMeter: hud.weightMeter || null,
     shotWheel: hud.shotWheel || null,
+    // FIX2 F2: ability cards (also in layout.ui as ability-card-*)
+    // and the aura boxes of stones carrying an armed/active ability.
+    abilityCards: hud.abilityCards || [],
+    abilityAuras,
     weightBands: bandsInfo,
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),

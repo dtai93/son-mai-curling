@@ -3945,6 +3945,8 @@ function checkM4(shot, layout, fails) {
   for (const n of ['scoreboard', 'hint-bar'])
     if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
   if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
+  if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
+    fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
   if (shot.kind === 'cover' && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
   if (shot.kind === 'aim') {
     // FIX2 F1/G/H: weight meter (<=60px left) + shot wheel (<=220px
@@ -3989,6 +3991,14 @@ function checkM4(shot, layout, fails) {
       words += String(t.text || '').split(/\s+/).filter(Boolean).length;
     }
     REPORT.push(`${shot.id} HUD words ${words} (aim budget <=25 excl score bug/House Cam)`);
+    // FIX2 F2/G: exactly two ability cards on aim, each <=150x90
+    // top-left, one armed (staged real state) and one unused.
+    const cards = ui.filter((r) => r.kind === 'ability-card');
+    if (cards.length !== 2 || cards.some((r) => r.w > 150 || r.h > 90 || r.y > 220)
+      || cards.filter((r) => r.armed).length !== 1
+      || cards.some((r) => r.used))
+      fails.push(`${shot.id} 3d-ability-cards ${JSON.stringify(cards.map((r) => [r.name, r.w, r.h, r.armed, r.used]))} want 2 cards <=150x90 top-left, 1 armed 0 used`);
+    else REPORT.push(`${shot.id} ability cards ${cards.map((r) => `${r.label}${r.armed ? ' ARMED' : ''}`).join(' + ')}`);
     if (words > 25) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 25`);
   }
   if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);

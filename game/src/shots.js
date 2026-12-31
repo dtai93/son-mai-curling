@@ -210,6 +210,7 @@ function buildAim(state) {
   // Real read from the seeded habits (72% out-turn, 0.75 confidence),
   // recomputed here so the card can never drift from analyzePlayerHabits.
   state.rivalRead = analyzePlayerHabits(state);
+  state.personality = 'khoi'; // F2: rival card = Smoke Freeze
   state.rivalName = 'KHÓI';
   state.hallId = 'da-lat'; // panelState re-asserts hall/hallName below
   // Art hall is Hà Nội; physics hall stays Đà Lạt (plan cards,

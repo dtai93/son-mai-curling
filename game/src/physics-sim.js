@@ -6,6 +6,7 @@ import { HALLS, BROOM_STYLES } from './data-skips.js';
 import { PHYSICS, SHEET, weightToSpeed } from './config.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
 import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
+import { doubleLaneBias } from './skip-ability-cards-once-per-match.js';
 
 export function computeCurlAcceleration(speed, spin, sweep, env) {
   const ice = iceProfile(env);
@@ -54,6 +55,14 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
     stone.moving = false;
     return stone;
   }
+  const ability = stone.ability && typeof stone.ability === 'object' ? stone.ability : null;
+  // F2 Lacquer Corner, direct-call path: a pure lane/knot bias (no inlay
+  // merged in) is read twice. stepWorld/predict already doubled it at the
+  // source and marked laneDoubled, so this never doubles twice.
+  if (ability && ability.laneReadTwice && bias && !bias.inlay && !bias.laneDoubled
+    && (bias.knot || bias.team)) {
+    bias = doubleLaneBias(bias);
+  }
   const ice = iceProfile(env || bias);
   // Lane/knot bias from lacquer-lanes (knots arrive as drag 0.78, curl 1.22)
   // multiplies the hall profile: a fast hall on a gold-jade knot is the
@@ -62,7 +71,13 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
   const curlMul = bias && bias.curl ? bias.curl : 1;
   const carry = env && env.carryBoost ? env.carryBoost : bias && bias.carryBoost ? bias.carryBoost : 1;
   const sweepFrictionAmt = Math.max(0, Math.min(1, (typeof sweep === 'number' ? sweep : 0) * carry));
-  const decel = applySweepFriction(speed, sweepFrictionAmt) * drag;
+  let decel = applySweepFriction(speed, sweepFrictionAmt) * drag;
+  // F2 Lotus Draw (ability.settleDrag): extra drag as the rock dies, so
+  // the settle-phase overshoot from a weight error shrinks by ~30%
+  // (measured: stop from 0.5-0.7 m/s shrinks to x0.69-0.77).
+  if (ability && ability.settleDrag > 0 && speed < 0.8) {
+    decel *= 1 + ability.settleDrag * (1 - speed / 0.8);
+  }
   speed = Math.max(0, speed - decel * dt);
   if (speed < PHYSICS.stopSpeed) {
     stone.vx = 0;
@@ -71,7 +86,9 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
     return stone;
   }
   const sweepAmt = typeof sweep === 'number' ? sweep : 0;
-  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul;
+  // F2 River Takeout (ability.curlScale): straighter line, scaled curl.
+  const curlScale = ability && ability.curlScale != null ? ability.curlScale : 1;
+  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul * curlScale;
   let dHead = (aLat / Math.max(speed, 0.3)) * dt;
   const cap = 0.38 * dt;
   if (dHead > cap) dHead = cap;
@@ -113,10 +130,15 @@ export function predictShotTrajectory(shot) {
         shot.inlayWear != null ? shot.inlayWear : shot.wear,
       )
       : [];
+  // Forecast honours the armed ability exactly like the live throw.
+  if (shot.ability) stone.ability = shot.ability;
   const points = [];
   for (let i = 0; i < 1600; i++) {
+    const laneBias = stone.ability && stone.ability.laneReadTwice
+      ? doubleLaneBias(laneBiasCached(shot.lanes, stone))
+      : laneBiasCached(shot.lanes, stone);
     const bias = mergeIceBias(
-      laneBiasCached(shot.lanes, stone),
+      laneBias,
       inlayBiasAt(inlayTiles, stone.x, stone.y),
     );
     stepStoneMotion(stone, 1 / 40, sweep, bias, shotEnv(shot));
@@ -165,8 +187,12 @@ function stepWorldOnce(state, dt) {
     const stone = state.stones[i];
     if (!stone.alive || !stone.moving) continue;
     const sweep = stone === delivery ? sweepAmt : 0;
+    // F2 Lacquer Corner: this stone reads the lacquer lane twice.
+    const laneBias = stone.ability && stone.ability.laneReadTwice
+      ? doubleLaneBias(cachedLaneBias(state.lanes, stone))
+      : cachedLaneBias(state.lanes, stone);
     const bias = mergeIceBias(
-      cachedLaneBias(state.lanes, stone),
+      laneBias,
       inlayBiasAt(inlayTiles, stone.x, stone.y),
     );
     stepStoneMotion(stone, dt, sweep, bias, env);

@@ -22,6 +22,10 @@ import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/commentary.js'
 import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/impact-juice-gold-leaf.js';
 import { resolveStoneCollisions, spawnImpactBurst } from '../game/src/collisions.js';
 import {
+  SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, applyAbilityError,
+  armAbility, consumeArmedAbility, createAbilityState,
+} from '../game/src/skip-ability-cards-once-per-match.js';
+import {
   WEIGHT_METER_RECT, beginWeightHold, needleFraction, predictedStopX,
   tickWeightMeter, weightAtFraction, weightBandSpans, weightZones, zoneForWeight,
 } from '../game/src/weight-meter-guard-draw-takeout-zones.js';
@@ -35,6 +39,7 @@ assertInlayIce();
 assertJuiceCommentary();
 assertShotScenes();
 assertWeightMeterShotWheel();
+assertSkipAbilityCards();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -156,6 +161,79 @@ function assertWeightMeterShotWheel() {
   }));
 }
 
+/**
+ * FIX2 F2: 8 once-per-match skip ability cards with real physics
+ * (freeze gap, momentum, pine guard, curl, error scales) + AI intent.
+ */
+function assertSkipAbilityCards() {
+  const ids = ['mai', 'khoi', 'lan', 'binh', 'tung', 'ngoc', 'hung', 'son'];
+  for (const id of ids) {
+    const card = abilityForSkip(id);
+    if (!card || card !== SKIP_ABILITIES[id] || !card.name || !card.icon)
+      throw new Error(`ability card missing for ${id}`);
+  }
+  // Once per match: arm + consume spends it; second arm fails.
+  const abilities = createAbilityState('mai', 'khoi');
+  if (!armAbility(abilities, 'hong')) throw new Error('arm mai failed');
+  const spent = consumeArmedAbility(abilities, 'hong');
+  if (!spent || spent.name !== 'Lotus Draw' || armAbility(abilities, 'hong'))
+    throw new Error('ability not once-per-match');
+  // Error scales: Mai -30% weight, Ngoc precise aim.
+  const maiErr = applyAbilityError(abilityForSkip('mai'), { weightError: 0.1, aimError: 0.1 });
+  const ngocErr = applyAbilityError(abilityForSkip('ngoc'), { weightError: 0.1, aimError: 0.2 });
+  if (Math.abs(maiErr.weightError - 0.07) > 1e-9 || !(ngocErr.aimError < 0.1))
+    throw new Error(`ability error scales ${JSON.stringify({ maiErr, ngocErr })}`);
+  const rock = (x, y, vx, vy, team, ability) => ({
+    id: x * 10 + y, x, y, vx, vy, team, r: SHEET.stoneR,
+    alive: true, moving: vx !== 0 || vy !== 0, spin: 0, ability: ability || null,
+  });
+  // Smoke Freeze: stops dead 10 cm surface gap short, target unmoved.
+  const frozen = rock(30, 0, 0.8, 0, 'hong', abilityStoneFlags(abilityForSkip('khoi')));
+  const frozenTarget = rock(30.5, 0, 0, 0, 'bach');
+  for (let i = 0; i < 200 && frozen.moving; i++) {
+    frozen.x += frozen.vx * 0.01; frozen.y += frozen.vy * 0.01;
+    resolveStoneCollisions([frozen, frozenTarget]);
+    if (frozen.vx === 0) frozen.moving = false;
+  }
+  const gap = (frozenTarget.x - frozen.x) - 2 * SHEET.stoneR;
+  if (Math.abs(gap - 0.10) > 0.02 || frozenTarget.vx !== 0)
+    throw new Error(`smoke freeze gap ${gap} target vx ${frozenTarget.vx}`);
+  // Jade Raise: +20% momentum to the target vs plain contact.
+  const hit = (ability) => {
+    const a = rock(30, 0, 1, 0, 'hong', ability);
+    const b = rock(30 + 2 * SHEET.stoneR - 0.01, 0, 0, 0, 'bach');
+    resolveStoneCollisions([a, b]);
+    return b.vx;
+  };
+  const plainV = hit(null);
+  const jadeV = hit(abilityStoneFlags(abilityForSkip('lan')));
+  if (Math.abs(jadeV / plainV - 1.2) > 0.02)
+    throw new Error(`jade momentum ${plainV} -> ${jadeV}`);
+  // Pine Guard: tap cannot move it, peel can.
+  const tap = (vx) => {
+    const a = rock(30, 0, vx, 0, 'bach');
+    const g = rock(30 + 2 * SHEET.stoneR - 0.01, 0, 0, 0, 'hong',
+      abilityStoneFlags(abilityForSkip('tung')));
+    resolveStoneCollisions([a, g]);
+    return g.vx;
+  };
+  if (tap(0.45) !== 0 || !(tap(1.4) > 0.5))
+    throw new Error(`pine guard tap ${tap(0.45)} peel ${tap(1.4)}`);
+  // AI spends its card at a good moment (intent only, not consumed).
+  const aiState = buildShotScene('aim', 1);
+  aiState.thrower = 'bach'; // rival to throw: its card is the AI's
+  aiState.end = 8; aiState.stonesThrown = 14; // late pressure: card moment
+  aiState.abilities = createAbilityState('mai', aiState.personality);
+  const plan = chooseAiShot(aiState, mulberry32(7));
+  if (!plan.abilityIntent || !plan.ability || aiState.abilities.bach.used)
+    throw new Error(`AI ability intent ${JSON.stringify(plan.ability)}`);
+  console.log('SKIP_ABILITY_CARDS_OK', JSON.stringify({
+    cards: ids.map((id) => SKIP_ABILITIES[id].name),
+    freezeGapCm: Math.round(gap * 100),
+    jadeMomentum: Number((jadeV / plainV).toFixed(2)),
+    aiCard: plan.ability.name,
+  }));
+}
 /**
  * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
  * collision wiring, camera shake live-only, earned grade toasts,

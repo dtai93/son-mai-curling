@@ -6,6 +6,7 @@
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
 import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
 import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
+import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
 import './collisions.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
@@ -58,6 +59,8 @@ export const SON_MAI_SYSTEMS = {
   pathRidesKnot,
   applyShotWheelCall,
   tickWeightMeter,
+  skipAbilities: SKIP_ABILITIES,
+  abilityForSkip,
 };
 
 export function bootSonMai(canvas) {
@@ -154,6 +157,8 @@ export function bootSonMai(canvas) {
       state = cycleMode(state);
     } else if (event.code === 'KeyC') {
       state.cameraId = nextCameraId(state.cameraId || 'broadcast');
+    } else if (event.code === 'KeyE') {
+      toggleAbilityCard(state);
     } else if (event.code === 'KeyT') {
       state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     }
@@ -545,6 +550,38 @@ export function cycleHall(state) {
   return hall;
 }
 
+/** Armed card glows on the hack stone before release (H: in-world). */
+function syncArmedAura(state) {
+  if (!state || !Array.isArray(state.stones) || !state.abilities) return;
+  for (const stone of state.stones) {
+    if (!stone.atHack) continue;
+    const card = state.abilities[stone.team];
+    if (card && card.armed && !card.used) {
+      stone.ability = abilityStoneFlags(abilityForSkip(card.skipId));
+    } else if (stone.ability && stone.ability.preview) {
+      delete stone.ability;
+    }
+    if (stone.ability) stone.ability.preview = true;
+  }
+}
+
+/** E arms/disarms the human skip's once-per-match ability card. */
+export function toggleAbilityCard(state) {
+  if (!state || state.frozen || state.phase !== 'aim' || !humanTurn(state)) return false;
+  ensureV61State(state);
+  const team = state.thrower;
+  const card = state.abilities[team];
+  if (!card || card.used) return false;
+  if (card.armed) disarmAbility(state.abilities, team);
+  else armAbility(state.abilities, team);
+  syncArmedAura(state);
+  const ability = abilityForSkip(card.skipId);
+  state.message = card.armed
+    ? `${ability.icon} ${ability.name} armed — one throw.`
+    : `${ability.name} held.`;
+  return true;
+}
+
 function ensureV61State(state) {
   if (!state) return state;
   if (!state.gameMode) state.gameMode = state.mode === 'cup' ? 'cup' : state.mode === 'local' ? 'hotseat' : 'quick';
@@ -565,6 +602,21 @@ function ensureV61State(state) {
   state.broomStyle = broomById(state.broomStyleId);
   state.broom = state.broomStyleId;
   state.laneBoost = state.broomStyle.laneBoost;
+  if (!state.playerSkipId) state.playerSkipId = 'mai';
+  if (!state.abilities) {
+    state.abilities = createAbilityState(state.playerSkipId, normalizeSkipId(state.personality));
+    // Aim shot stages the real armed card (aura + glowing card); the
+    // rival card stays unused so both states read in one frame.
+    if (state.shotName === 'aim') armAbility(state.abilities, state.human || 'hong');
+  }
+  // Card identity follows the current skips until spent/armed (shot
+  // staging sets personality after match creation).
+  for (const [team, skipId] of [['hong', state.playerSkipId],
+      ['bach', normalizeSkipId(state.personality)]]) {
+    const card = state.abilities[team];
+    if (card && !card.used && !card.armed && card.skipId !== skipId) card.skipId = skipId;
+  }
+  syncArmedAura(state);
   if (!state.hallId) {
     const profile = skipById(normalizeSkipId(state.personality));
     state.hallId = state.cup ? cupHallId(state.cup) : profile ? profile.hall : 'cuu-long';
@@ -650,6 +702,18 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
     if (state.trialPath.length) state.trialPath.push(null);
     state.trialPath.push({ x: SHEET.hackX, y: 0 });
   }
+  // F2: spend the armed once-per-match card on this rock. The AI plan
+  // carries intent only; arm+consume here so a pending plan never burns it.
+  ensureV61State(state);
+  if (aiPlan && aiPlan.abilityIntent && aiPlan.ability) {
+    armAbility(state.abilities, state.thrower);
+    const spent = consumeArmedAbility(state.abilities, state.thrower);
+    if (spent) stone.ability = aiPlan.ability.stoneFlags || abilityStoneFlags(spent);
+  } else {
+    const spent = consumeArmedAbility(state.abilities, state.thrower);
+    if (spent) stone.ability = abilityStoneFlags(spent);
+  }
+  if (stone.ability) state.abilityPlayed = stone.ability.name;
   state.fgzSnapshot = snapshotStones(state.stones);
   state.stones.push(stone);
   state.delivery = stone;

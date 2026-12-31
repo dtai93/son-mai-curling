@@ -2,11 +2,53 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
 
-export { createStoneMesh, syncStoneMeshes };
+export { createStoneMesh, syncStoneMeshes, abilityColorOf };
 
 const RADIUS = SHEET.stoneR * SHEET.stoneScale; // 0.345 m visual radius
 const HEIGHT = 0.115;
 const TEAM_COLOURS = { hong: '#D7263D', bach: '#1FA88B' };
+
+// FIX2 F2/H: the active skip ability reads in the world as a glowing
+// aura/trail on the stone, coloured by the ability. The coordinator
+// sets stone.ability = { id, color, ... } on the armed/active stone
+// only; colour resolves from the ability, else the skip id / ability
+// slug below, else the team colour. No ability on the stone, no aura.
+const ABILITY_COLOURS = {
+  mai: '#F27DA9', 'lotus-draw': '#F27DA9', lotus: '#F27DA9',
+  khoi: '#9FB3C8', 'smoke-freeze': '#9FB3C8', smoke: '#9FB3C8',
+  lan: '#2EE6A8', 'jade-raise': '#2EE6A8', jade: '#2EE6A8',
+  binh: '#38B6FF', 'river-takeout': '#38B6FF', river: '#38B6FF',
+  tung: '#3ECF6E', 'pine-guard': '#3ECF6E', pine: '#3ECF6E',
+  ngoc: '#F2C6E8', 'pearl-tick': '#F2C6E8', pearl: '#F2C6E8',
+  hung: '#FF8A3D', 'drum-double': '#FF8A3D', drum: '#FF8A3D',
+  son: '#FFC93D', 'lacquer-corner': '#FFC93D', lacquer: '#FFC93D',
+};
+
+/** Aura colour for a stone.ability entry (object or bare id string). */
+function abilityColorOf(ability, team) {
+  const a = ability && typeof ability === 'object' ? ability : { id: ability };
+  const raw = typeof (a.color || a.colour) === 'string'
+    ? (a.color || a.colour).trim() : '';
+  if (/^(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i.test(raw)) return raw;
+  const key = String(a.id || a.skipId || a.skip || a.name || '')
+    .toLowerCase().trim().replace(/[\s_]+/g, '-');
+  return ABILITY_COLOURS[key] || TEAM_COLOURS[team] || TEAM_COLOURS.hong;
+}
+
+/** Alpha gradient (opaque at u=0, clear at u=1) for the aura trail. */
+function trailAlphaTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 1;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, '#FFFFFF');
+  g.addColorStop(0.55, '#8A8A8A');
+  g.addColorStop(1, '#000000');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 1);
+  return new THREE.CanvasTexture(c);
+}
 
 let shared = null;
 
@@ -84,6 +126,29 @@ function parts() {
       color: '#E9EEF4', roughness: 0.08, metalness: 0.95,
     }),
     rimGeo: new THREE.TorusGeometry(RADIUS + 0.001, 0.0075, 10, 64),
+    // Ability aura geometry (per-stone materials carry the colour):
+    // flat halo disc, two glowing rings, a translucent glow shell and
+    // a tapered trail ribbon trailing along local -X (u=0 at the stone).
+    auraHaloGeo: new THREE.CircleGeometry(RADIUS + 0.19, 48),
+    auraRingGeo: new THREE.TorusGeometry(RADIUS + 0.085, 0.024, 10, 64),
+    auraOuterGeo: new THREE.TorusGeometry(RADIUS + 0.185, 0.012, 8, 64),
+    auraShellGeo: new THREE.CylinderGeometry(
+      RADIUS + 0.055, RADIUS + 0.055, 0.17, 48, 1, true),
+    auraTrailGeo: (() => {
+      const geo = new THREE.BufferGeometry();
+      const near = -(RADIUS - 0.04);
+      const far = -(RADIUS + 1.05);
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([
+        near, 0.028, -0.17, near, 0.028, 0.17,
+        far, 0.028, -0.02, far, 0.028, 0.02,
+      ], 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+        0, 0, 0, 1, 1, 0, 1, 1,
+      ], 2));
+      geo.setIndex([0, 2, 1, 1, 2, 3]);
+      return geo;
+    })(),
+    auraTrailAlpha: trailAlphaTexture(),
     shadowGeo: new THREE.CircleGeometry(RADIUS * 1.28, 40),
     shadowMat: new THREE.MeshBasicMaterial({
       map: contactShadowTexture() || undefined, transparent: true,
@@ -160,8 +225,56 @@ function createStoneMesh(team) {
   handle.add(arch, grip);
   stone.add(handle);
 
+  // Ability aura (FIX2 F2/H), hidden until syncStoneMeshes sees a
+  // stone.ability: halo + glowing rings + glow shell around the
+  // stone and a fading trail ribbon behind it. Materials are cloned
+  // per stone so each aura carries its own ability colour.
+  const p2 = parts();
+  const aura = new THREE.Group();
+  aura.name = 'ability-aura';
+  aura.visible = false;
+  const auraMat = (opacity) => new THREE.MeshBasicMaterial({
+    color: '#FFFFFF', transparent: true, opacity,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+  const haloMat = auraMat(0.30);
+  const halo = new THREE.Mesh(p2.auraHaloGeo, haloMat);
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = 0.018;
+  halo.name = 'ability-aura-halo';
+  halo.renderOrder = 9;
+  const ringMat = auraMat(0.95);
+  const ring = new THREE.Mesh(p2.auraRingGeo, ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.035;
+  ring.name = 'ability-aura-ring';
+  ring.renderOrder = 10;
+  const outerMat = auraMat(0.55);
+  const outer = new THREE.Mesh(p2.auraOuterGeo, outerMat);
+  outer.rotation.x = Math.PI / 2;
+  outer.position.y = 0.022;
+  outer.name = 'ability-aura-outer-ring';
+  outer.renderOrder = 10;
+  const shellMat = auraMat(0.16);
+  const shell = new THREE.Mesh(p2.auraShellGeo, shellMat);
+  shell.position.y = 0.085;
+  shell.name = 'ability-aura-shell';
+  shell.renderOrder = 10;
+  const trailMat = auraMat(p2.auraTrailAlpha ? 0.80 : 0.45);
+  if (p2.auraTrailAlpha) trailMat.alphaMap = p2.auraTrailAlpha;
+  const trail = new THREE.Mesh(p2.auraTrailGeo, trailMat);
+  trail.name = 'ability-aura-trail';
+  trail.renderOrder = 9;
+  trail.visible = false;
+  aura.add(halo, ring, outer, shell, trail);
+  stone.add(aura);
+  stone.userData.abilityAura = aura;
+  stone.userData.abilityTrail = trail;
+  stone.userData.abilityMats = [haloMat, ringMat, outerMat, shellMat, trailMat];
+
   stone.traverse((obj) => {
-    if (obj.isMesh && obj.name !== 'contact-shadow') {
+    if (obj.isMesh && obj.name !== 'contact-shadow'
+      && !obj.name.startsWith('ability-')) {
       obj.castShadow = true;
       obj.receiveShadow = true;
     }
@@ -193,6 +306,31 @@ function syncStoneMeshes(group, stones, poolMap) {
     // +Y rotation takes +X toward -Z, so negate to match sheet-plane rotation.
     mesh.rotation.y = -angle;
     mesh.visible = stone.alive !== false;
+    // Ability aura: only from real state (stone.ability set by the
+    // coordinator on the armed/active stone). The trail points
+    // opposite the velocity and stretches with speed; a stationary
+    // armed stone (aim staging) shows the ring/halo/shell alone.
+    const aura = mesh.userData.abilityAura;
+    if (aura) {
+      const ability = stone.ability || null;
+      const on = !!ability && stone.alive !== false;
+      aura.visible = on;
+      if (on) {
+        const colour = abilityColorOf(ability, stone.team);
+        for (const mat of mesh.userData.abilityMats) mat.color.set(colour);
+        const speed = Math.hypot(stone.vx || 0, stone.vy || 0);
+        const trail = mesh.userData.abilityTrail;
+        trail.visible = speed > 0.05;
+        if (trail.visible) {
+          // Local +X along the velocity, countering handle rotation.
+          aura.rotation.y = -Math.atan2(stone.vy || 0, stone.vx || 0)
+            - mesh.rotation.y;
+          trail.scale.x = 0.55 + Math.min(speed, 3) * 0.38;
+        } else {
+          aura.rotation.y = 0;
+        }
+      }
+    }
   });
   for (const [key, mesh] of pool) {
     if (!seen.has(key)) mesh.visible = false;
