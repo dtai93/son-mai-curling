@@ -31,7 +31,18 @@ export function computeMatchStats(state) {
   const lanes = state.lanesUsed != null ? state.lanesUsed : (state.lanes || []).length;
   const call = played ? tally.bestCall : state.winningCall;
   const meters = played ? tally.bestMeters : best && best.meters;
-  return { accuracy, takeouts, lanes, best: bestPhrase(call, meters) };
+  const progress = state.progress || {};
+  return {
+    accuracy,
+    takeouts,
+    lanes,
+    feats: progress.feats || 0,
+    featsTotal: progress.featsTotal || 18,
+    trials: progress.trials || 0,
+    trialsTotal: progress.trialsTotal || 36,
+    knots: progress.knots != null ? progress.knots : (state.knots || []).length,
+    best: bestPhrase(call, meters),
+  };
 }
 
 function bestPhrase(call, meters) {
@@ -77,18 +88,21 @@ export function paintCup(ctx, state) {
   text(ctx, title, bx + 16, by + 10, size, '#F2D16B', 'left');
   panel(ctx, 24, 118, 1232, 214);
   paintBigScore(ctx, state, 40, 132, 1200, 186);
-  panel(ctx, 24, 344, 748, 388);
-  text(ctx, 'LACQUER CUP', 40, 356, 22, PALETTE.ink, 'left');
-  paintBracket(ctx, state, 40, 384, 708, 336);
-  panel(ctx, 784, 344, 472, 388);
+  panel(ctx, 24, 344, 748, 432);
+  text(ctx, '8-SKIP CHAMPIONSHIP LADDER · 4 LACQUER HALLS', 40, 356, 21, PALETTE.ink, 'left');
+  paintLadder(ctx, state, 40, 392, 708, 368);
+  panel(ctx, 784, 344, 472, 432);
   paintFinalHouse(ctx, state, FINAL_HOUSE.x, FINAL_HOUSE.y, FINAL_HOUSE.diameter);
   paintFinalScore(ctx, hong, bach);
   const stats = computeMatchStats(state);
   const lines = [
-    `Draw accuracy ${stats.accuracy}%`,
+    `Draw ${stats.accuracy}%`,
     `Takeouts ${stats.takeouts}`,
-    `Lacquer lanes used ${stats.lanes}`,
+    `Feats ${stats.feats}/${stats.featsTotal}`,
+    `Trials ${stats.trials}/${stats.trialsTotal}★`,
+    `Knots ${stats.knots}`,
   ];
+  noteBox('main', { l: 800, t: 604, r: 1048, b: 604 + lines.length * 28, kind: 'cup-stats' });
   for (let i = 0; i < lines.length; i++) text(ctx, lines[i], 800, 608 + i * 28, 22, PALETTE.ink, 'left');
 }
 
@@ -171,170 +185,59 @@ function drawHammerMarker(ctx, cx, cy) {
   ctx.restore();
 }
 
-function bracketRounds(state) {
+/** The 8 rival skips and their lacquer halls. Live play reads
+ * state.cup.ladder (tournament progress); the fallback rebuilds the
+ * ladder from the cup results and final score so a finished cup always
+ * shows all eight names across Cửu Long, Hà Nội, Đà Lạt and Huế. */
+function ladderRows(state) {
+  const staged = state.cup && state.cup.ladder;
+  if (Array.isArray(staged) && staged.length) return staged.slice(0, 8);
   const results = (state.cup && state.cup.results) || [];
   const totals = state.totals || { hong: 0, bach: 0 };
-  const known = {
-    mai: ['MAI', 'drawer'],
-    vang: ['LAN', 'gambler'],
-    khoi: ['KHÓI', 'hitter'],
-  };
-  if (state.shotName === 'cup' || state.shotName === 'summary') {
-    const mai = results.find((row) => row.skip === 'mai') || { hong: 0, bach: 0 };
-    const vang = results.find((row) => row.skip === 'vang') || { hong: 0, bach: 0 };
-    return [
-      { round: 'R1', name: 'MAI', role: 'drawer', hong: mai.hong, bach: mai.bach },
-      { round: 'R2', name: 'LAN', role: 'gambler', hong: vang.hong, bach: vang.bach },
-      { round: 'FINAL', name: 'KHÓI', role: 'hitter', hong: totals.hong, bach: totals.bach },
-    ];
+  const bySkip = {};
+  for (let i = 0; i < results.length; i++) bySkip[results[i].skip] = results[i];
+  const roster = [
+    ['mai', 'MAI', 'Cửu Long'], ['lan', 'LAN', 'Hà Nội'],
+    ['khoi', 'KHÓI', 'Huế'], ['binh', 'BÌNH', 'Đà Lạt'],
+    ['tung', 'TÙNG', 'Cửu Long'], ['ngoc', 'NGỌC', 'Hà Nội'],
+    ['hung', 'HÙNG', 'Đà Lạt'], ['son', 'SƠN', 'Huế'],
+  ];
+  return roster.map(([skip, name, hall]) => {
+    if (skip === state.personality) {
+      return { skip, name, hall, result: `FINAL ${totals.hong}–${totals.bach}` };
+    }
+    const row = bySkip[skip] || (skip === 'lan' ? bySkip.vang : null);
+    if (row) return { skip, name, hall, result: `W ${row.hong}–${row.bach}` };
+    return { skip, name, hall, result: 'OUT' };
+  });
+}
+
+function paintLadder(ctx, state, x, y, w, h) {
+  const rows = ladderRows(state);
+  noteBox('main', { l: x, t: y, r: x + w, b: y + h, kind: 'cup-ladder' });
+  const rowH = Math.floor(h / 8);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const ry = y + i * rowH;
+    const final = /FINAL/.test(row.result || '');
+    const beaten = /^W /.test(row.result || '');
+    roundRect(ctx, x, ry + 3, w, rowH - 6, 10);
+    ctx.fillStyle = final ? '#F2D16B' : beaten ? '#FFF8EC' : '#EFE3D2';
+    ctx.fill();
+    ctx.lineWidth = final ? 3 : 1.5;
+    ctx.strokeStyle = final ? '#8A6A12' : '#C9A227';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 24, ry + rowH / 2, 11, 0, Math.PI * 2);
+    ctx.fillStyle = final || beaten ? '#1FA88B' : '#8A8F96';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#C9A227';
+    ctx.stroke();
+    text(ctx, row.name, x + 48, ry + rowH / 2 - 11, 20, PALETTE.ink, 'left');
+    text(ctx, row.hall, x + 190, ry + rowH / 2 - 10, 17, '#5A3A28', 'left');
+    text(ctx, row.result || '', x + w - 16, ry + rowH / 2 - 11, 19, final ? PALETTE.lacquer : PALETTE.ink, 'right');
   }
-  const rounds = [];
-  for (let i = 0; i < results.length && rounds.length < 3; i++) {
-    const row = results[i];
-    const who = known[row.skip] || [String(row.skip || 'SKIP').toUpperCase(), 'skip'];
-    const label = rounds.length === 2 || (i === results.length - 1 && state.phase === 'over') ? 'FINAL' : (rounds.length === 0 ? 'R1' : 'R2');
-    rounds.push({ round: label, name: who[0], role: who[1], hong: row.hong, bach: row.bach });
-  }
-  if (!rounds.length) {
-    const rival = known[state.personality] || ['KHÓI', 'hitter'];
-    rounds.push({ round: 'FINAL', name: rival[0], role: rival[1], hong: totals.hong, bach: totals.bach });
-  }
-  return rounds;
-}
-
-function paintBracket(ctx, state, x, y, w, h) {
-  const rounds = bracketRounds(state);
-  const champW = 124;
-  const conn = 18;
-  const n = rounds.length;
-  const colW = Math.max(120, Math.floor((w - champW - conn * n) / n));
-  const boxH = 126;
-  const gap = 16;
-  const pairH = boxH * 2 + gap;
-  const labelH = 24;
-  const topY = y + Math.floor((h - labelH - pairH) / 2) + labelH;
-  const botY = topY + boxH + gap;
-  for (let i = 0; i < n; i++) {
-    const sx = x + i * (colW + conn);
-    const pair = orderedPair(rounds[i]);
-    text(ctx, rounds[i].round, sx, topY - labelH, 16, PALETTE.ink, 'left');
-    scoreBox(ctx, sx, topY, colW, boxH, true, pair[0]);
-    scoreBox(ctx, sx, botY, colW, boxH, false, pair[1]);
-    const fromX = sx + colW;
-    const toX = i === n - 1 ? x + n * (colW + conn) : sx + colW + conn;
-    advance(ctx, fromX, topY + boxH / 2, toX, topY + boxH / 2, botY + boxH / 2);
-  }
-  const champX = x + n * (colW + conn);
-  const champH = pairH;
-  roundRect(ctx, champX, topY, champW, champH, 12);
-  ctx.fillStyle = '#F2D16B';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#2A0E0A';
-  ctx.stroke();
-  const trophyScale = 0.85;
-  const trophyH = 132 * trophyScale;
-  const groupTop = topY + (champH - (trophyH + 12 + 18)) / 2;
-  ctx.save();
-  ctx.translate(champX + champW / 2 - 62 * trophyScale, groupTop);
-  ctx.scale(trophyScale, trophyScale);
-  paintTrophy(ctx, 0, 0);
-  ctx.restore();
-  text(ctx, 'CHAMPION', champX + champW / 2, groupTop + trophyH + 12, 16, '#2A0E0A', 'center');
-}
-
-function orderedPair(round) {
-  const hong = { name: 'HỒNG HẠC', role: '', score: round.hong, team: 'hong' };
-  const opp = { name: round.name, role: round.role, score: round.bach, team: 'bach' };
-  if ((round.bach || 0) > (round.hong || 0)) return [opp, hong];
-  return [hong, opp];
-}
-
-function scoreBox(ctx, x, y, w, h, gold, side) {
-  roundRect(ctx, x, y, w, h, 12);
-  ctx.fillStyle = gold ? '#F2D16B' : '#FFF8EC';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = gold ? '#8A6A12' : '#2A0E0A';
-  ctx.stroke();
-  const pip = side.team === 'bach' ? '#1FA88B' : '#D7263D';
-  ctx.beginPath();
-  ctx.arc(x + 16, y + h / 2, 9, 0, Math.PI * 2);
-  ctx.fillStyle = pip;
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#C9A227';
-  ctx.stroke();
-  const nameY = side.role ? y + h / 2 - 24 : y + h / 2 - 8;
-  text(ctx, side.name, x + 30, nameY, 15, PALETTE.ink, 'left');
-  if (side.role) text(ctx, side.role, x + 30, y + h / 2 + 4, 13, '#5A3A28', 'left');
-  text(ctx, String(side.score), x + w - 10, y + (h - 28) / 2, 28, PALETTE.lacquer, 'right');
-}
-
-function advance(ctx, x0, y0, x1, y1, yBot) {
-  const mid = x0 + Math.max(8, Math.floor((x1 - x0) / 2));
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#2A0E0A';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(mid, y0);
-  ctx.lineTo(mid, y1);
-  ctx.lineTo(x1, y1);
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(x0, yBot);
-  ctx.stroke();
-  ctx.strokeStyle = '#C9A227';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(mid, y0);
-  ctx.lineTo(mid, y1);
-  ctx.lineTo(x1, y1);
-  ctx.stroke();
-}
-
-function slot(ctx, x, y, w, h, gold) {
-  roundRect(ctx, x, y, w, h, 16);
-  ctx.fillStyle = gold ? PALETTE.goldBright : '#FFF8EC';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = gold ? '#8A6A12' : '#2A0E0A';
-  ctx.stroke();
-}
-
-function teamPip(ctx, cx, cy, r) {
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = PALETTE.cinnabar;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.stroke();
-}
-
-function pairConnector(ctx, xRight, yTop, yBot, destX, destY) {
-  const elbow = xRight + Math.max(12, Math.floor((destX - xRight) / 2));
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#2A0E0A';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(xRight, yTop);
-  ctx.lineTo(elbow, yTop);
-  ctx.lineTo(elbow, yBot);
-  ctx.lineTo(xRight, yBot);
-  ctx.moveTo(elbow, yTop);
-  ctx.lineTo(destX, destY);
-  ctx.stroke();
-  ctx.strokeStyle = '#C9A227';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(xRight, yTop);
-  ctx.lineTo(elbow, yTop);
-  ctx.lineTo(destX, destY);
-  ctx.stroke();
 }
 
 function paintConfetti(ctx, state, titleBox) {
@@ -490,31 +393,3 @@ function paintFinalHouse(ctx, state, x, y, diameter) {
   ctx.restore();
 }
 
-function portrait(ctx, cx, cy, r, skip) {
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.stroke();
-  const jersey = skip.id === 'khoi' ? '#1FA88B' : PALETTE.lacquer;
-  ctx.fillStyle = '#F4D2B0';
-  ctx.beginPath();
-  ctx.arc(cx, cy - r * 0.22, r * 0.42, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.ink;
-  ctx.beginPath();
-  ctx.arc(cx - r * 0.16, cy - r * 0.28, Math.max(1, r * 0.08), 0, Math.PI * 2);
-  ctx.arc(cx + r * 0.16, cy - r * 0.28, Math.max(1, r * 0.08), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.arc(cx, cy - r * 0.08, r * 0.18, 0.25, Math.PI - 0.25);
-  ctx.stroke();
-  ctx.fillStyle = jersey;
-  ctx.fillRect(cx - r * 0.36, cy + r * 0.12, r * 0.72, r * 0.42);
-  ctx.strokeStyle = PALETTE.gold;
-  ctx.strokeRect(cx - r * 0.36, cy + r * 0.12, r * 0.72, r * 0.42);
-}

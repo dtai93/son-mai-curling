@@ -1,22 +1,30 @@
-/** Match loop for Cửu Long Ice Hall: eight ends, two skips, one sheet. */
+/** Match loop: 8 skips, 4 lacquer halls, 12 trials, living 5-end lacquer memory, adaptive rival reads. */
 
-import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
-import { releaseVelocity, stepWorld } from './physics.js';
-import { chooseAiShot, selectAiPersonality } from './skip-ai.js';
-import { advanceEndAndHammer, evaluateFreeGuardZone, scoreEnd, snapshotStones } from './rules.js';
-import { advanceTournamentBracket, cupSkipId, recordMatchResult } from './tournament.js';
+import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
+import { TRIALS, evaluateTrial } from './data-trials.js';
+import { FEATS, checkFeats } from './data-feats.js';
+import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes.js';
+import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics.js';
+import './collisions.js';
+import { applySweepStamina } from './sweeping.js';
+import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './forecast.js';
+import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './skip-ai.js';
+import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
+import { advanceTournamentBracket, cupHallId, cupSkipId, recordMatchResult } from './tournament.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
-import { playGongChime, playGraniteClack, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
+import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
-import { adoptNearestCall, recordStoppedShot } from './forecast.js';
 import { buildShotScene, createMatch } from './shots.js';
+import { SHEET, TEAMS, otherTeam } from './config.js';
+import { mulberry32 } from './random.js';
 
 export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
   const shot = params.get('shot');
   const seed = Number(params.get('seed'));
   let state = shot ? buildShotScene(shot, Number.isFinite(seed) ? seed : 1) : createMatch(1, 'ai');
+  ensureV61State(state);
   const ctx = canvas.getContext('2d');
   bindKeyboardAndMouse(canvas, {
     getState: () => state,
@@ -57,8 +65,17 @@ export function bootSonMai(canvas) {
     mode: () => {
       state = cycleMode(state);
     },
+    gameMode: (name) => {
+      state = switchGameMode(state, name);
+    },
     skip: () => {
       state = cycleSkip(state);
+    },
+    resurface: () => resurfaceNow(state),
+    broom: () => cycleBroomStyle(state),
+    hall: () => cycleHall(state),
+    trial: () => {
+      state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     },
     next: () => {
       state = requestNext(state);
@@ -67,6 +84,25 @@ export function bootSonMai(canvas) {
       state = startMatch(state, mode, personality);
     },
   });
+  // R resurfaces the ice (2 charges per match); B broom, H hall, G game mode,
+  // T tactical trial. Capture phase so R wins over the legacy replay binding.
+  window.addEventListener('keydown', (event) => {
+    if (state.frozen || state.phase === 'title') return;
+    if (event.code === 'KeyR') {
+      event.preventDefault();
+      event.stopPropagation();
+      unlockAudio();
+      resurfaceNow(state);
+    } else if (event.code === 'KeyB') {
+      cycleBroomStyle(state);
+    } else if (event.code === 'KeyH') {
+      cycleHall(state);
+    } else if (event.code === 'KeyG') {
+      state = cycleMode(state);
+    } else if (event.code === 'KeyT') {
+      state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
+    }
+  }, true);
   window.__sonMai = () => state;
   window.__sonMaiHold = (on) => {
     state.hold = !!on;
@@ -83,6 +119,10 @@ export function bootSonMai(canvas) {
       end: state.end,
       stonesThrown: state.stonesThrown,
       mode: state.mode,
+      gameMode: state.gameMode,
+      hallId: state.hallId,
+      resurfacesLeft: state.resurfacesLeft,
+      lastGrade: state.lastGrade || null,
       thrower: state.thrower,
       message: state.message,
       totals: state.totals,
@@ -111,6 +151,7 @@ export function bootSonMai(canvas) {
 
 export function stepMatch(state, dt) {
   if (!state || state.frozen || state.paused) return;
+  ensureV61State(state);
   const step = Math.max(0, Math.min(0.05, dt || 0));
   state.clock += step;
   if (state.phase === 'title') return;
@@ -128,10 +169,27 @@ export function stepMatch(state, dt) {
     } else {
       syncHumanSweep(state);
     }
+    const effectiveness = applySweepStamina(state, step, !!state.sweeping);
+    state.sweepPower = state.aiPlan
+      ? state.aiPlan.sweepPower || 1
+      : effectiveness / (state.broomStyle.carryBoost || 1);
     const rock = state.delivery;
     if (rock && rock.alive && rock.x >= SHEET.hogX) {
       if (state.yHog == null) state.yHog = rock.y;
-      if (state.sweeping) state.sweepClock = (state.sweepClock || 0) + step;
+      if (state.sweeping) {
+        state.sweepClock = (state.sweepClock || 0) + step;
+        if (rock.team === state.human || state.gameMode === 'hotseat') {
+          state.stats.sweepSeconds = (state.stats.sweepSeconds || 0) + step;
+        }
+      }
+      if (!state.shotRodeKnot) {
+        const bias = laneBiasCached(state.lanes, rock);
+        if (bias && bias.knot) {
+          state.shotRodeKnot = true;
+          state.stats.knotRides = (state.stats.knotRides || 0) + 1;
+          state.stats.knotRidesThisEnd = (state.stats.knotRidesThisEnd || 0) + 1;
+        }
+      }
     }
     const before = state.impacts.length;
     stepWorld(state, step);
@@ -157,7 +215,7 @@ export function stepMatch(state, dt) {
       state.weight = plan.weight;
       state.spin = plan.spin;
       adoptNearestCall(state);
-      state.message = `${plan.personality.name} calls ${plan.kind}.`;
+      state.message = aiPlanMessage(plan);
       if (state.aiTimer <= 0) state.aiTimer = 0.7;
     }
     state.aiTimer -= step;
@@ -167,25 +225,29 @@ export function stepMatch(state, dt) {
 
 export function deliverStone(state) {
   if (!state || state.frozen || state.phase !== 'aim' || !humanTurn(state)) return false;
+  ensureV61State(state);
   beginDelivery(state, state.aimY, state.weight, state.spin, null);
   return true;
 }
 
 export function launchAiDelivery(state) {
   if (!state || state.phase !== 'aim') return false;
+  ensureV61State(state);
   const plan = state.pendingPlan || chooseAiShot(state, state.rng);
   state.pendingPlan = null;
   state.aimY = plan.aimY;
   state.weight = plan.weight;
   state.spin = plan.spin;
   adoptNearestCall(state);
-  state.message = `${plan.personality.name} plays ${plan.kind}.`;
+  state.message = aiPlanMessage(plan);
   beginDelivery(state, plan.aimY, plan.weight, plan.spin, plan);
   return true;
 }
 
 export function finishDelivery(state) {
+  ensureV61State(state);
   const delivery = state.delivery;
+  const team = delivery ? delivery.team : state.thrower;
   if (delivery && delivery.alive && !delivery.crossedHog) {
     delivery.alive = false;
     delivery.moving = false;
@@ -196,6 +258,8 @@ export function finishDelivery(state) {
   const ruling = evaluateFreeGuardZone(state, state.fgzSnapshot || []);
   if (ruling.violation) restoreGuards(state, ruling.restored);
   recordStoppedShot(state);
+  state.lastGrade = gradeShot(state.beforeShotStones || [], state.stones, state.shotCallId || state.callId, team);
+  updateShotStats(state, delivery, team);
   if (state.activeTrail && state.activeTrail.points.length) {
     state.replay.trail = {
       points: state.activeTrail.points.map((p) => ({ x: p.x, y: p.y })),
@@ -208,35 +272,220 @@ export function finishDelivery(state) {
   state.sweeping = false;
   state.aiPlan = null;
   state.pendingPlan = null;
+  state.sweepPower = 1;
   playSafe(() => {
     playStoneSlide(0);
     playSweepSwish(false, 0);
   });
+  if (state.gameMode === 'trial' && state.trial) {
+    finishTrialThrow(state);
+    return;
+  }
   if (state.stonesThrown >= SHEET.rocksPerEnd) {
     const result = scoreEnd(state.stones);
     state.summary = result;
     state.measure = true;
     state.phase = 'summary';
+    state.endObjective = evaluateEndObjective(state);
     const kind = state.mode === 'local' || result.blank ? 'end' : result.team === state.human ? 'win' : 'loss';
     playSafe(() => playGongChime(kind));
     state.message = result.blank ? 'Blank end.' : `${TEAMS[result.team].name} scores ${result.points}.`;
+    state.message += ` Grade ${state.lastGrade}.`;
+    if (state.endObjective.met) state.message += ` Objective met: ${state.endObjective.text}.`;
+    collectFeats(state);
     return;
   }
   state.thrower = otherTeam(state.thrower);
   state.phase = 'aim';
   state.aimY = 0;
+  refreshTactics(state);
   if (!humanTurn(state)) {
     state.aiTimer = 0.35;
-    state.message = `${selectAiPersonality(state.personality).name} is reading the ice.`;
+    state.message = `${selectAiPersonality(state.personality).name} is reading the ice. Grade ${state.lastGrade}.`;
   } else {
     state.aiTimer = 0;
     state.shotClock = 90;
-    state.message = `${TEAMS[state.thrower].name} to throw.`;
+    state.message = `${TEAMS[state.thrower].name} to throw. Grade ${state.lastGrade}.`;
   }
+}
+
+export function switchGameMode(state, name) {
+  if (!state || state.frozen) return state;
+  ensureV61State(state);
+  const gameMode = normalizeGameMode(name);
+  if (gameMode === 'trial') return startTrial(state, state.trialIndex || 0);
+  const next = freshMatch(state, gameMode);
+  next.phase = 'aim';
+  next.message = modeMessage(next);
+  refreshTactics(next);
+  return next;
+}
+
+export function startTrial(state, index) {
+  if (!state || state.frozen) return state;
+  ensureV61State(state);
+  const trialIndex = ((index || 0) % TRIALS.length + TRIALS.length) % TRIALS.length;
+  const trial = TRIALS[trialIndex];
+  const next = freshMatch(state, 'trial');
+  next.trialIndex = trialIndex;
+  next.trial = trial;
+  next.trialThrowsLeft = trial.throws || 1;
+  next.trialResult = null;
+  next.hallId = trial.hall || next.hallId;
+  next.hall = hallById(next.hallId);
+  next.hammer = trial.hammer || otherTeam(trial.team || 'hong');
+  next.thrower = trial.team || 'hong';
+  next.human = trial.team || 'hong';
+  next.phase = 'aim';
+  next.end = 1;
+  next.stones = (trial.stones || []).map((stone) => ({
+    id: stone.id,
+    team: stone.team,
+    x: stone.x,
+    y: stone.y,
+    vx: 0,
+    vy: 0,
+    spin: 1,
+    handle: 0,
+    r: SHEET.stoneR,
+    alive: true,
+    moving: false,
+    crossedHog: true,
+    out: null,
+  }));
+  next.nextId = next.stones.reduce((max, stone) => Math.max(max, stone.id), 0) + 1;
+  next.lanes = (trial.lanes || []).map((lane, i) => ({
+    ownerId: -100 - i,
+    team: lane.team,
+    points: lane.points.map((point) => ({ x: point.x, y: point.y })),
+    age: 0,
+    strength: 0.92,
+    heat: 0.92,
+  }));
+  next.lanesUsed = next.lanes.length;
+  next.trialBefore = snapshotStones(next.stones);
+  next.message = `Trial ${trial.n}/12 · ${trial.name}: ${trial.goal} (${next.trialThrowsLeft} throw${next.trialThrowsLeft > 1 ? 's' : ''}).`;
+  setActiveHall(next.hall, next.end);
+  refreshTactics(next);
+  return next;
+}
+
+export function resurfaceNow(state) {
+  if (!state || state.frozen) return false;
+  ensureV61State(state);
+  if (state.phase !== 'aim' || !humanTurn(state)) {
+    state.message = 'Resurface between shots, on your turn.';
+    return false;
+  }
+  const before = state.resurfacesLeft;
+  const done = resurfaceIce(state);
+  if (!done || state.resurfacesLeft >= before) {
+    state.message = 'No resurface charges left this match.';
+    return false;
+  }
+  state.resurfacedThisEnd = true;
+  state.stats.resurfaces = (state.stats.resurfaces || 0) + 1;
+  playResurfaceScrape();
+  state.message = `Ice resurfaced — lacquer memory wiped. ${state.resurfacesLeft} charge${state.resurfacesLeft === 1 ? '' : 's'} left.`;
+  refreshTactics(state);
+  return true;
+}
+
+export function cycleBroomStyle(state) {
+  if (!state || state.frozen) return null;
+  ensureV61State(state);
+  const index = BROOM_STYLES.findIndex((broom) => broom.id === state.broomStyleId);
+  const broom = BROOM_STYLES[(Math.max(0, index) + 1) % BROOM_STYLES.length];
+  setBroomStyle(state, broom.id);
+  state.message = `Broom: ${broom.name} — ${broom.character}.`;
+  return broom;
+}
+
+export function cycleHall(state) {
+  if (!state || state.frozen) return null;
+  ensureV61State(state);
+  const index = HALLS.findIndex((hall) => hall.id === state.hallId);
+  const hall = HALLS[(Math.max(0, index) + 1) % HALLS.length];
+  setHall(state, hall.id);
+  state.message = `${hall.name} — ${hall.character}.`;
+  refreshTactics(state);
+  return hall;
+}
+
+function ensureV61State(state) {
+  if (!state) return state;
+  if (!state.gameMode) state.gameMode = state.mode === 'cup' ? 'cup' : state.mode === 'local' ? 'hotseat' : 'quick';
+  if (typeof state.resurfacesLeft !== 'number') state.resurfacesLeft = 2;
+  if (typeof state.resurfacesUsed !== 'number') state.resurfacesUsed = 0;
+  if (!state.habits) state.habits = emptyHabits();
+  if (!state.stats) state.stats = {};
+  if (!state.featsEarned) state.featsEarned = [];
+  if (!state.trialStars) state.trialStars = {};
+  if (typeof state.trialStarsTotal !== 'number') state.trialStarsTotal = trialStarsTotal(state);
+  if (typeof state.trialIndex !== 'number') state.trialIndex = 0;
+  if (typeof state.sweepStamina !== 'number') state.sweepStamina = 1;
+  if (typeof state.broomHeat !== 'number') state.broomHeat = 0;
+  if (!Array.isArray(state.log)) state.log = [];
+  if (!state.broomStyleId) state.broomStyleId = 'gold-leaf';
+  state.broomStyle = broomById(state.broomStyleId);
+  state.broom = state.broomStyleId;
+  state.laneBoost = state.broomStyle.laneBoost;
+  if (!state.hallId) {
+    const profile = skipById(normalizeSkipId(state.personality));
+    state.hallId = state.cup ? cupHallId(state.cup) : profile ? profile.hall : 'cuu-long';
+  }
+  state.hall = hallById(state.hallId);
+  const activeKey = `${state.hallId}|${state.end || 1}`;
+  if (!state.frozen && state._activeHallKey !== activeKey) {
+    state._activeHallKey = activeKey;
+    setActiveHall(state.hall, state.end || 1);
+  }
+  if (!state._v61Ready) {
+    state._v61Ready = true;
+    refreshTactics(state);
+  }
+  return state;
+}
+
+function refreshTactics(state) {
+  if (!state) return;
+  state.rivalRead = analyzePlayerHabits(state);
+  state.laneOwnership = laneOwnership(state.lanes || []);
+  state.knots = findLacquerKnots(state.lanes || []);
+  state.endObjective = evaluateEndObjective(state);
+  if (state.phase === 'aim') state.planCards = simulatePlanOutcomes(state);
+}
+
+function freshMatch(prev, gameMode) {
+  const mode = gameMode === 'cup' ? 'cup' : gameMode === 'hotseat' ? 'local' : 'ai';
+  const next = createMatch(prev.seed, mode);
+  next.gameMode = gameMode;
+  next.hold = !!prev.hold;
+  next.difficulty = prev.difficulty || 'club';
+  next.personality = normalizeSkipId(prev.personality);
+  next.habits = prev.habits || emptyHabits();
+  next.featsEarned = prev.featsEarned || [];
+  next.trialStars = prev.trialStars || {};
+  next.trialStarsTotal = trialStarsTotal(prev);
+  next.trialIndex = prev.trialIndex || 0;
+  next.stats = prev.stats || {};
+  next.broomStyleId = prev.broomStyleId || 'gold-leaf';
+  if (gameMode === 'cup' && next.cup) {
+    next.personality = cupSkipId(next.cup);
+    next.hallId = cupHallId(next.cup);
+  } else if (prev.hallId && gameMode !== 'cup') {
+    next.hallId = prev.hallId;
+  }
+  ensureV61State(next);
+  return next;
 }
 
 function beginDelivery(state, aimY, weight, spin, aiPlan) {
   for (let i = 0; i < state.trails.length; i++) state.trails[i].fresh = false;
+  state.beforeShotStones = snapshotStones(state.stones);
+  state.shotCallId = aiPlan ? aiPlan.kind : state.callId;
+  state.shotRodeKnot = false;
+  if (!aiPlan) trackHabits(state, aimY, spin);
   const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
   const stone = {
     id: state.nextId++,
@@ -270,6 +519,7 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.sweepClock = 0;
   state.yHog = null;
   state.shotHits = 0;
+  state.sweepPower = aiPlan ? aiPlan.sweepPower || 1 : 1;
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;
     state.sweepHeat = 0.35;
@@ -277,12 +527,116 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   playSafe(() => playStoneSlide(vel.speed));
 }
 
-function requestNext(state) {
+function trackHabits(state, aimY, spin) {
+  if (state.gameMode !== 'hotseat' && state.thrower !== state.human) return;
+  const habits = state.habits;
+  habits.total += 1;
+  if (spin > 0) habits.inTurnCount += 1;
+  else habits.outTurnCount += 1;
+  if (state.callId === 'takeout' || state.callId === 'double' || state.callId === 'hitroll') {
+    habits.takeoutCount += 1;
+  } else {
+    habits.drawCount += 1;
+  }
+  if ((aimY || 0) > 0.15) habits.leftCount += 1;
+  else if ((aimY || 0) < -0.15) habits.rightCount += 1;
+  state.rivalRead = analyzePlayerHabits(state);
+}
+
+function updateShotStats(state, delivery, team) {
+  const stats = state.stats;
+  const before = state.beforeShotStones || [];
+  const rival = otherTeam(team);
+  const removed = before.filter(
+    (s) => s.team === rival && !state.stones.some((a) => a.id === s.id && a.alive),
+  );
+  if (removed.length >= 2) stats.doubles = (stats.doubles || 0) + 1;
+  const front = SHEET.teeX - SHEET.houseR;
+  const peeled = removed.filter((s) => s.x >= SHEET.hogX && s.x <= front + 0.15
+    && Math.hypot(s.x - SHEET.teeX, s.y) > SHEET.houseR);
+  stats.peels = (stats.peels || 0) + peeled.length;
+  if (delivery && delivery.alive) {
+    const meters = Math.hypot(delivery.x - SHEET.teeX, delivery.y);
+    if (meters <= SHEET.houseR) {
+      const cm = Math.round(meters * 100);
+      if (stats.bestDrawCm == null || cm < stats.bestDrawCm) stats.bestDrawCm = cm;
+      if (state.shotCallId === 'come' && scoreEnd(state.stones).team === team) {
+        stats.comeArounds = (stats.comeArounds || 0) + 1;
+      }
+    }
+    let gapCm = null;
+    for (let i = 0; i < state.stones.length; i++) {
+      const stone = state.stones[i];
+      if (!stone.alive || stone.team !== rival || stone === delivery) continue;
+      const gap = (Math.hypot(delivery.x - stone.x, delivery.y - stone.y) - 2 * SHEET.stoneR) * 100;
+      if (gapCm == null || gap < gapCm) gapCm = gap;
+    }
+    if (gapCm != null && (stats.bestFreezeCm == null || gapCm < stats.bestFreezeCm)) {
+      stats.bestFreezeCm = Math.round(gapCm);
+    }
+  }
+  const ownGuards = state.stones.filter((s) => s.alive && s.team === team
+    && s.x >= SHEET.hogX && s.x <= front + 0.15
+    && Math.hypot(s.x - SHEET.teeX, s.y) > SHEET.houseR).length;
+  stats.maxGuards = Math.max(stats.maxGuards || 0, ownGuards);
+  const knots = findLacquerKnots(state.lanes || []).length;
+  stats.knotsMade = Math.max(stats.knotsMade || 0, knots);
+}
+
+function finishTrialThrow(state) {
+  state.trialThrowsLeft = Math.max(0, (state.trialThrowsLeft || 1) - 1);
+  if (state.trialThrowsLeft > 0) {
+    state.thrower = state.trial.team || 'hong';
+    state.phase = 'aim';
+    state.aimY = 0;
+    state.shotClock = 90;
+    state.message = `Trial ${state.trial.n}/12 · ${state.trial.name}: ${state.trialThrowsLeft} throw left. Grade ${state.lastGrade}.`;
+    refreshTactics(state);
+    return;
+  }
+  const result = evaluateTrial(state.trial, state.trialBefore || [], state.stones);
+  state.trialResult = result;
+  const previous = state.trialStars[state.trial.id] || 0;
+  if (result.stars > previous) state.trialStars[state.trial.id] = result.stars;
+  state.trialStarsTotal = trialStarsTotal(state);
+  state.phase = 'over';
+  state.measure = true;
+  state.message = `${result.summary} ${state.trialStarsTotal}/36 stars. Press N for the next trial.`;
+  playSafe(() => playGongChime(result.passed ? 'win' : 'loss'));
+  collectFeats(state);
+}
+
+function collectFeats(state) {
+  const earned = checkFeats(state);
+  const fresh = [];
+  for (let i = 0; i < earned.length; i++) {
+    if (state.featsEarned.indexOf(earned[i]) < 0) {
+      state.featsEarned.push(earned[i]);
+      fresh.push(earned[i]);
+    }
+  }
+  if (fresh.length) {
+    const names = fresh.map((id) => {
+      const feat = FEATS.find((entry) => entry.id === id);
+      return feat ? feat.name : id;
+    });
+    state.message += ` Feat earned: ${names.join(', ')} (${state.featsEarned.length}/18).`;
+  }
+  return fresh;
+}
+
+export function requestNext(state) {
   if (!state || state.frozen) return state;
+  ensureV61State(state);
   if (state.phase === 'summary') return closeEnd(state);
   if (state.phase === 'over') {
+    if (state.gameMode === 'trial') return startTrial(state, (state.trialIndex || 0) + 1);
     if (state.mode === 'cup' && state.cupPending && state.cup) return beginCupMatch(state);
-    return createMatch(state.seed, state.mode);
+    const next = freshMatch(state, state.gameMode || 'quick');
+    next.phase = 'aim';
+    next.message = modeMessage(next);
+    refreshTactics(next);
+    return next;
   }
   return state;
 }
@@ -294,13 +648,28 @@ function closeEnd(state) {
   const bach = state.totals.bach + (result.team === 'bach' && !result.blank ? result.points : 0);
   const tied = hong === bach;
   const mustEnd = (played >= SHEET.ends && !tied) || played >= 11;
+  // Living Lacquer Memory: lanes age one end (strength x0.68, 5-end life)
+  // instead of being wiped. Clone first so advanceEndAndHammer's own aging
+  // of the live array cannot double-age the lanes we keep.
+  const keptLanes = cloneLanes(state.lanes);
+  if (state.resurfacedThisEnd && result.team === state.human && !result.blank) {
+    state.stats.resurfaceFlips = (state.stats.resurfaceFlips || 0) + 1;
+  }
+  state.resurfacedThisEnd = false;
+  state.stats.knotRidesThisEnd = 0;
   if (!mustEnd) {
     advanceEndAndHammer(state, result);
+    state.lanes = ageLacquerLanes(keptLanes);
     state.shotClock = 90;
+    setActiveHall(state.hall, state.end);
+    refreshTactics(state);
     if (!humanTurn(state)) {
       state.aiTimer = 0.35;
       state.message = `${selectAiPersonality(state.personality).name} is reading the ice.`;
+    } else {
+      state.message += ` End ${state.end} objective: ${state.endObjective.text}.`;
     }
+    collectFeats(state);
     return state;
   }
   const keptStones = state.stones.map((stone) => ({ ...stone }));
@@ -308,6 +677,7 @@ function closeEnd(state) {
   const keptImpacts = state.impacts;
   const keptParticles = state.particles;
   advanceEndAndHammer(state, result);
+  state.lanes = ageLacquerLanes(keptLanes);
   state.stones = keptStones;
   state.trails = keptTrails;
   state.impacts = keptImpacts;
@@ -323,54 +693,148 @@ function closeEnd(state) {
     recordMatchResult(state.cup, { winner, hong: state.totals.hong, bach: state.totals.bach });
     state.cupPending = advanceTournamentBracket(state.cup);
     state.cupRecorded = true;
+    if (state.cup.champion) {
+      state.message += state.cup.champion === 'hong'
+        ? ' Hồng Hạc wins the Lacquer Cup!'
+        : ' The Lacquer Cup stays with the ladder.';
+    }
   }
   playSafe(() => playGongChime(winner && winner === state.human ? 'win' : winner ? 'loss' : 'tie'));
+  collectFeats(state);
   return state;
 }
 
 function beginCupMatch(state) {
   const cup = state.cup;
-  const next = createMatch((state.seed + cup.match * 101) >>> 0, 'cup');
+  const next = freshMatch(state, 'cup');
   next.cup = cup;
   next.personality = cupSkipId(cup);
+  next.hallId = cupHallId(cup);
+  next.hall = hallById(next.hallId);
   next.cupPending = false;
   next.cupRecorded = false;
+  next.phase = 'aim';
   const skip = selectAiPersonality(next.personality);
-  next.message = `${cup.roundNames[Math.min(2, cup.match)]} · ${skip.name}`;
+  const round = cup.roundNames[Math.min(cup.roundNames.length - 1, cup.match)];
+  next.message = `${round} · ${skip.name} · ${next.hall.name}`;
+  setActiveHall(next.hall, next.end);
+  refreshTactics(next);
   return next;
 }
 
 function startMatch(prev, mode, personality) {
-  const next = createMatch(prev.seed, mode);
-  next.hold = !!prev.hold;
+  ensureV61State(prev);
+  const gameMode = normalizeGameMode(mode);
+  if (gameMode === 'trial') return startTrial(prev, prev.trialIndex || 0);
+  const next = freshMatch(prev, gameMode);
   next.phase = 'aim';
-  next.difficulty = prev.difficulty || 'club';
-  next.personality = personality || prev.personality || 'mai';
+  next.personality = normalizeSkipId(personality || prev.personality || 'mai');
+  if (gameMode === 'quick') {
+    const profile = skipById(next.personality);
+    if (profile) {
+      next.hallId = profile.hall;
+      next.hall = hallById(next.hallId);
+    }
+  }
   next.shotClock = 90;
-  if (mode === 'local') next.message = 'Two players. Hồng Hạc throws first.';
-  else next.message = `${selectAiPersonality(next.personality).name} takes the glass.`;
+  next.message = modeMessage(next);
+  setActiveHall(next.hall, next.end);
+  refreshTactics(next);
   return next;
 }
 
 function cycleMode(state) {
   if (!state || state.frozen) return state;
-  const order = ['ai', 'local', 'cup'];
-  const nextMode = order[(Math.max(0, order.indexOf(state.mode)) + 1) % order.length];
-  const fresh = createMatch(state.seed, nextMode);
-  if (nextMode !== 'cup') fresh.personality = state.personality;
-  return fresh;
+  ensureV61State(state);
+  const order = ['quick', 'cup', 'trial', 'hotseat'];
+  const current = order.indexOf(state.gameMode);
+  return switchGameMode(state, order[(Math.max(0, current) + 1) % order.length]);
 }
 
 function cycleSkip(state) {
-  if (!state || state.frozen || state.mode !== 'ai') return state;
-  const ids = [];
-  for (let i = 0; i < SKIPS.length; i++) ids.push(SKIPS[i].id);
-  const index = Math.max(0, ids.indexOf(state.personality));
+  if (!state || state.frozen || state.gameMode !== 'quick') return state;
+  ensureV61State(state);
+  const ids = RIVAL_SKIPS.map((skip) => skip.id);
+  const index = Math.max(0, ids.indexOf(normalizeSkipId(state.personality)));
   state.personality = ids[(index + 1) % ids.length];
+  const profile = skipById(state.personality);
+  if (profile) setHall(state, profile.hall);
   state.pendingPlan = null;
   state.aiTimer = 0.2;
-  state.message = `${selectAiPersonality(state.personality).name} takes the glass.`;
+  state.message = `${selectAiPersonality(state.personality).name} takes the glass at ${state.hall.name}.`;
+  refreshTactics(state);
   return state;
+}
+
+function setBroomStyle(state, id) {
+  state.broomStyleId = broomById(id).id;
+  state.broomStyle = broomById(state.broomStyleId);
+  state.broom = state.broomStyleId;
+  state.laneBoost = state.broomStyle.laneBoost;
+}
+
+function setHall(state, id) {
+  state.hallId = hallById(id).id;
+  state.hall = hallById(state.hallId);
+  const activeKey = `${state.hallId}|${state.end || 1}`;
+  if (!state.frozen && state._activeHallKey !== activeKey) {
+    state._activeHallKey = activeKey;
+    setActiveHall(state.hall, state.end || 1);
+  }
+}
+
+function modeMessage(state) {
+  if (state.gameMode === 'hotseat') return 'Hotseat: two players, Hồng Hạc throws first.';
+  if (state.gameMode === 'cup') {
+    return `Lacquer Cup ladder · ${selectAiPersonality(state.personality).name} · ${state.hall.name}.`;
+  }
+  return `Quick match · ${selectAiPersonality(state.personality).name} at ${state.hall.name}. Broom ${state.broomStyle.name}.`;
+}
+
+function aiPlanMessage(plan) {
+  let message = `${plan.personality.name} plays ${plan.kind}.`;
+  if (plan.counterPlan) message += ` Reads you: ${plan.counterPlan}.`;
+  else if (plan.rideKnot) message += ' Rides the Gold-Jade Knot.';
+  else if (plan.rideLane) message += ' Rides the lacquer lane.';
+  return message;
+}
+
+function normalizeGameMode(mode) {
+  if (mode === 'cup' || mode === 'trial' || mode === 'quick' || mode === 'hotseat') return mode;
+  if (mode === 'local') return 'hotseat';
+  return 'quick';
+}
+
+function normalizeSkipId(id) {
+  if (id === 'vang') return 'lan';
+  return skipById(id) ? id : 'mai';
+}
+
+function emptyHabits() {
+  return {
+    inTurnCount: 0,
+    outTurnCount: 0,
+    takeoutCount: 0,
+    drawCount: 0,
+    leftCount: 0,
+    rightCount: 0,
+    total: 0,
+  };
+}
+
+function trialStarsTotal(state) {
+  const stars = (state && state.trialStars) || {};
+  let total = 0;
+  const ids = Object.keys(stars);
+  for (let i = 0; i < ids.length; i++) total += stars[ids[i]] || 0;
+  return total;
+}
+
+function cloneLanes(lanes) {
+  return (lanes || []).map((lane) => ({
+    ...lane,
+    points: (lane.points || []).map((point) => ({ x: point.x, y: point.y })),
+  }));
 }
 
 function restoreGuards(state, restored) {
@@ -397,7 +861,7 @@ function restoreGuards(state, restored) {
 }
 
 function humanTurn(state) {
-  if (state.mode === 'local') return true;
+  if (state.mode === 'local' || state.gameMode === 'hotseat' || state.gameMode === 'trial') return true;
   return state.thrower === state.human;
 }
 
@@ -417,6 +881,9 @@ function playSafe(fn) {
     void err;
   }
 }
+
+// Deterministic trial/cup seeding hook kept for the ladder shuffle.
+void mulberry32;
 
 if (typeof document !== 'undefined') {
   const canvas = document.getElementById('sheet');

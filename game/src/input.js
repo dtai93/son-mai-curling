@@ -207,6 +207,11 @@ function pressButton(api, live, id) {
   else if (id === 'replay') api.replay();
   else if (id === 'measure') api.measure();
   else if (id === 'next') api.next();
+  else if (id === 'resurface' && api.resurface) api.resurface();
+  else if (id === 'broom' && api.broom) api.broom();
+  else if (id === 'hall' && api.hall) api.hall();
+  else if (id === 'trial' && api.trial) api.trial();
+  else if (id.indexOf('gameMode:') === 0 && api.gameMode) api.gameMode(id.slice(9));
   else if (id.indexOf('weight:') === 0) api.setWeight(Number(id.slice(7)));
   else if (id === 'local') api.start('local');
   else if (id.indexOf('skip:') === 0 && live.phase === 'title') api.start('ai', id.slice(5));

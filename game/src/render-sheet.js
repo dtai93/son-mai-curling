@@ -2,25 +2,22 @@
  * hack-to-house sheet (v6); replay keeps its close house camera. */
 
 import { PALETTE, SHEET } from './config.js';
-import { paintPebble } from './ice-texture.js';
 import { noteBox, noteLabel, noteSheet, noteStone } from './layout-log.js';
 import { paintCrowd } from './render-players.js';
-import { drawStone } from './render-stones.js';
 import { SANS, roundRect } from './theme.js';
 
 /** V6 unified sheet: hack to back board across the full 1280 width.
  * Gentle horizontal compression only: world x maps through piecewise-linear
  * knots (mid-sheet compressed, house end opened up), while world y uses a
- * single scale (96 px/m) so the house and stones draw as true circles in
- * screen space: house diameter 2*1.829*96 = 351px, stone radius ~27px.
+ * single scale (112 px/m) so the house and stones draw as true circles in
+ * screen space: house diameter 2*1.829*112 = 410px centred (1038, 361)
+ * on the cover, stone radius ~31px.
  * cam.ppm is the y (circle) scale; cam.ppmX is the mean x scale. */
 const V6_KNOTS = [
   [0.4, 14], [1.22, 54], [7.55, 258], [16, 470], [24, 650],
-  [29.62, 792], [32.4, 884], [34.19, 950], [36.02, 1052],
-  [37.85, 1154], [38.62, 1197], [39.4, 1240],
+  [29.62, 792], [32.4, 884], [34.19, 936], [36.02, 1038],
+  [37.85, 1140], [38.62, 1183], [39.4, 1226],
 ];
-export const V6_PPM_Y = 96;
-
 export function fullSheetCamera(rect) {
   const midY = rect.y + rect.h / 2;
   const cam = {
@@ -44,6 +41,8 @@ export function fullSheetCamera(rect) {
   };
   return cam;
 }
+
+export const V6_PPM_Y = 112;
 
 function v6ScreenX(x) {
   const knots = V6_KNOTS;
@@ -164,28 +163,64 @@ export function fullCamera(rect) {
   return cam;
 }
 
-/** House through the end board. Ice stops 1.8 m behind the back line. */
+/** Zoomed replay house, centred in the ice rect at 65% of its width
+ * (520 px of 800, a true circle at 142 px/m) with the end board 1.8 m
+ * behind the back line at the right edge. One isotropic scale cannot
+ * do all three in 800 px, so world x runs through piecewise knots like
+ * the v6 sheet: the approach (hog to house front) and the run behind
+ * the back line compress, while the house band itself (front to back,
+ * where every stone, ghost and impact sits) stays at the true circle
+ * scale. No empty slab: house box 150..670 of 10..810, approach and
+ * board fill both flanks, and every 200x150 window meets the house. */
 export function replayCamera(rect) {
   const board = 22;
-  const xStart = 33.0;
-  const xEnd = SHEET.backX + 1.8;
-  const ppm = (rect.w - board - 8) / (xEnd - xStart);
-  const cam = makeCam(ppm, rect.x + 4, rect.y + rect.h / 2, xStart, xEnd, rect);
-  cam.fillIce = true;
-  cam.board = board;
-  cam.stoneDraw = 1;
+  const ppm = (rect.w * 0.65) / (SHEET.houseR * 2);
+  const cx = rect.x + rect.w / 2;
+  const midY = rect.y + rect.h / 2;
+  const knots = [
+    [SHEET.hogX, rect.x],
+    [SHEET.teeX - SHEET.houseR, cx - SHEET.houseR * ppm],
+    [SHEET.teeX + SHEET.houseR, cx + SHEET.houseR * ppm],
+    [SHEET.backX + 1.8, rect.x + rect.w - board],
+  ];
+  const cam = {
+    ppm,
+    ppmX: ppm,
+    ppmY: ppm,
+    x0: rect.x,
+    midY,
+    xStart: knots[0][0],
+    xEnd: knots[knots.length - 1][0],
+    rect,
+    fillIce: true,
+    board,
+    stoneDraw: 1,
+    toScreen(x, y) {
+      return [knotMap(knots, x, 0, 1), midY - y * ppm];
+    },
+    toWorld(sx, sy) {
+      return [knotMap(knots, sx, 1, 0), (midY - sy) / ppm];
+    },
+  };
   return cam;
 }
 
-export function stripCamera(rect) {
-  const xStart = SHEET.hackX - 0.35;
-  const xEnd = SHEET.backBoard + 0.15;
-  const span = xEnd - xStart;
-  const ppmX = (rect.w - 16) / span;
-  const ppmY = (rect.h - 28) / (SHEET.halfWidth * 2);
-  const cam = makeCam(ppmX, rect.x + 8, rect.y + 18 + (rect.h - 28) / 2, xStart, xEnd, rect, ppmY);
-  cam.strip = true;
-  return cam;
+function knotMap(knots, value, from, to) {
+  if (value <= knots[0][from]) {
+    const a = knots[0];
+    const b = knots[1];
+    return a[to] + ((value - a[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+  }
+  for (let i = 1; i < knots.length; i++) {
+    if (value <= knots[i][from]) {
+      const a = knots[i - 1];
+      const b = knots[i];
+      return a[to] + ((value - a[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+    }
+  }
+  const a = knots[knots.length - 2];
+  const b = knots[knots.length - 1];
+  return b[to] + ((value - b[from]) * (b[to] - a[to])) / (b[from] - a[from]);
 }
 
 function makeCam(ppmX, x0, midY, xStart, xEnd, rect, ppmY) {
@@ -208,51 +243,8 @@ function makeCam(ppmX, x0, midY, xStart, xEnd, rect, ppmY) {
   };
 }
 
-export function paintStrip(ctx, state, rect) {
-  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
-  ctx.fillStyle = '#5A1410';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#C9A227';
-  ctx.stroke();
-  const cam = stripCamera(rect);
-  paintBed(ctx, cam, state, false);
-  paintStripStones(ctx, cam, state);
-  ctx.font = `700 14px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  const topTags = [
-    ['HOG', SHEET.nearHogX],
-    ['HOG', SHEET.hogX],
-    ['HOUSE', SHEET.teeX],
-  ];
-  stripTag(ctx, 'FULL SHEET', rect.x + 8, rect.y + 4);
-  const hackX = cam.toScreen(SHEET.hackX, 0)[0] - 8;
-  stripTag(ctx, 'HACK', Math.max(rect.x + 8, hackX), rect.y + rect.h - 18);
-  for (let i = 0; i < topTags.length; i++) {
-    const sx = cam.toScreen(topTags[i][1], 0)[0] - 16;
-    stripTag(ctx, topTags[i][0], sx, rect.y + 4);
-  }
-  const trail = (state.activeTrail && state.activeTrail.points) || [];
-  if (trail.length > 1) {
-    ctx.beginPath();
-    ctx.strokeStyle = PALETTE.goldBright;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < trail.length; i++) {
-      const [sx, sy] = cam.toScreen(trail[i].x, trail[i].y);
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    }
-    ctx.stroke();
-  }
-  return cam;
-}
-
 export function paintIceBed(ctx, cam, state, detailed) {
-  if (cam.v6) {
-    paintV6Bed(ctx, cam, state);
-    return;
-  }
+  if (cam.v6) return paintV6Bed(ctx, cam, state);
   const rect = cam.rect;
   ctx.save();
   ctx.beginPath();
@@ -264,8 +256,9 @@ export function paintIceBed(ctx, cam, state, detailed) {
   } else {
     paintLetterbox(ctx, cam, rect);
   }
-  paintBed(ctx, cam, state, detailed);
+  const marks = paintBed(ctx, cam, state, detailed);
   ctx.restore();
+  return marks;
 }
 
 /** Cover crowd band in the space the isotropic sheet does not reach. */
@@ -333,19 +326,6 @@ function paintBed(ctx, cam, state, detailed) {
     ctx.arc(x, y + h - board / 2, 1.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  if (detailed && !cam.board) {
-    // Free Guard Zone: faint label only, no filled selection box.
-    const hog = cam.toScreen(SHEET.hogX, 0);
-    ctx.font = `700 13px ${SANS}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(31, 95, 191, 0.45)';
-    const label = 'FREE GUARD ZONE';
-    const lx = hog[0] + 240;
-    const ly = cam.toScreen(0, -SHEET.halfWidth)[1] - board - 22;
-    ctx.fillText(label, lx, ly);
-    noteLabel('main', { l: lx, t: ly, r: lx + ctx.measureText(label).width, b: ly + 16 });
-  }
   if (cam.board) {
     const woodX = rect.x + rect.w - cam.board;
     const wood = ctx.createLinearGradient(woodX, y, woodX + cam.board, y);
@@ -360,13 +340,16 @@ function paintBed(ctx, cam, state, detailed) {
   if (detailed && cam.fillIce) {
     const sheetTop = cam.toScreen(0, SHEET.halfWidth)[1];
     const sheetBot = cam.toScreen(0, -SHEET.halfWidth)[1];
-    noteSheet({ l: left, t: Math.max(y, sheetTop), r: Math.min(right, cam.toScreen(SHEET.backBoard, 0)[0]), b: Math.min(y + h, sheetBot) });
+    noteSheet({ l: rect.x, t: rect.y, r: rect.x + rect.w, b: rect.y + rect.h });
     const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
     const hr = SHEET.houseR * cam.ppm;
-    noteBox('main', { l: hx - hr, t: hy - hr, r: hx + hr, b: hy + hr });
+    noteBox('main', { l: hx - hr, t: hy - hr, r: hx + hr, b: hy + hr, kind: 'house' });
   }
   paintRings(ctx, cam);
   paintRules(ctx, cam);
+  if (!detailed) return [];
+  // TEE / BACK tucked at the bottom ice edge, clear of the exit arrows.
+  return paintMarkings(ctx, cam, [['TEE', SHEET.teeX], ['BACK', SHEET.backX]], rect.y + rect.h - 22);
 }
 
 /** V6 ice: one pale sheet the full width, no ruled lines, no FGZ fill.
@@ -385,14 +368,15 @@ function paintV6Bed(ctx, cam, state) {
   ctx.fillStyle = grad;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   paintPebble(ctx, rect.x, rect.y, rect.w, rect.h, (state.seed || 1) + 3);
-  // Side boards at the playing width, lacquer with gold studs.
-  for (const edgeY of [top, bot]) {
+  // Red lacquer sideboards with gold studs, flush against the crowd
+  // bands at both ice edges: zero white dead-zone margin.
+  for (const edgeY of [rect.y, rect.y + rect.h - 8]) {
     ctx.fillStyle = PALETTE.lacquer;
-    ctx.fillRect(rect.x, edgeY - 4, rect.w, 8);
+    ctx.fillRect(rect.x, edgeY, rect.w, 8);
     ctx.fillStyle = PALETTE.gold;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 24; i++) {
       ctx.beginPath();
-      ctx.arc(rect.x + ((rect.w * (i + 0.5)) / 16), edgeY, 1.8, 0, Math.PI * 2);
+      ctx.arc(rect.x + ((rect.w * (i + 0.5)) / 24), edgeY + 4, 1.8, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -421,11 +405,41 @@ function paintV6Bed(ctx, cam, state) {
   ctx.fillStyle = '#C9A227';
   ctx.fillRect(boardX, top - 4, 3, bot - top + 8);
   noteBox('main', { l: boardX, t: top - 4, r: boardX + 22, b: bot + 4, kind: 'board' });
+  const marks = paintMarkings(ctx, cam, [
+    ['HACK', SHEET.hackX], ['HOG', SHEET.nearHogX], ['HOG', SHEET.hogX],
+    ['FGZ', (SHEET.hogX + SHEET.teeX - SHEET.houseR) / 2],
+    ['TEE', SHEET.teeX], ['BACK', SHEET.backX],
+  ], rect.y + rect.h - 24);
   ctx.restore();
   noteSheet({ l: rect.x, t: rect.y, r: rect.x + rect.w, b: rect.y + rect.h });
   const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
   const hr = SHEET.houseR * cam.ppmY;
   noteBox('main', { l: hx - hr, t: hy - hr, r: hx + hr, b: hy + hr, kind: 'house' });
+  return marks;
+}
+
+/** Sheet markings tucked inside the bottom ice edge (cover y=616):
+ * 13px bold #1E2D46, recorded as labels plus kind label-<name> boxes. */
+function paintMarkings(ctx, cam, marks, y) {
+  const out = [];
+  ctx.save();
+  ctx.font = `700 13px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1E2D46';
+  for (const [label, wx] of marks) {
+    const w = ctx.measureText(label).width;
+    const sx = cam.toScreen(wx, 0)[0];
+    const x = Math.max(cam.rect.x + 4, Math.min(sx - w / 2, cam.rect.x + cam.rect.w - w - 4));
+    ctx.fillText(label, x + w / 2, y);
+    const box = { l: x, t: y, r: x + w, b: y + 16 };
+    noteLabel('main', box);
+    noteBox('main', { ...box, kind: `label-${label.toLowerCase()}` });
+    noteBox('main', { ...box, kind: `${label.toLowerCase()}-label` });
+    out.push(box);
+  }
+  ctx.restore();
+  return out;
 }
 
 function paintV6Rules(ctx, cam, top, bot) {
@@ -484,62 +498,8 @@ function paintV6Rules(ctx, cam, top, bot) {
   ctx.restore();
 }
 
-/** Every alive stone, including the one in motion. Radius shrinks so the strip cannot merge two. */
-export function stripDraw(cam, state) {
-  const stones = [];
-  const list = (state && state.stones) || [];
-  for (let i = 0; i < list.length; i++) if (list[i].alive) stones.push(list[i]);
-  const pts = [];
-  for (let i = 0; i < stones.length; i++) pts.push(cam.toScreen(stones[i].x, stones[i].y));
-  let min = Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const dist = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
-      if (dist < min) min = dist;
-    }
-  }
-  const radius = min < Infinity ? Math.min(6, (min - 3) / 2) : 6;
-  return { stones, pts, radius: radius > 0.8 ? radius : 0.8 };
-}
-
-function paintStripStones(ctx, cam, state) {
-  const drawn = stripDraw(cam, state);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(cam.rect.x + 4, cam.rect.y + 4, cam.rect.w - 8, cam.rect.h - 8);
-  ctx.clip();
-  const delivery = state && state.delivery;
-  for (let i = 0; i < drawn.stones.length; i++) {
-    const stone = drawn.stones[i];
-    const team = stone === delivery ? (state.thrower || stone.team) : stone.team;
-    drawStone(ctx, drawn.pts[i][0], drawn.pts[i][1], drawn.radius, team, stone.handle, 1);
-    noteStone('strip', {
-      team,
-      x: drawn.pts[i][0],
-      y: drawn.pts[i][1],
-      r: drawn.radius,
-      moving: !!stone.moving,
-      delivered: stone === delivery,
-    });
-  }
-  ctx.restore();
-}
-
-function stripTag(ctx, label, x, y) {
-  const tw = ctx.measureText(label).width + 6;
-  ctx.fillStyle = 'rgba(255,248,236,0.92)';
-  ctx.fillRect(x - 2, y, tw, 16);
-  ctx.fillStyle = PALETTE.ink;
-  ctx.fillText(label, x, y + 1);
-  noteLabel('strip', { l: x - 2, t: y, r: x - 2 + tw, b: y + 16 });
-}
-
 function paintRings(ctx, cam) {
   paintHouse(ctx, cam, SHEET.teeX);
-  if (cam.strip) {
-    const mid = (SHEET.hackX + SHEET.backBoard) / 2;
-    paintHouse(ctx, cam, mid - (SHEET.teeX - mid));
-  }
 }
 
 function paintHouse(ctx, cam, teeX) {
@@ -550,7 +510,7 @@ function paintHouse(ctx, cam, teeX) {
     [SHEET.ring4, PALETTE.houseRed],
     [SHEET.buttonR, PALETTE.white],
   ];
-  const scale = cam.strip ? Math.min(cam.ppmX, cam.ppmY) : cam.ppm;
+  const scale = cam.ppm;
   for (let i = 0; i < rings.length; i++) {
     ctx.beginPath();
     ctx.arc(cx, cy, rings[i][0] * scale, 0, Math.PI * 2);
@@ -605,61 +565,109 @@ function rule(ctx, cam, x) {
   ctx.stroke();
 }
 
+/** Living Lacquer Memory lanes: bold Gold-Leaf (hong) and Jade-Lacquer
+ * (bach) ribbons polished into the approach; where they cross, a glowing
+ * Gold-Jade Knot. Recorded lane-hong / lane-bach / knot boxes. */
 export function paintLanes(ctx, cam, state, boxes, overlays) {
   const lanes = state.lanes || [];
   const panels = (overlays || []).filter(Boolean);
+  const drawn = [];
   for (let i = 0; i < lanes.length; i++) {
     const points = lanes[i].points || [];
     if (points.length < 2) continue;
+    const team = lanes[i].team === 'bach' ? 'bach' : 'hong';
     const screen = points.map((point) => cam.toScreen(point.x, point.y));
+    drawn.push({ team, screen });
+    const strength = Math.max(0.25, Math.min(1, lanes[i].strength == null ? (lanes[i].heat == null ? 0.9 : lanes[i].heat) : lanes[i].strength));
+    const gold = team === 'hong';
     ctx.save();
-    // Ice rect minus every overlay panel (even-odd), so a lane can never
-    // paint over the shot selector, call card or pill, FREEZE included.
     ctx.beginPath();
     ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
-    for (const panel of panels) {
-      ctx.rect(panel.l - 3, panel.t - 3, panel.r - panel.l + 6, panel.b - panel.t + 6);
-    }
+    for (const panel of panels) ctx.rect(panel.l - 3, panel.t - 3, panel.r - panel.l + 6, panel.b - panel.t + 6);
     ctx.clip('evenodd');
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    if (cam.v6) {
-      // Thin soft gold lane (7px body) with a faint glow: clearly a lane
-      // polished into the ice, not the thick cyan sweep ribbon.
+    const layers = gold
+      ? [[16, `rgba(230,184,58,${0.20 * strength})`], [10, `rgba(214,164,40,${0.62 * strength})`], [4.5, `rgba(255,216,107,${0.85 * strength})`]]
+      : [[16, `rgba(31,168,139,${0.20 * strength})`], [10, `rgba(20,150,124,${0.62 * strength})`], [4.5, `rgba(95,227,210,${0.85 * strength})`]];
+    for (const [width, color] of layers) {
       traceScreenPts(ctx, screen);
-      ctx.strokeStyle = 'rgba(230, 184, 58, 0.16)';
-      ctx.lineWidth = 12;
-      ctx.stroke();
-      traceScreenPts(ctx, screen);
-      ctx.strokeStyle = 'rgba(214, 164, 40, 0.55)';
-      ctx.lineWidth = 7;
-      ctx.stroke();
-      traceScreenPts(ctx, screen);
-      ctx.strokeStyle = 'rgba(255, 216, 107, 0.6)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      traceScreenPts(ctx, screen);
-      ctx.strokeStyle = 'rgba(255, 248, 220, 0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    } else {
-      traceScreenPts(ctx, screen);
-      ctx.strokeStyle = 'rgba(201, 162, 39, 0.35)';
-      ctx.lineWidth = 10;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(242, 209, 107, 0.45)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
       ctx.stroke();
     }
     ctx.restore();
-    // Record only the runs actually drawn: subdivided at panel edges, so
-    // no recorded lane box claims ice hidden under an overlay.
-    const pad = cam.v6 ? 7 : 6;
-    for (const run of visibleRuns(screen, panels, pad)) {
-      noteBox('main', { l: run.l - pad, t: run.t - pad, r: run.r + pad, b: run.b + pad, kind: 'lane' });
+    for (const run of visibleRuns(screen, panels, 9)) {
+      noteBox('main', { l: run.l - 9, t: run.t - 9, r: run.r + 9, b: run.b + 9, kind: `lane-${team}` });
     }
   }
-  if (cam.v6 && lanes.length) paintLaneTag(ctx, cam, boxes);
+  paintKnots(ctx, cam, drawn, boxes);
+}
+
+function paintKnots(ctx, cam, drawn, boxes) {
+  const knots = [];
+  for (const a of drawn.filter((lane) => lane.team === 'hong')) {
+    for (const b of drawn.filter((lane) => lane.team === 'bach')) {
+      for (let i = 1; i < a.screen.length; i++) {
+        for (let j = 1; j < b.screen.length; j++) {
+          const hit = segCross(a.screen[i - 1], a.screen[i], b.screen[j - 1], b.screen[j]);
+          if (hit && !knots.some((k) => Math.hypot(k[0] - hit[0], k[1] - hit[1]) < 40)) knots.push(hit);
+        }
+      }
+    }
+  }
+  const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
+  const hr = SHEET.houseR * cam.ppm;
+  for (const [kx, ky] of knots.slice(0, 4)) {
+    const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, 26);
+    glow.addColorStop(0, 'rgba(255,248,220,0.95)');
+    glow.addColorStop(0.45, 'rgba(242,209,107,0.55)');
+    glow.addColorStop(1, 'rgba(31,168,139,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(kx, ky, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFF8EC';
+    ctx.beginPath();
+    ctx.arc(kx, ky, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#C9A227';
+    ctx.stroke();
+    noteBox('main', { l: kx - 14, t: ky - 14, r: kx + 14, b: ky + 14, kind: 'knot' });
+    // Whisper label only when wholly clear of the house ring and labels.
+    const label = 'GOLD-JADE KNOT +22%';
+    ctx.font = `700 11px ${SANS}`;
+    const w = ctx.measureText(label).width + 14;
+    const h = 20;
+    for (const [x, y] of [[kx - w / 2, ky + 20], [kx - w / 2, ky - h - 20], [kx + 20, ky - h / 2], [kx - w - 20, ky - h / 2]]) {
+      const cx = Math.max(x, Math.min(hx, x + w));
+      const cy = Math.max(y, Math.min(hy, y + h));
+      if (Math.hypot(cx - hx, cy - hy) < hr + 4) continue;
+      if ((boxes || []).some((box) => x < box.r && x + w > box.l && y < box.b && y + h > box.t)) continue;
+      if (x < cam.rect.x + 4 || y < cam.rect.y + 4 || x + w > cam.rect.x + cam.rect.w - 4 || y + h > cam.rect.y + cam.rect.h - 4) continue;
+      roundRect(ctx, x, y, w, h, 7);
+      ctx.fillStyle = 'rgba(42,14,10,0.82)';
+      ctx.fill();
+      ctx.fillStyle = '#F2D16B';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(label, x + 7, y + 4);
+      const box = { l: x, t: y, r: x + w, b: y + h };
+      if (boxes) boxes.push(box);
+      noteLabel('main', box);
+      break;
+    }
+  }
+}
+
+function segCross(a, b, c, d) {
+  const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+  const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
 /** Bounding boxes of the polyline runs outside every overlay panel. */
@@ -701,35 +709,52 @@ function traceScreenPts(ctx, pts) {
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
 }
 
-/** Tag on open ice above the top lane, clear of stones and other labels. */
-function paintLaneTag(ctx, cam, boxes) {
-  const label = 'LACQUER LANE \u00b7 +15% CURL';
-  const size = 15;
-  ctx.font = `700 ${size}px ${SANS}`;
-  const w = Math.ceil(ctx.measureText(label).width) + 22;
-  const h = 28;
-  const slots = [[408, 520], [408, 196], [300, 520], [150, 196], [560, 196], [408, 150]];
-  let chosen = null;
-  for (const [x, y] of slots) {
-    let hit = false;
-    for (const box of boxes || []) {
-      if (x < box.r && x + w > box.l && y < box.b && y + h > box.t) hit = true;
-    }
-    if (!hit) { chosen = [x, y]; break; }
+/** Pebble texture, edge vignette and broom frost spray (folded in). */
+export function paintPebble(ctx, x, y, w, h, seed) {
+  let n = (seed || 1) >>> 0;
+  const rnd = () => {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    return n / 4294967296;
+  };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.035)';
+  for (let i = 0; i < 320; i++) ctx.fillRect(x + rnd() * w, y + rnd() * h, 1.4, 1.4);
+  ctx.strokeStyle = 'rgba(43, 27, 18, 0.03)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    const x0 = x + rnd() * w;
+    const y0 = y + rnd() * h;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + (rnd() - 0.5) * 80, y0 + (rnd() - 0.5) * 10);
+    ctx.stroke();
   }
-  if (!chosen) return;
-  const [x, y] = chosen;
-  roundRect(ctx, x, y, w, h, 8);
-  ctx.fillStyle = 'rgba(43, 27, 18, 0.88)';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#E6B83A';
-  ctx.stroke();
-  ctx.fillStyle = '#FFD86B';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(label, x + 11, y + 5);
-  const box = { l: x, t: y, r: x + w, b: y + h };
-  if (boxes) boxes.push(box);
-  noteLabel('main', box);
+  ctx.restore();
+}
+
+export function paintVignette(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(43, 27, 18, 0.04)';
+  ctx.fillRect(x, y, w, 18);
+  ctx.fillRect(x, y + h - 18, w, 18);
+  ctx.fillRect(x, y, 18, h);
+  ctx.fillRect(x + w - 18, y, 18, h);
+  ctx.restore();
+}
+
+export function paintSpray(ctx, cam, state) {
+  const list = (state && state.particles) || [];
+  for (let i = 0; i < list.length; i++) {
+    const part = list[i];
+    const alpha = Math.max(0, 1 - (part.age || 0) / (part.life || 1));
+    if (alpha <= 0) continue;
+    const [sx, sy] = cam.toScreen(part.x, part.y);
+    ctx.beginPath();
+    ctx.fillStyle = `rgba(255,255,255,${(0.9 * alpha).toFixed(3)})`;
+    ctx.arc(sx, sy, Math.max(1.5, (part.r || 0.02) * cam.ppm), 0, Math.PI * 2);
+    ctx.fill();
+  }
 }

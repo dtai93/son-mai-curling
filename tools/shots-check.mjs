@@ -8,9 +8,26 @@
  * honest boxes. Boxes may carry a `kind` ('house', 'ghost', 'star',
  * 'analysis-panel', 'mini-house-before/after'); where a painter does not
  * tag one yet, the house/ghost/stars are recognised by shape instead.
+ *
+ * Part C (v6.1) recording contract for the painters — the strict gates
+ * below fail closed when these are not recorded:
+ *   paths: 'swept' full swept trajectory hack->button, 'swath' solid
+ *     brush points only (behind the stone), 'unswept' dry dashed line
+ *     exactly as drawn, 'aim', 'arrow-1'/'arrow-2' replay exit arrows.
+ *   boxes (noteBox kind): 'house', 'ghost', 'star'/'impact',
+ *     'before-ghost', 'tee-label', 'back-label', 'come-around-chip',
+ *     'weight-bar', 'shot-overlay'/'weight-overlay' (aim deck),
+ *     'trial-card', 'cup-ladder', 'cup-stats'. Structural kinds
+ *     ('hack', 'board', 'lane') are exempt from the house-circle rule.
+ * World-space gates (aim clearance, ghost stop, lanes/knot, cup stats)
+ * read the staged scenes from game/src/shots.js + the real simulator,
+ * so they hold even before a recapture; screen gates read the sidecars.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
+import { SHEET } from '../game/src/config.js';
+import { predictShotTrajectory } from '../game/src/physics.js';
+import { buildShotScene } from '../game/src/shots.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -148,6 +165,7 @@ function checkLayout(shot, layout, fails) {
   } else if (shot.kind === 'cup') {
     checkCup(shot, layout, sheet, house, stones, fails);
   }
+  checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -575,6 +593,416 @@ function main() {
     process.exit(1);
   }
   console.log('SHOTS_CHECK_OK');
+}
+
+
+// ---------------------------------------------------------------------
+// Part C strict gates (v6.1 spec). Thresholds are the spec's exact
+// numbers; the only slack is 0.6px for sidecar coordinate rounding.
+// ---------------------------------------------------------------------
+
+const sceneCache = {};
+function sceneFor(kind, fails) {
+  if (sceneCache[kind]) return sceneCache[kind];
+  try {
+    sceneCache[kind] = buildShotScene(kind, 1);
+  } catch (err) {
+    fails.push(`${kind} scene-build ${err.message}`);
+    sceneCache[kind] = null;
+  }
+  return sceneCache[kind];
+}
+
+function checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails) {
+  if (shot.kind === 'cover') checkCoverC(shot, house, stones, labels, boxes, paths, fails);
+  else if (shot.kind === 'aim') checkAimC(shot, sheet, boxes, paths, fails);
+  else if (shot.kind === 'replay') checkReplayC(shot, sheet, labels, boxes, paths, fails);
+  else if (shot.kind === 'cup') checkCupC(shot, boxes, fails);
+}
+
+function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
+  // House diameter >= 380px, true circle.
+  if (house) {
+    const w = house.r - house.l;
+    const h = house.b - house.t;
+    if (w < 380) fails.push(`${shot.id} C house-diameter ${w.toFixed(1)} < 380`);
+    if (Math.abs(w - h) > Math.max(4, w * 0.02)) {
+      fails.push(`${shot.id} C house-not-circle ${w.toFixed(1)}x${h.toFixed(1)}`);
+    }
+    // Zero non-stone labels/overlays intersecting the 12-foot circle.
+    const cx = (house.l + house.r) / 2;
+    const cy = (house.t + house.b) / 2;
+    const radius = w / 2;
+    // 'figure' = players (sweepers/skip): people legitimately bracket the
+    // stone and stand beside the house; the ban is on labels/cards/bubbles.
+    const structural = ['house', 'hack', 'board', 'lane', 'ghost', 'star', 'impact', 'figure',
+      'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
+      'trial-card', 'cup-ladder', 'cup-stats'];
+    const overlays = labels.map((box) => ({ box, what: 'label' }))
+      .concat(boxes.filter((box) => !structural.includes(box && box.kind))
+        .map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
+    for (let i = 0; i < overlays.length; i++) {
+      const box = normBox(overlays[i].box);
+      if (!box || (overlays[i].box && overlays[i].box.kind === 'ghost')) continue;
+      if (isGhostBox(box, cx, cy, radius)) continue;
+      const dist = distBoxPoint(box, cx, cy);
+      if (dist < radius - 0.6) {
+        fails.push(`${shot.id} C house-label ${overlays[i].what} ${boxText(box)} dist ${dist.toFixed(1)} < houseR ${radius.toFixed(1)}`);
+      }
+    }
+  }
+
+  // Dry dashed path: max turning angle < 35 degrees (no L-hook).
+  const dry = paths.unswept;
+  if (!dry || dry.length < 3) {
+    fails.push(`${shot.id} C dry-missing unswept path not recorded`);
+  } else {
+    const kink = maxTurnAngle(dry);
+    if (kink >= 35) fails.push(`${shot.id} C dry-kink ${kink.toFixed(1)}deg >= 35`);
+  }
+
+  // Swept bow >= 16px and separation from the dry line at the guard's x
+  // >= 24px. The guard is the bach stone the dry line terminates at.
+  const swept = paths.swept;
+  if (!swept || swept.length < 3) {
+    fails.push(`${shot.id} C swept-missing swept path not recorded`);
+  } else {
+    const bow = sag(swept);
+    if (bow < 16) fails.push(`${shot.id} C swept-bow ${bow.toFixed(1)} < 16`);
+    const guard = guardStone(stones, dry);
+    if (!guard) {
+      fails.push(`${shot.id} C guard-missing no bach stone at dry-line end`);
+    } else {
+      const sweptY = yAtScreenX(swept, guard.x);
+      const sep = sweptY == null ? 0 : Math.abs(sweptY - guard.y);
+      if (sep < 24) fails.push(`${shot.id} C guard-separation ${sep.toFixed(1)}px < 24 at guard x ${guard.x}`);
+    }
+  }
+
+  // Solid brush swath ends at or behind the delivery stone.
+  const delivery = stones.find((stone) => stone.moving || stone.delivered);
+  const swath = paths.swath;
+  if (!swath || swath.length < 2) {
+    fails.push(`${shot.id} C swath-missing solid brush path not recorded (notePath 'swath')`);
+  } else if (!delivery) {
+    fails.push(`${shot.id} C delivery-missing no moving stone recorded`);
+  } else {
+    let maxX = -Infinity;
+    for (let i = 0; i < swath.length; i++) {
+      const pt = pointOf(swath[i]);
+      if (pt && pt[0] > maxX) maxX = pt[0];
+    }
+    if (maxX > delivery.x + 0.6) {
+      fails.push(`${shot.id} C swath-ahead swath ends x ${maxX.toFixed(1)} ahead of delivery x ${delivery.x}`);
+    }
+  }
+
+  // Both lacquer lanes recorded in the scene, forming >= 1 knot, and the
+  // teal guard staged exactly on the dry trajectory.
+  const scene = sceneFor('cover', fails);
+  if (scene) {
+    const lanes = scene.lanes || [];
+    if (!lanes.some((lane) => lane.team === 'hong')) fails.push(`${shot.id} C lane-hong-missing`);
+    if (!lanes.some((lane) => lane.team === 'bach')) fails.push(`${shot.id} C lane-bach-missing`);
+    const knots = countKnots(lanes);
+    if (knots < 1) fails.push(`${shot.id} C knots ${knots} < 1`);
+    const guard = (scene.stones || []).find((stone) => stone.id === 6 && stone.team === 'bach');
+    const dryWorld = predictShotTrajectory({
+      x: SHEET.hackX, y: 0, aimY: scene.aimY, weight: scene.weight, spin: scene.spin, sweep: 0,
+    });
+    if (!guard) {
+      fails.push(`${shot.id} C guard-staging id6 bach guard missing`);
+    } else {
+      const onPath = yOnWorldPath(dryWorld, guard.x);
+      if (onPath == null || Math.abs(guard.y - onPath) > 0.02) {
+        fails.push(`${shot.id} C guard-off-dry guard y ${guard.y.toFixed(3)} dry y ${onPath == null ? 'none' : onPath.toFixed(3)} at x ${guard.x}`);
+      }
+    }
+  }
+}
+
+function checkAimC(shot, sheet, boxes, paths, fails) {
+  const scene = sceneFor('aim', fails);
+  if (scene) {
+    const trace = predictShotTrajectory({
+      x: SHEET.hackX, y: 0, aimY: scene.aimY, weight: scene.weight,
+      spin: scene.spin, sweep: 0, lanes: scene.lanes,
+    });
+    // Real trace clears EVERY resting stone by >= 2*stoneR + 0.05 m.
+    const need = 2 * SHEET.stoneR + 0.05;
+    for (let i = 0; i < (scene.stones || []).length; i++) {
+      const stone = scene.stones[i];
+      let min = Infinity;
+      for (let j = 0; j < trace.length; j++) {
+        min = Math.min(min, Math.hypot(trace[j].x - stone.x, trace[j].y - stone.y));
+      }
+      if (min < need) {
+        fails.push(`${shot.id} C aim-clearance stone ${stone.id} ${stone.team} ${min.toFixed(3)}m < ${need.toFixed(3)}m`);
+      }
+    }
+    // Ghost stop strictly inside the house.
+    const end = trace[trace.length - 1];
+    if (!end) {
+      fails.push(`${shot.id} C ghost-missing empty trajectory`);
+    } else {
+      const dist = Math.hypot(end.x - SHEET.teeX, end.y);
+      if (dist > SHEET.houseR - 0.1) {
+        fails.push(`${shot.id} C ghost-outside stop ${dist.toFixed(3)}m from tee > ${(SHEET.houseR - 0.1).toFixed(3)}m`);
+      }
+      if (end.x > SHEET.backX - SHEET.stoneR) {
+        fails.push(`${shot.id} C ghost-past-back stop x ${end.x.toFixed(3)} > ${(SHEET.backX - SHEET.stoneR).toFixed(3)}`);
+      }
+    }
+  }
+
+  // Aim path screen bow >= 16px.
+  const aim = paths.aim;
+  if (!aim || aim.length < 3) {
+    fails.push(`${shot.id} C aim-missing aim path not recorded`);
+  } else if (sag(aim) < 16) {
+    fails.push(`${shot.id} C aim-bow ${sag(aim).toFixed(1)} < 16`);
+  }
+
+  // Zero shot/weight overlay boxes inside the ICE rect; the COME-AROUND
+  // chip is recorded, sits outside the ice, and never overlaps the
+  // weight bar.
+  const overlayKinds = ['shot-overlay', 'weight-overlay', 'aim-overlay', 'call-overlay'];
+  for (let i = 0; i < boxes.length; i++) {
+    if (!overlayKinds.includes(boxes[i] && boxes[i].kind)) continue;
+    const box = normBox(boxes[i]);
+    if (box && sheet && boxBox(box, sheet)) {
+      fails.push(`${shot.id} C overlay-in-ice ${boxes[i].kind} ${boxText(box)} inside ICE ${boxText(sheet)}`);
+    }
+  }
+  const chip = kindBoxAny(boxes, ['come-around-chip', 'chip-come-around', 'call-chip-come-around']);
+  const bar = kindBoxAny(boxes, ['weight-bar']);
+  if (!chip) fails.push(`${shot.id} C come-around-chip-missing not recorded (noteBox kind 'come-around-chip')`);
+  if (!bar) fails.push(`${shot.id} C weight-bar-missing not recorded (noteBox kind 'weight-bar')`);
+  if (chip && sheet && boxBox(chip, sheet)) {
+    fails.push(`${shot.id} C come-around-chip-in-ice ${boxText(chip)} inside ICE ${boxText(sheet)}`);
+  }
+  if (chip && bar && boxBox(chip, bar)) {
+    fails.push(`${shot.id} C chip-weight-overlap chip ${boxText(chip)} weight ${boxText(bar)}`);
+  }
+}
+
+function checkReplayC(shot, sheet, labels, boxes, paths, fails) {
+  // Zoomed replay ice, no top mini-strip.
+  if (sheet && sheet.r - sheet.l < 780) {
+    fails.push(`${shot.id} C replay-ice-width ${(sheet.r - sheet.l).toFixed(1)} < 780`);
+  }
+
+  // Exit arrows recorded as paths, never intersecting TEE/BACK labels.
+  const arrowNames = Object.keys(paths).filter((name) => /^arrow/.test(name));
+  if (arrowNames.length < 2) {
+    fails.push(`${shot.id} C arrows ${arrowNames.length} recorded, want >= 2 (notePath 'arrow-1'/'arrow-2')`);
+  }
+  const tee = kindBoxAny(boxes, ['tee-label']);
+  const back = kindBoxAny(boxes, ['back-label']);
+  if (!tee) fails.push(`${shot.id} C tee-label-missing not recorded (noteBox kind 'tee-label')`);
+  if (!back) fails.push(`${shot.id} C back-label-missing not recorded (noteBox kind 'back-label')`);
+  const labelBoxes = [['TEE', tee], ['BACK', back]].filter(([, box]) => box);
+  for (let i = 0; i < arrowNames.length; i++) {
+    const pts = (paths[arrowNames[i]] || []).map(pointOf).filter(Boolean);
+    for (let j = 0; j < labelBoxes.length; j++) {
+      if (polylineHitsBox(pts, labelBoxes[j][1])) {
+        fails.push(`${shot.id} C arrow-label ${arrowNames[i]} intersects ${labelBoxes[j][0]} ${boxText(labelBoxes[j][1])}`);
+      }
+    }
+  }
+
+  // BEFORE ghost positions and numbered impact marks.
+  const ghosts = boxes.filter((box) => ['before-ghost', 'ghost-before'].includes(box && box.kind));
+  if (ghosts.length < 2) {
+    fails.push(`${shot.id} C before-ghosts ${ghosts.length} recorded, want >= 2 (noteBox kind 'before-ghost')`);
+  }
+  const taggedMarks = boxes.filter((box) => ['star', 'impact', 'impact-mark'].includes(box && box.kind));
+  const squareMarks = boxes.filter((box) => isSquare(box, 20, 45));
+  const marks = Math.max(taggedMarks.length, squareMarks.length);
+  if (marks < 2) fails.push(`${shot.id} C impact-marks ${marks} recorded, want >= 2`);
+  if (!kindBoxAny(boxes, ['trial-card'])) {
+    fails.push(`${shot.id} C trial-card-missing analysis TRIAL 5/12 card not recorded`);
+  }
+}
+
+function checkCupC(shot, boxes, fails) {
+  if (!kindBoxAny(boxes, ['cup-ladder'])) {
+    fails.push(`${shot.id} C cup-ladder-missing 8-skip ladder not recorded`);
+  }
+  if (!kindBoxAny(boxes, ['cup-stats'])) {
+    fails.push(`${shot.id} C cup-stats-missing stat block not recorded`);
+  }
+  const scene = sceneFor('cup', fails);
+  if (!scene) return;
+  const ladder = (scene.cup && scene.cup.ladder) || [];
+  const halls = new Set(ladder.map((row) => row.hall));
+  if (ladder.length !== 8) fails.push(`${shot.id} C cup-ladder-rows ${ladder.length} != 8 skips`);
+  if (halls.size !== 4) fails.push(`${shot.id} C cup-halls ${halls.size} != 4 halls`);
+  const tally = scene.tally || {};
+  const drawPct = tally.draws ? Math.round((100 * tally.drawGood) / tally.draws) : 0;
+  const progress = scene.progress || {};
+  const want = [
+    ['draw', drawPct, 83], ['takeouts', tally.takeouts, 2],
+    ['feats', progress.feats, 12], ['featsTotal', progress.featsTotal, 18],
+    ['trials', progress.trials, 28], ['trialsTotal', progress.trialsTotal, 36],
+    ['knots', progress.knots, 3],
+  ];
+  for (let i = 0; i < want.length; i++) {
+    if (want[i][1] !== want[i][2]) {
+      fails.push(`${shot.id} C cup-stat ${want[i][0]} ${want[i][1]} != ${want[i][2]}`);
+    }
+  }
+}
+
+// Ghost marker exemption for the house-circle rule: a square box whose
+// centre sits inside the house is the stop ghost, not a label.
+function isGhostBox(box, cx, cy, radius) {
+  if (!isSquare(box, 35, 110)) return false;
+  return Math.hypot((box.l + box.r) / 2 - cx, (box.t + box.b) / 2 - cy) <= radius;
+}
+
+function distBoxPoint(box, x, y) {
+  const dx = Math.max(box.l - x, 0, x - box.r);
+  const dy = Math.max(box.t - y, 0, y - box.b);
+  return Math.hypot(dx, dy);
+}
+
+function guardStone(stones, dry) {
+  if (!dry || !dry.length) return null;
+  const end = pointOf(dry[dry.length - 1]);
+  if (!end) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < stones.length; i++) {
+    if (stones[i].team !== 'bach' || stones[i].moving) continue;
+    const dist = Math.hypot(stones[i].x - end[0], stones[i].y - end[1]);
+    if (dist < bestDist) { bestDist = dist; best = stones[i]; }
+  }
+  return bestDist <= 90 ? best : null;
+}
+
+function yAtScreenX(pts, x) {
+  const points = (pts || []).map(pointOf).filter(Boolean);
+  if (!points.length) return null;
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i][0] >= x) {
+      const span = points[i][0] - points[i - 1][0] || 1e-9;
+      const t = (x - points[i - 1][0]) / span;
+      return points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t;
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+// Max turning angle between consecutive >= 12px chords, so dense
+// polyline jitter cannot fake a kink and a real L-hook cannot hide.
+function maxTurnAngle(pts) {
+  const points = (pts || []).map(pointOf).filter(Boolean);
+  if (points.length < 3) return 0;
+  const chords = [];
+  let anchor = points[0];
+  for (let i = 1; i < points.length; i++) {
+    if (Math.hypot(points[i][0] - anchor[0], points[i][1] - anchor[1]) >= 12 || i === points.length - 1) {
+      chords.push([points[i][0] - anchor[0], points[i][1] - anchor[1]]);
+      anchor = points[i];
+    }
+  }
+  let max = 0;
+  for (let i = 1; i < chords.length; i++) {
+    const a = chords[i - 1];
+    const b = chords[i];
+    const la = Math.hypot(a[0], a[1]);
+    const lb = Math.hypot(b[0], b[1]);
+    if (!la || !lb) continue;
+    const cos = Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1]) / (la * lb)));
+    max = Math.max(max, (Math.acos(cos) * 180) / Math.PI);
+  }
+  return max;
+}
+
+function kindBoxAny(boxes, kinds) {
+  for (let i = 0; i < kinds.length; i++) {
+    const box = kindBox(boxes, kinds[i]);
+    if (box) return box;
+  }
+  return null;
+}
+
+function polylineHitsBox(pts, box) {
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i][0] >= box.l && pts[i][0] <= box.r && pts[i][1] >= box.t && pts[i][1] <= box.b) return true;
+    if (i > 0 && segmentHitsBox(pts[i - 1], pts[i], box)) return true;
+  }
+  return false;
+}
+
+function segmentHitsBox(a, b, box) {
+  const edges = [
+    [[box.l, box.t], [box.r, box.t]], [[box.r, box.t], [box.r, box.b]],
+    [[box.r, box.b], [box.l, box.b]], [[box.l, box.b], [box.l, box.t]],
+  ];
+  for (let i = 0; i < edges.length; i++) {
+    if (segmentsCross(a, b, edges[i][0], edges[i][1])) return true;
+  }
+  return false;
+}
+
+function segmentsCross(a, b, c, d) {
+  const orient = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+function yOnWorldPath(points, x) {
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].x >= x && points[i - 1].x <= x) {
+      const span = points[i].x - points[i - 1].x || 1e-6;
+      const t = (x - points[i - 1].x) / span;
+      return points[i - 1].y + (points[i].y - points[i - 1].y) * t;
+    }
+  }
+  return null;
+}
+
+// Gold-Jade knots per spec: hong lane points within 0.42 m of a bach
+// lane, deduplicated within 1.2 m, at most 4.
+function countKnots(lanes) {
+  const hong = (lanes || []).filter((lane) => lane.team === 'hong');
+  const bach = (lanes || []).filter((lane) => lane.team === 'bach');
+  const found = [];
+  for (let i = 0; i < hong.length; i++) {
+    const points = hong[i].points || [];
+    for (let j = 0; j < points.length; j++) {
+      for (let k = 0; k < bach.length; k++) {
+        if (distToPolyline(points[j], bach[k].points || []) > 0.42) continue;
+        if (found.some((knot) => Math.hypot(knot.x - points[j].x, knot.y - points[j].y) <= 1.2)) continue;
+        found.push({ x: points[j].x, y: points[j].y });
+        if (found.length >= 4) return found.length;
+      }
+    }
+  }
+  return found.length;
+}
+
+function distToPolyline(point, points) {
+  let min = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    min = Math.min(min, distToSegment(point, points[i - 1], points[i]));
+  }
+  return min;
+}
+
+function distToSegment(point, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = dx * dx + dy * dy;
+  let t = len < 1e-12 ? 0 : ((point.x - a.x) * dx + (point.y - a.y) * dy) / len;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
 }
 
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('tools/shots-check.mjs')) main();

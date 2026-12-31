@@ -2,7 +2,7 @@
 
 import { PALETTE, SHEET } from './config.js';
 import { shotPaths } from './commentary.js';
-import { noteLabel, notePath } from './layout-log.js';
+import { noteBox, noteLabel, notePath } from './layout-log.js';
 import { drawnRadius, fullPoly, paintGhost, visiblePoly } from './render-stones.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 
@@ -62,118 +62,118 @@ function lantern(ctx, x, y) {
   ctx.fillRect(x - 2, y, 4, 4);
 }
 
+/** Both sweepers bracket the moving stone 42-56px from its centre,
+ * brooms angled onto the ice ahead of the nose, frost spray flying. */
 export function sweeperSpots(cam, state) {
   const stone = state.delivery;
   if (!stone || !stone.alive || !state.sweeping) return null;
   const [sx, sy] = cam.toScreen(stone.x, stone.y);
-  if (cam.v6) {
-    // Staggered pair shifted back off the house: lead sweeper above the
-    // line with broom ahead of the stone, second below the guard with
-    // broom ahead of the stone too. Both figures and both broom heads
-    // stay outside the house circle, so HURRY HARD above the lead figure
-    // also clears the call card. Falls through to the search if either
-    // box would hit a stone, leave the sheet, or touch the house (live
-    // play, other stone positions).
-    const r0 = drawnRadius(cam, stone);
-    const custom = {
-      upper: {
-        x: sx - 6, y: sy - 128, angle: 0.05, face: 1, side: 1, scale: 1,
-        hands: [[14, -20], [34, -14]],
-        broom: [sx + 32, sy - 64], broomAngle: 1.0, broomPad: 7, bodyPad: 3,
-      },
-      lower: {
-        x: sx - 42, y: sy + 152, angle: 0.08, face: 1, side: -1, scale: 1,
-        hands: [[14, 20], [34, 14]],
-        broom: [sx + 34, sy + 146], broomAngle: -1.0, broomPad: 7, bodyPad: 3,
-      },
-      sx, sy, r: r0,
-    };
-    const discs0 = realStoneDiscs(cam, state);
-    const bounds0 = { x: cam.rect.x + 4, y: cam.rect.y + 4, w: cam.rect.w - 8, h: cam.rect.h - 8 };
-    const upBox = figureBox(custom.upper);
-    const loBox = figureBox(custom.lower);
-    if (
-      boxInside(upBox, bounds0) && boxInside(loBox, bounds0) &&
-      !boxHitsDiscs(upBox, discs0, 3) && !boxHitsDiscs(loBox, discs0, 3) &&
-      spotOutsideHouse(cam, custom.upper) && spotOutsideHouse(cam, custom.lower)
-    ) return custom;
-  }
   const r = drawnRadius(cam, stone);
   const speed = Math.hypot(stone.vx, stone.vy) || 1;
   let ax = stone.vx / speed;
   let ay = -stone.vy / speed;
-  if (ax < 0.25) {
-    ax = 1;
-    ay = 0;
-  }
+  if (ax < 0.25) { ax = 1; ay = 0; }
   const len = Math.hypot(ax, ay) || 1;
-  ax /= len;
-  ay /= len;
+  ax /= len; ay /= len;
   const px = -ay;
   const py = ax;
   const angle = Math.atan2(ay, ax);
-  // Figure is 95px long (local x -48..47) and 60px wide (local y -30..30).
-  // Broom head centre sits r+32 downstream of the stone centre, i.e. 32px in
-  // front of the stone's front edge, and r+30 to the side of the path, so the
-  // whole figure+broom box stays clear of the stone disc. Candidates shift
-  // the pair along/out until both boxes are inside the ice and clear of
-  // every stone disc.
-  const base = {
-    along: Math.max(10, Math.min(18, r * 0.55)),
-    off: r + 46,
-    broomAhead: r + 32,
-    broomOff: r + 30,
-  };
+  // Every stone counts, the moving one included: a sweeper body, head,
+  // shoulder, shoe, broom head or handle may not touch any stone disc.
   const discs = realStoneDiscs(cam, state);
   const bounds = { x: cam.rect.x + 4, y: cam.rect.y + 4, w: cam.rect.w - 8, h: cam.rect.h - 8 };
-  const tries = [];
-  for (const offD of [0, 12, 24, 36, 48, -8]) {
-    for (const alongD of [0, 20, -20, 40, -40, 56, -64]) {
-      for (const broomD of [0, 12, 24]) {
-        for (const aheadD of [0, -12, 8]) {
-          tries.push({
-            offD, alongD, broomD, aheadD,
-            score: Math.abs(offD) + Math.abs(alongD) * 0.6 + broomD * 1.5 + Math.abs(aheadD) * 1.5,
-          });
-        }
-      }
+  // Centres 42-56 px from the stone, trailing beside it (along <= 0
+  // first) so bodies stay off the guard and the house edge while the
+  // brooms work the ice ahead of the nose.
+  const offsets = [[-18, 44], [-24, 42], [-12, 48], [-28, 40], [-6, 50], [0, 52], [-20, 50], [8, 48], [16, 44], [24, 40]];
+  const make = (sign, along, off) => ({
+    x: sx + ax * along + px * off * sign,
+    y: sy + ay * along + py * off * sign,
+    angle, face: ax >= 0 ? 1 : -1, side: -sign, scale: 0.58,
+    hands: [[10, -sign * 14], [34, -sign * 8]],
+    broom: [sx + ax * (r + 15) + px * 17 * sign, sy + ay * (r + 15) + py * 17 * sign],
+    broomAngle: angle + sign * 1.05, broomPad: 5, bodyPad: 2,
+  });
+  const pick = (sign) => {
+    let relaxed = null;
+    for (const [along, off] of offsets) {
+      const spot = make(sign, along, off);
+      const box = figureBox(spot);
+      if (!boxInside(box, bounds)) continue;
+      if (spotHitsDiscs(spot, discs)) continue;
+      if (!relaxed) relaxed = spot;
+      if (spotOutsideHouse(cam, spot)) return spot;
     }
-  }
-  tries.sort((a, b) => a.score - b.score);
-  const build = (t) => {
-    const along = base.along + t.alongD;
-    const off = base.off + t.offD;
-    const broomOff = base.broomOff + t.broomD;
-    const make = (sign) => ({
-      x: sx + ax * along + px * off * sign,
-      y: sy + ay * along + py * off * sign,
-      angle,
-      face: ax >= 0 ? 1 : -1,
-      side: -sign,
-      scale: 1,
-      hands: [[14, -sign * 20], [34, -sign * 14]],
-      broom: [sx + ax * (base.broomAhead + t.aheadD) + px * broomOff * sign, sy + ay * (base.broomAhead + t.aheadD) + py * broomOff * sign],
-      broomAngle: angle - sign * 0.65,
-      broomPad: 7,
-      bodyPad: 3,
-    });
-    return { upper: make(-1), lower: make(1), sx, sy, r };
+    return relaxed || make(sign, -18, 44);
   };
-  let relaxed = null;
-  let insideHouse = null;
-  for (const t of tries) {
-    const spots = build(t);
-    const up = figureBox(spots.upper);
-    const lo = figureBox(spots.lower);
-    const clear = !boxHitsDiscs(up, discs, 3) && !boxHitsDiscs(lo, discs, 3);
-    if (!clear) continue;
-    if (!relaxed) relaxed = spots;
-    if (boxInside(up, bounds) && boxInside(lo, bounds)) {
-      if (spotOutsideHouse(cam, spots.upper) && spotOutsideHouse(cam, spots.lower)) return spots;
-      if (!insideHouse) insideHouse = spots;
+  return { upper: pick(-1), lower: pick(1), sx, sy, r };
+}
+
+/** Drawn-part vs stone-disc test: torso and broom-head rectangles,
+ * head/shoulder/shoe discs and the broom handle segment, all in screen
+ * space. (The figure AABB always overlaps the stone it brackets, so a
+ * box test can never pass; the parts themselves must clear.) */
+function spotHitsDiscs(spot, discs) {
+  const angle = spot.angle || 0;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const sc = spot.scale || 1;
+  const loc = (lx, ly) => [
+    spot.x + (lx * cos - ly * sin) * sc,
+    spot.y + (lx * sin + ly * cos) * sc,
+  ];
+  const torso = [[-27, -20], [21, -20], [21, 20], [-27, 20]].map(([lx, ly]) => loc(lx, ly));
+  const ba = spot.broomAngle == null ? angle : spot.broomAngle;
+  const bc = Math.cos(ba);
+  const bs = Math.sin(ba);
+  const head = spot.broom
+    ? [[-23, -7.5], [23, -7.5], [23, 7.5], [-23, 7.5]].map(([lx, ly]) => [
+      spot.broom[0] + (lx * bc - ly * bs) * sc,
+      spot.broom[1] + (lx * bs + ly * bc) * sc,
+    ])
+    : null;
+  const partDiscs = [
+    [loc(35, 0), 12 * sc],
+    [loc(16, 18), 12 * sc],
+    [loc(16, -18), 12 * sc],
+    [loc(-40, 16), 8 * sc],
+    [loc(-40, -16), 8 * sc],
+  ];
+  const hand = spot.hands && spot.hands[0] ? loc(spot.hands[0][0], spot.hands[0][1]) : null;
+  for (const d of discs) {
+    const p = [d.x, d.y];
+    if (polyDist(p, torso) < d.r + 1) return true;
+    if (head && polyDist(p, head) < d.r + 1) return true;
+    for (const [c, rr] of partDiscs) {
+      if (Math.hypot(p[0] - c[0], p[1] - c[1]) < d.r + rr + 1) return true;
     }
+    if (hand && spot.broom && segDist(p, hand, spot.broom) < d.r + 1) return true;
   }
-  return insideHouse || relaxed || build(tries[0]);
+  return false;
+}
+
+function segDist(p, a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  let t = len ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
+}
+
+function polyDist(p, poly) {
+  let inside = true;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) < 0) inside = false;
+  }
+  if (inside) return 0;
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    best = Math.min(best, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+  }
+  return best;
 }
 
 /** Figure body corners and broom-head corners all outside the house
@@ -184,9 +184,10 @@ function spotOutsideHouse(cam, spot) {
   const angle = spot.angle || 0;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
+  const sc = spot.scale || 1;
   for (const [lx, ly] of [[-48, -30], [47, -30], [47, 30], [-48, 30]]) {
-    const wx = spot.x + lx * cos - ly * sin;
-    const wy = spot.y + lx * sin + ly * cos;
+    const wx = spot.x + (lx * cos - ly * sin) * sc;
+    const wy = spot.y + (lx * sin + ly * cos) * sc;
     if (Math.hypot(wx - hx, wy - hy) < hr) return false;
   }
   if (spot.broom) {
@@ -194,8 +195,8 @@ function spotOutsideHouse(cam, spot) {
     const bc = Math.cos(ba);
     const bs = Math.sin(ba);
     for (const [lx, ly] of [[-23, -7.5], [23, -7.5], [23, 7.5], [-23, 7.5]]) {
-      const wx = spot.broom[0] + lx * bc - ly * bs;
-      const wy = spot.broom[1] + lx * bs + ly * bc;
+      const wx = spot.broom[0] + (lx * bc - ly * bs) * sc;
+      const wy = spot.broom[1] + (lx * bs + ly * bc) * sc;
       if (Math.hypot(wx - hx, wy - hy) < hr) return false;
     }
   }
@@ -212,7 +213,8 @@ function figureBox(spot) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const bodyPad = spot.bodyPad == null ? 3 : spot.bodyPad;
-  const corners = [[-48, -30], [47, -30], [47, 30], [-48, 30]];
+  const sc = spot.scale || 1;
+  const corners = [[-48, -30], [47, -30], [47, 30], [-48, 30]].map(([lx, ly]) => [lx * sc, ly * sc]);
   let box = null;
   for (const [lx, ly] of corners) {
     const wx = spot.x + lx * cos - ly * sin;
@@ -226,13 +228,13 @@ function figureBox(spot) {
     const bs = Math.sin(ba);
     let head = null;
     for (const [lx, ly] of [[-23, -7.5], [23, -7.5], [23, 7.5], [-23, 7.5]]) {
-      head = growBox(head, spot.broom[0] + lx * bc - ly * bs, spot.broom[1] + lx * bs + ly * bc);
+      head = growBox(head, spot.broom[0] + (lx * bc - ly * bs) * sc, spot.broom[1] + (lx * bs + ly * bc) * sc);
     }
     box = unionBox(box, padBox(head, spot.broomPad == null ? 2 : spot.broomPad));
     if (spot.hands && spot.hands[0]) {
       const [hx, hy] = spot.hands[0];
-      const wx = spot.x + hx * cos - hy * sin;
-      const wy = spot.y + hx * sin + hy * cos;
+      const wx = spot.x + (hx * cos - hy * sin) * sc;
+      const wy = spot.y + (hx * sin + hy * cos) * sc;
       box = unionBox(box, padBox({ l: Math.min(wx, spot.broom[0]), t: Math.min(wy, spot.broom[1]), r: Math.max(wx, spot.broom[0]), b: Math.max(wy, spot.broom[1]) }, 4));
     }
   }
@@ -309,8 +311,8 @@ export function paintSweepers(ctx, cam, state, boxes) {
   const upper = figureBox(spots.upper);
   const lower = figureBox(spots.lower);
   const label = 'HURRY HARD!';
-  const w = labelWidth(26, label) + 20;
-  const h = 44;
+  const w = labelWidth(20, label) + 18;
+  const h = 36;
   // Directly above the upper sweeper; only shifts if that slot would hit a
   // stone, another label, or leave the ice.
   const cx = (upper.l + upper.r) / 2;
@@ -325,7 +327,7 @@ export function paintSweepers(ctx, cam, state, boxes) {
     [upper.l - w - 10, upper.t],
   ];
   const discs = realStoneDiscs(cam, state);
-  const found = findLabel(w, h, bounds, boxes, discs, slots, null, null);
+  const found = findLabel(w, h, bounds, boxes, discs, slots, null, null, cam);
   const hx = found ? found[0] : Math.max(bounds.x, Math.min(slots[0][0], bounds.x + bounds.w - w));
   const hy = found ? found[1] : Math.max(bounds.y, slots[0][1]);
   shout(ctx, hx, hy, label);
@@ -336,8 +338,8 @@ export function paintSweepers(ctx, cam, state, boxes) {
     boxes.push(lower);
   }
   noteLabel('main', hurry);
-  noteLabel('main', upper);
-  noteLabel('main', lower);
+  noteBox('main', { ...upper, kind: 'figure' });
+  noteBox('main', { ...lower, kind: 'figure' });
 }
 
 /**
@@ -346,7 +348,7 @@ export function paintSweepers(ctx, cam, state, boxes) {
  * Returns [x, y] or null. `extra` is one more box to avoid, `tail` an
  * optional [x, y] the bubble tail must reach without crossing a disc.
  */
-function findLabel(w, h, bounds, boxes, discs, slots, extra, tail) {
+function findLabel(w, h, bounds, boxes, discs, slots, extra, tail, cam) {
   const maxX = bounds.x + bounds.w - w;
   const maxY = bounds.y + bounds.h - h;
   if (maxX < bounds.x || maxY < bounds.y) return null;
@@ -354,8 +356,14 @@ function findLabel(w, h, bounds, boxes, discs, slots, extra, tail) {
     if (x < bounds.x || y < bounds.y || x > maxX || y > maxY) return false;
     if (extra && x < extra.r && x + w > extra.l && y < extra.b && y + h > extra.t) return false;
     if (hitsLabel(x, y, w, h, boxes)) return false;
+    if (cam) {
+      const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
+      const hr = SHEET.houseR * cam.ppm;
+      const cx = Math.max(x, Math.min(hx, x + w));
+      const cy = Math.max(y, Math.min(hy, y + h));
+      if (Math.hypot(cx - hx, cy - hy) < hr + 2) return false;
+    }
     if (coversDisc(x, y, w, h, discs)) return false;
-    if (tail && !tailClear(x, y, w, h, tail[0], tail[1], discs)) return false;
     return true;
   };
   for (const [sx, sy] of slots) {
@@ -386,6 +394,7 @@ function drawFigure(ctx, spot, phase) {
   ctx.save();
   ctx.translate(spot.x, spot.y);
   ctx.rotate(spot.angle || 0);
+  ctx.scale(spot.scale || 1, spot.scale || 1);
   ctx.translate(0, bob);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -497,8 +506,9 @@ function broomTo(ctx, spot, phase) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const rear = (spot.hands && spot.hands[0]) || [14, (spot.side || 1) * 20];
-  const handX = spot.x + rear[0] * cos - rear[1] * sin;
-  const handY = spot.y + rear[0] * sin + rear[1] * cos;
+  const sc = spot.scale || 1;
+  const handX = spot.x + (rear[0] * cos - rear[1] * sin) * sc;
+  const handY = spot.y + (rear[0] * sin + rear[1] * cos) * sc;
   const [bx, by] = broomCentre(spot, phase);
   ctx.strokeStyle = '#8A6A12';
   ctx.lineWidth = 5;
@@ -517,6 +527,7 @@ function broomTo(ctx, spot, phase) {
   ctx.save();
   ctx.translate(bx, by);
   ctx.rotate(spot.broomAngle == null ? angle : spot.broomAngle);
+  ctx.scale(sc, sc);
   roundRect(ctx, -23, -7.5, 46, 15, 4);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
@@ -566,164 +577,59 @@ function broomSpray(ctx, spot, phase) {
 }
 
 function shout(ctx, x, y, label) {
-  ctx.font = `700 26px ${SANS}`;
-  const w = labelWidth(26, label) + 20;
+  ctx.font = `700 20px ${SANS}`;
+  const w = labelWidth(20, label) + 18;
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = PALETTE.lacquer;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(x + 8, y);
-  ctx.lineTo(x + w - 6, y + 4);
-  ctx.lineTo(x + w, y + 16);
-  ctx.lineTo(x + w - 8, y + 42);
-  ctx.lineTo(x + 10, y + 40);
-  ctx.lineTo(x, y + 18);
+  ctx.lineTo(x + w - 6, y + 3);
+  ctx.lineTo(x + w, y + 14);
+  ctx.lineTo(x + w - 8, y + 34);
+  ctx.lineTo(x + 10, y + 32);
+  ctx.lineTo(x, y + 15);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.lineWidth = 4;
   ctx.strokeStyle = PALETTE.lacquer;
-  ctx.strokeText(label, x + 12, y + 8);
-  text(ctx, label, x + 12, y + 8, 26, '#FFFFFF', 'left');
+  ctx.strokeText(label, x + 9, y + 6);
+  text(ctx, label, x + 9, y + 6, 20, '#FFFFFF', 'left');
 }
 
+/** Skip Mai behind the house, broom held as the target. No speech
+ * bubble anywhere near the ring: the shout badge carries the call. */
 export function paintSkip(ctx, cam, state, boxes) {
   const bounds = { x: cam.rect.x + 6, y: cam.rect.y + 6, w: cam.rect.w - 12, h: cam.rect.h - 12 };
   const [teeSx, teeSy] = cam.toScreen(SHEET.teeX, 0);
-  const bubble = 'Mai: SWEEP!';
-  const w = labelWidth(20, bubble) + 12;
-  const h = 34;
-  const discs = stoneDiscs(cam, state);
   const real = realStoneDiscs(cam, state);
-  // Mai stands just behind/beside the house, facing the tee with her broom
-  // held out as the target. First candidate whose figure+broom box is inside
-  // the ice, clear of every stone, and leaves room for a clear bubble wins.
-  const worldSpots = [
-    [38.3, 1.55],
-    [38.3, -1.55],
-    [38.55, 0.9],
-    [38.55, -0.9],
-    [37.7, 2.0],
-    [37.7, -2.0],
-    [36.02, 2.4],
-    [36.02, -2.4],
-    [38.7, 0],
-  ];
+  // Behind/beside the house but fully in frame: centre 1188 keeps the
+  // whole figure and broom left of the end board (x 1246) and clear of
+  // the top crowd band, instead of cut by the top-right corner.
   const candidates = cam.v6
-    ? [[1210, 438], [1205, 540], [1210, 250], [1196, 357]]
-    : worldSpots.map(([wx, wy]) => cam.toScreen(wx, wy));
-  const ringR = SHEET.houseR * (cam.ppm || 60) + 88;
-  for (const deg of cam.v6 ? [] : [-35, 35, -55, 55, -15, 15, -75, 75, 0, -95, 95, 180]) {
-    const a = (deg * Math.PI) / 180;
-    candidates.push([teeSx + Math.cos(a) * ringR, teeSy + Math.sin(a) * ringR]);
-  }
+    ? [[1188, 196], [1188, 526], [1178, 160], [1178, 562], [1196, 361]]
+    : [[38.3, 1.55], [38.3, -1.55], [38.55, 0.9], [38.55, -0.9]].map(([wx, wy]) => cam.toScreen(wx, wy));
   let chosen = null;
   for (const [x, y] of candidates) {
-    const dx = teeSx - x;
-    const dy = teeSy - y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const ux = dx / dist;
-    const uy = dy / dist;
-    const angle = Math.atan2(uy, ux);
+    const angle = Math.atan2(teeSy - y, teeSx - x);
     const spot = {
-      x,
-      y,
-      angle,
-      side: 1,
-      scale: 1,
-      hands: [[22, 14], [40, 7]],
-      freeHand: [28, -20],
-      broom: [x + ux * (cam.v6 ? 48 : 68), y + uy * (cam.v6 ? 48 : 68)],
-      broomAngle: angle + Math.PI / 2,
-      broomPad: 2,
-      bodyPad: 3,
+      x, y, angle, side: 1, scale: 0.85,
+      hands: [[22, 14], [40, 7]], freeHand: [28, -20],
+      broom: [x + Math.cos(angle) * 56, y + Math.sin(angle) * 56],
+      broomAngle: angle + Math.PI / 2, broomPad: 2, bodyPad: 3,
     };
     const box = figureBox(spot);
     if (!boxInside(box, bounds)) continue;
     if (boxHitsDiscs(box, real, 3)) continue;
-    const head = [x + ux * 30, y + uy * 30];
-    const cx = (box.l + box.r) / 2;
-    const slots = [
-      [cx - w / 2, box.t - h - 10],
-      [box.r + 10, y - h / 2],
-      [cx - w / 2, box.b + 10],
-      [box.l - w - 10, y - h / 2],
-      [box.r + 10, box.t - h - 10],
-      [box.l - w - 10, box.t - h - 10],
-      [box.r + 10, box.b + 10],
-      [box.l - w - 10, box.b + 10],
-    ];
-    const at = findLabel(w, h, bounds, boxes, discs, slots, box, head);
-    if (!at) continue;
-    chosen = { spot, box, bx: at[0], by: at[1], head };
-    break;
+    if (!chosen) chosen = { spot, box };
+    if (spotOutsideHouse(cam, spot)) { chosen = { spot, box }; break; }
   }
-  if (!chosen) {
-    const [x, y] = candidates[0];
-    const angle = Math.atan2(teeSy - y, teeSx - x);
-    const spot = {
-      x, y, angle, side: 1, scale: 1,
-      hands: [[22, 14], [40, 7]], freeHand: [28, -20],
-      broom: [x + Math.cos(angle) * 68, y + Math.sin(angle) * 68],
-      broomAngle: angle + Math.PI / 2, broomPad: 2, bodyPad: 3,
-    };
-    chosen = {
-      spot,
-      box: figureBox(spot),
-      bx: Math.max(bounds.x, Math.min(x - w / 2, bounds.x + bounds.w - w)),
-      by: bounds.y,
-      head: [x + Math.cos(angle) * 30, y + Math.sin(angle) * 30],
-    };
-  }
+  if (!chosen) return;
   drawFigure(ctx, chosen.spot, null);
   broomTo(ctx, chosen.spot, null);
-  const { bx, by } = chosen;
-  roundRect(ctx, bx, by, w, h, 8);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.stroke();
-  text(ctx, bubble, bx + 9, by + 6, 20, PALETTE.ink, 'left');
-  bubbleTail(ctx, bx, by, w, h, chosen.head[0], chosen.head[1]);
-  const bubbleBox = { l: bx, t: by, r: bx + w, b: by + h };
-  if (boxes) {
-    boxes.push(bubbleBox);
-    boxes.push(chosen.box);
-  }
-  noteLabel('main', bubbleBox);
-  noteLabel('main', chosen.box);
-}
-
-
-/** Discs a bubble must stay off: stones, predicted stop, and the sweepers. */
-function stoneDiscs(cam, state) {
-  const discs = [];
-  const list = (state && state.stones) || [];
-  for (const stone of list) {
-    if (!stone.alive) continue;
-    const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    discs.push({ x: sx, y: sy, r: drawnRadius(cam, stone) + 8 });
-  }
-  const live = state && state.delivery;
-  if (live && live.alive && list.indexOf(live) < 0) {
-    const [sx, sy] = cam.toScreen(live.x, live.y);
-    discs.push({ x: sx, y: sy, r: drawnRadius(cam, live) + 8 });
-  }
-  const end = shotPaths(state).wet;
-  const last = end[end.length - 1];
-  if (last) {
-    const [sx, sy] = cam.toScreen(last.x, last.y);
-    discs.push({ x: sx, y: sy, r: drawnRadius(cam, { r: SHEET.stoneR }) + 8 });
-  }
-  const spots = sweeperSpots(cam, state);
-  if (spots) {
-    discs.push({ x: spots.upper.x, y: spots.upper.y, r: 58 });
-    discs.push({ x: spots.lower.x, y: spots.lower.y, r: 58 });
-    discs.push({ x: spots.upper.broom[0], y: spots.upper.broom[1], r: 32 });
-    discs.push({ x: spots.lower.broom[0], y: spots.lower.broom[1], r: 32 });
-  }
-  return discs;
+  if (boxes) boxes.push(chosen.box);
+  noteBox('main', { ...chosen.box, kind: 'figure' });
 }
 
 function coversDisc(x, y, w, h, discs) {
@@ -743,40 +649,6 @@ function hitsLabel(x, y, w, h, boxes) {
     if (x < b.r && x + w > b.l && y < b.b && y + h > b.t) return true;
   }
   return false;
-}
-
-function tailClear(x, y, w, h, tx, ty, discs) {
-  const ex = tx >= x + w / 2 ? x + w : x;
-  const ey = y + h / 2;
-  for (let i = 1; i <= 4; i++) {
-    const px = ex + ((tx - ex) * i) / 8;
-    const py = ey + ((ty - ey) * i) / 8;
-    for (let d = 0; d < discs.length; d++) {
-      const stone = discs[d];
-      if ((px - stone.x) * (px - stone.x) + (py - stone.y) * (py - stone.y) < stone.r * stone.r) return false;
-    }
-  }
-  return true;
-}
-
-function bubbleTail(ctx, bx, by, w, h, tx, ty) {
-  const ey = by + h / 2;
-  const ex = tx >= bx + w / 2 ? bx + w : bx;
-  const ang = Math.atan2(ty - ey, tx - ex);
-  const dx = Math.cos(ang);
-  const dy = Math.sin(ang);
-  const tipx = ex + dx * 14;
-  const tipy = ey + dy * 14;
-  ctx.beginPath();
-  ctx.moveTo(ex - dy * 7, ey + dx * 7);
-  ctx.lineTo(tipx, tipy);
-  ctx.lineTo(ex + dy * 7, ey - dx * 7);
-  ctx.closePath();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.lacquer;
-  ctx.lineWidth = 2;
-  ctx.stroke();
 }
 
 function rotationArrow(ctx, x, y, spin) {
@@ -855,7 +727,8 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   const end = points[points.length - 1];
   const ghost = paintGhost(ctx, cam, end.x, end.y, team, boxes);
   rotationArrow(ctx, ghost.sx - ghost.r - 22, ghost.sy - ghost.r + 6, state.spin || 1);
-  const label = 'STOPS HERE';
+  const cm = Math.round(Math.hypot(end.x - SHEET.teeX, end.y) * 100);
+  const label = `STOPS HERE \u00b7 ${cm} cm`;
   ctx.font = `700 20px ${SANS}`;
   const w = labelWidth(20, label) + 16;
   const h = 30;
@@ -876,7 +749,7 @@ export function paintAimLine(ctx, cam, paths, state, boxes) {
   ];
   const discs = realStoneDiscs(cam, state);
   discs.push({ x: ghost.sx, y: ghost.sy, r: ghost.r + 4 });
-  const found = findLabel(w, h, bounds, boxes, discs, slots, null, null);
+  const found = findLabel(w, h, bounds, boxes, discs, slots, null, null, cam);
   const lx = found ? found[0] : Math.max(bounds.x, Math.min(slots[0][0], bounds.x + bounds.w - w));
   const ly = found ? found[1] : Math.max(bounds.y, Math.min(slots[0][1], bounds.y + bounds.h - h));
   roundRect(ctx, lx, ly, w, h, 8);

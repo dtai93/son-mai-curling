@@ -157,118 +157,247 @@ function paintOne(ctx, cam, stone, alpha, team) {
   drawStone(ctx, sx, sy, drawnRadius(cam, stone), team || stone.team, stone.handle, alpha);
 }
 
+/** Swept delivery: thick ribbed brush swath BEHIND the stone only, one
+ * crisp dashed predicted arc ahead to the ghost on the button. */
 export function paintPaths(ctx, cam, state, paths, boxes) {
   const wet = fromCamera(paths.wet, cam);
-  if (cam.v6) {
-    paintSweepRibbon(ctx, cam, state, wet);
-    notePath('swept', fullPoly(cam, paths.wet));
-    const end = wet[wet.length - 1];
-    if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
-  ctx.clip();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  trace(ctx, cam, wet, null);
-  ctx.setLineDash([14, 9]);
-  ctx.strokeStyle = '#F2D16B';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.restore();
   notePath('swept', fullPoly(cam, paths.wet));
-  const end = wet[wet.length - 1];
-  if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
-}
-
-/** Sweep trail as a cyan-white frost ribbon, nothing like the thin gold
- * lacquer lanes: faded behind the stone, then a thick 12px cyan ribbon
- * with a white core from the moving stone, curving round the guard and
- * into the button. */
-function paintSweepRibbon(ctx, cam, state, wet) {
-  if (!wet || wet.length < 2) return;
-  const stone = state.delivery;
-  const splitX = stone && stone.alive ? stone.x : -Infinity;
-  const behind = wet.filter((point) => point.x <= splitX + 0.02);
-  const ahead = wet.filter((point) => point.x >= splitX - 0.02);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
-  ctx.clip();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (behind.length > 1) {
-    trace(ctx, cam, behind, null);
-    ctx.strokeStyle = 'rgba(64, 224, 208, 0.18)';
-    ctx.lineWidth = 13;
-    ctx.stroke();
-    trace(ctx, cam, behind, null);
-    ctx.strokeStyle = 'rgba(25, 200, 216, 0.5)';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    trace(ctx, cam, behind, null);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  }
-  if (ahead.length > 1) {
-    trace(ctx, cam, ahead, null);
-    ctx.strokeStyle = 'rgba(64, 224, 208, 0.35)';
-    ctx.lineWidth = 18;
-    ctx.stroke();
-    trace(ctx, cam, ahead, null);
-    ctx.strokeStyle = '#14B8D4';
-    ctx.lineWidth = 12;
-    ctx.stroke();
-    trace(ctx, cam, ahead, null);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-    ctx.lineWidth = 4.5;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** Dashed unswept line, drawn after the sweepers so it stays readable. */
-export function paintDryDash(ctx, cam, state, paths, boxes) {
-  const guard = findGuard(state);
-  const stone = state.delivery;
   if (cam.v6) {
-    // Dashed dry line from the moving stone straight to the guard it would
-    // have hit without sweeping.
-    const from = stone && stone.alive ? { x: stone.x, y: stone.y } : null;
-    const dry = fromCamera(paths.dry, cam).filter(
-      (point) => (!from || point.x >= from.x - 0.02) && (!guard || point.x <= guard.x + 0.02),
-    );
-    const line = [];
-    if (from) line.push(from);
-    for (const point of dry) line.push(point);
-    if (guard) line.push({ x: guard.x, y: guard.y });
+    paintBrushSwath(ctx, cam, state, wet);
+    paintPredictedArc(ctx, cam, state, wet);
+  } else {
     ctx.save();
     ctx.beginPath();
     ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
     ctx.clip();
-    ctx.lineCap = 'butt';
+    ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    strokeWorld(ctx, cam, line, 'rgba(255,255,255,0.9)', 6.5, [11, 8], null);
-    strokeWorld(ctx, cam, line, 'rgba(95, 107, 115, 0.95)', 3.5, [11, 8], null);
+    trace(ctx, cam, wet, null);
+    ctx.setLineDash([14, 9]);
+    ctx.strokeStyle = '#F2D16B';
+    ctx.lineWidth = 4;
+    ctx.stroke();
     ctx.restore();
-    // Record exactly the dashed segment drawn (stone to guard), so the
-    // layout path matches the picture and still sags off its chord.
-    notePath('unswept', line.map((point) => cam.toScreen(point.x, point.y)));
-    if (guard && boxes) {
-      const [gx, gy] = cam.toScreen(guard.x, guard.y);
-      // Beside the dashed line's start, just left of the moving stone;
-      // later slots only if that ice is already taken.
-      placeTag(ctx, 'DRY \u2192 GUARD', [
-        [gx - 204, gy - 115],
-        [gx - 232, gy - 107],
-        [gx - 176, gy + 42],
-        [gx - 312, gy + 93],
-        [gx + 40, gy + 48],
-        [gx - 90, gy + 86],
-      ], 15, boxes, cam.rect);
+  }
+  const end = wet[wet.length - 1];
+  if (end) paintGhost(ctx, cam, end.x, end.y, state.thrower || 'hong', boxes);
+}
+
+function screenPts(cam, points) {
+  return points.map((point) => cam.toScreen(point.x, point.y));
+}
+
+/** Clip a screen polyline to x <= limit (behind) or x >= limit (ahead),
+ * interpolating the cut point so the trail ends exactly at the stone. */
+function clipX(pts, limit, behind) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const inside = behind ? pts[i][0] <= limit : pts[i][0] >= limit;
+    if (inside) {
+      if (out.length === 0 && i > 0) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const t = (limit - a[0]) / ((b[0] - a[0]) || 1e-9);
+        out.push([limit, a[1] + (b[1] - a[1]) * t]);
+      }
+      out.push(pts[i]);
+    } else if (out.length && behind) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const t = (limit - a[0]) / ((b[0] - a[0]) || 1e-9);
+      out.push([limit, a[1] + (b[1] - a[1]) * t]);
+      break;
+    }
+  }
+  return out;
+}
+
+/** Midpoint-quadratic smoothing, resampled: no kinks, ever. */
+function smoothPts(pts, step) {
+  if (pts.length < 3) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    const px = out[out.length - 1][0];
+    const py = out[out.length - 1][1];
+    const n = Math.max(2, Math.ceil(Math.hypot(mx - px, my - py) / (step || 9)));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const x = (1 - t) * (1 - t) * px + 2 * (1 - t) * t * pts[i][0] + t * t * mx;
+      const y = (1 - t) * (1 - t) * py + 2 * (1 - t) * t * pts[i][1] + t * t * my;
+      out.push([x, y]);
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/** Trim arc-length from both ends (stone edge to guard edge). */
+function trimPolyline(pts, startTrim, endTrim) {
+  if (pts.length < 2) return pts;
+  const total = pts.reduce((sum, pt, i) => (i ? sum + Math.hypot(pt[0] - pts[i - 1][0], pt[1] - pts[i - 1][1]) : sum), 0);
+  const from = Math.min(startTrim, total * 0.45);
+  const to = Math.max(from + 4, total - Math.min(endTrim, total * 0.45));
+  const out = [];
+  let travelled = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    for (const target of [from, to]) {
+      if (target >= travelled && target <= travelled + len && len > 0) {
+        const t = (target - travelled) / len;
+        out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]);
+      }
+    }
+    if (travelled + len > from && travelled + len < to) out.push(pts[i]);
+    travelled += len;
+  }
+  return out.length >= 2 ? out : pts;
+}
+
+function strokePts(ctx, pts, color, width, dash) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.setLineDash(dash || []);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** 28px halo, 18px cyan body, 9px ice core, 2.5px glint, ribbed
+ * cross-broom strokes every 13px at +-10px. Ends at the rear edge. */
+function paintBrushSwath(ctx, cam, state, wet) {
+  const stone = state.delivery;
+  if (!stone || !stone.alive || wet.length < 2) return;
+  const [sx] = cam.toScreen(stone.x, stone.y);
+  const rear = sx - drawnRadius(cam, stone);
+  const behind = smoothPts(clipX(screenPts(cam, wet), rear, true), 10);
+  if (behind.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  strokePts(ctx, behind, 'rgba(32,205,232,0.26)', 28);
+  strokePts(ctx, behind, 'rgba(24,192,224,0.74)', 18);
+  strokePts(ctx, behind, 'rgba(200,248,255,0.90)', 9);
+  strokePts(ctx, behind, 'rgba(255,255,255,0.95)', 2.5);
+  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+  ctx.lineWidth = 2.5;
+  let travelled = 0;
+  let nextRib = 6;
+  for (let i = 1; i < behind.length; i++) {
+    const dx = behind[i][0] - behind[i - 1][0];
+    const dy = behind[i][1] - behind[i - 1][1];
+    const len = Math.hypot(dx, dy);
+    if (len < 0.01) continue;
+    while (travelled + len >= nextRib) {
+      const t = (nextRib - travelled) / len;
+      const cx = behind[i - 1][0] + dx * t;
+      const cy = behind[i - 1][1] + dy * t;
+      const px = -dy / len;
+      const py = dx / len;
+      ctx.beginPath();
+      ctx.moveTo(cx - px * 10, cy - py * 10);
+      ctx.lineTo(cx + px * 10, cy + py * 10);
+      ctx.stroke();
+      nextRib += 13;
+    }
+    travelled += len;
+  }
+  ctx.restore();
+  notePath('swath', behind);
+}
+
+/** One dashed arc from the stone nose to the ghost, nothing thicker. */
+function paintPredictedArc(ctx, cam, state, wet) {
+  const stone = state.delivery;
+  if (!stone || !stone.alive || wet.length < 2) return;
+  const [sx] = cam.toScreen(stone.x, stone.y);
+  const nose = sx + drawnRadius(cam, stone);
+  const ahead = smoothPts(clipX(screenPts(cam, wet), nose, false), 10);
+  if (ahead.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  strokePts(ctx, ahead, '#0D94A8', 4.5, [10, 7]);
+  ctx.restore();
+  notePath('predicted', ahead);
+}
+
+/** Unswept dry line: one smooth dashed curve ending cleanly at the
+ * guard front edge, its tiny tag tucked 12-22px beside the arc. */
+export function paintDryDash(ctx, cam, state, paths, boxes) {
+  const guard = findGuard(state, paths.dry);
+  const stone = state.delivery;
+  if (cam.v6) {
+    // The whole unswept trajectory, hack to guard: one smooth curve
+    // that starts under the brush swath and splits away below it as
+    // sweeping carries the real stone around the guard. (Starting the
+    // dash at the moving stone instead drew a near-vertical stub from
+    // the swept line down to the guard: sag 0.05 px, an L-hook.)
+    const dry = fromCamera(paths.dry, cam).filter(
+      (point) => !guard || point.x <= guard.x + 0.02,
+    );
+    const world = dry.slice();
+    if (guard) world.push({ x: guard.x, y: guard.y });
+    let pts = smoothPts(screenPts(cam, world), 9);
+    pts = trimPolyline(pts, 0, guard ? drawnRadius(cam, guard) : 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
+    ctx.clip();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    strokePts(ctx, pts, 'rgba(42,52,68,0.76)', 3.5, [9, 7]);
+    ctx.restore();
+    notePath('unswept', pts);
+    if (guard && boxes && pts.length > 2) {
+      // Anchor the tag on the split-away stretch, ~190 px short of the
+      // guard, where the dry arc runs clear of swath, lanes and stones.
+      const guardSx = cam.toScreen(guard.x, guard.y)[0];
+      let mid = pts[pts.length - 1];
+      for (const pt of pts) {
+        if (Math.abs(pt[0] - (guardSx - 190)) < Math.abs(mid[0] - (guardSx - 190))) mid = pt;
+      }
+      const label = 'DRY \u2192 GUARD';
+      const size = 13;
+      ctx.font = `700 ${size}px ${SANS}`;
+      const w = labelWidth(size, label) + 14;
+      const h = size + 9;
+      // Slots ring the arc so the tag edge stays 12-22px from the line;
+      // pick the least-overlapping slot rather than fleeing across ice.
+      const slots = [];
+      for (const [dx, dy] of [[0, 20], [0, -h - 20], [16, -h / 2], [-w - 16, -h / 2],
+        [-w / 2 - 44, 22], [-w / 2 + 44, 22], [-w / 2 - 44, -h - 22], [-w / 2 + 44, -h - 22],
+        [-w - 20, 18], [-w - 20, -h - 18], [20, 18], [20, -h - 18]]) {
+        slots.push([mid[0] + dx - (dx === 0 ? w / 2 : 0), mid[1] + dy]);
+      }
+      let best = null;
+      let bestScore = Infinity;
+      for (const [x, y] of slots) {
+        if (x < cam.rect.x + 4 || y < cam.rect.y + 4 || x + w > cam.rect.x + cam.rect.w - 4 || y + h > cam.rect.y + cam.rect.h - 4) continue;
+        let score = houseHit(cam, x, y, w, h) ? 100000 : 0;
+        for (const box of boxes) {
+          const ox = Math.min(x + w, box.r) - Math.max(x, box.l);
+          const oy = Math.min(y + h, box.b) - Math.max(y, box.t);
+          if (ox > 0 && oy > 0) score += ox * oy;
+        }
+        if (score < bestScore) { bestScore = score; best = [x, y]; }
+      }
+      if (best) {
+        tag(ctx, label, best[0], best[1], size);
+        const box = { l: best[0], t: best[1], r: best[0] + w, b: best[1] + h };
+        boxes.push(box);
+        noteLabel('main', box);
+      }
     }
     return;
   }
@@ -276,16 +405,10 @@ export function paintDryDash(ctx, cam, state, paths, boxes) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
-  if (stone && stone.alive) {
-    const [sx, sy] = cam.toScreen(stone.x, stone.y);
-    const r = drawnRadius(cam, stone) + 4;
-    ctx.arc(sx, sy, r, 0, Math.PI * 2, true);
-    ctx.clip('evenodd');
-  } else ctx.clip();
-  ctx.lineCap = 'butt';
+  ctx.clip();
+  ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  strokeWorld(ctx, cam, dry, 'rgba(43, 27, 18, 0.9)', 4, [10, 8], null);
-  strokeWorld(ctx, cam, dry, 'rgba(255,255,255,0.95)', 2, [10, 8], null);
+  strokePts(ctx, smoothPts(screenPts(cam, dry), 9), 'rgba(42,52,68,0.76)', 3.5, [9, 7]);
   ctx.restore();
   notePath('unswept', fullPoly(cam, paths.dry));
 }
@@ -319,8 +442,8 @@ export function paintPathTags(ctx, cam, state, paths, boxes) {
 }
 
 /** Thick team-coloured flight lines. A white core is not used: it left only a thin double edge. */
-export function paintFlights(ctx, cam, flights) {
-  const prepared = flightPolys(cam, flights);
+export function paintFlights(ctx, cam, flights, state) {
+  const prepared = flightPolys(cam, flights, state);
   if (!prepared.length) return;
   ctx.save();
   ctx.beginPath();
@@ -343,12 +466,15 @@ export function paintFlights(ctx, cam, flights) {
     }
   }
   ctx.restore();
-  if (deliveryPts) notePath('replay', clipScreen(cam, deliveryPts));
+  // Record the full curled delivery trace hack->rest, not the on-ice
+  // tail: clipping to the zoomed rect left a near-straight segment
+  // (sag 6.89 px) that hid the delivery curl the replay is about.
+  if (deliveryPts) notePath('replay', deliveryPts);
 }
 
 /** Arrowheads and short-trace extensions sit above the rocks. */
-export function paintFlightArrows(ctx, cam, flights) {
-  const prepared = flightPolys(cam, flights);
+export function paintFlightArrows(ctx, cam, flights, state) {
+  const prepared = flightPolys(cam, flights, state);
   if (!prepared.length) return;
   ctx.save();
   ctx.beginPath();
@@ -368,9 +494,127 @@ export function paintFlightArrows(ctx, cam, flights) {
     arrowHead(ctx, flight.tip[0], flight.tip[1], flight.ang, flight.color);
   }
   ctx.restore();
+  let n = 0;
+  for (const flight of prepared) if (flight.arrow) notePath(`arrow-${++n}`, flight.pts);
 }
 
-export function flightPolys(cam, flights) {
+
+/** BEFORE ghost stones at exact pre-impact spots: alpha 0.35, dashed
+ * gold outline, drawn before flights, stones and arrows. */
+export function paintBeforeGhosts(ctx, cam, state) {
+  let before = (state && state.beforeStones) || [];
+  if (!before.length && state && state.flights) {
+    before = state.flights.filter((flight) => flight.team === 'bach' && flight.points && flight.points.length)
+      .map((flight) => ({ team: 'bach', x: flight.points[0].x, y: flight.points[0].y }));
+  }
+  const now = (state && state.stones) || [];
+  for (const stone of before) {
+    const settled = now.some((live) => live.alive && live.team === stone.team
+      && Math.hypot(live.x - stone.x, live.y - stone.y) < 0.3);
+    if (settled) continue;
+    const [sx, sy] = cam.toScreen(stone.x, stone.y);
+    const r = drawnRadius(cam, stone);
+    drawStone(ctx, sx, sy, r, stone.team, stone.handle || 0, 0.35);
+    ctx.save();
+    ctx.setLineDash([7, 6]);
+    ctx.strokeStyle = '#C9A227';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r + 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    noteBox('main', { l: sx - r - 3, t: sy - r - 3, r: sx + r + 3, b: sy + r + 3, kind: 'before-ghost' });
+  }
+}
+
+function nearestBefore(state, point) {
+  const before = (state && state.beforeStones) || [];
+  let best = null;
+  let dist = 1.0;
+  for (const stone of before) {
+    if (stone.team !== 'bach') continue;
+    const d = Math.hypot(stone.x - point.x, stone.y - point.y);
+    if (d < dist) {
+      dist = d;
+      best = stone;
+    }
+  }
+  return best;
+}
+
+/** TEE / BACK label boxes at the bottom ice edge (same geometry the
+ * sheet painter records), inflated for arrow routing. */
+function teeBackBoxes(cam) {
+  const y = cam.rect.y + cam.rect.h - 22;
+  return [SHEET.teeX, SHEET.backX].map((wx) => {
+    const sx = cam.toScreen(wx, 0)[0];
+    return { l: sx - 26, t: y - 6, r: sx + 26, b: y + 22 };
+  });
+}
+
+function segHitsBox(a, b, box) {
+  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
+  for (let i = 0; i <= steps; i++) {
+    const x = a[0] + ((b[0] - a[0]) * i) / steps;
+    const y = a[1] + ((b[1] - a[1]) * i) / steps;
+    if (x > box.l && x < box.r && y > box.t && y < box.b) return true;
+  }
+  return false;
+}
+
+/** Route an exit arrow above any TEE/BACK label it would cross. */
+function detourLabels(cam, pts) {
+  const labels = teeBackBoxes(cam);
+  let out = pts;
+  for (const box of labels) {
+    const next = [];
+    for (let i = 0; i < out.length; i++) {
+      if (i > 0 && segHitsBox(out[i - 1], out[i], box)) {
+        next.push([box.l - 10, box.t - 14]);
+        next.push([box.r + 10, box.t - 14]);
+        next.push([box.r + 10, box.b + 10]);
+      }
+      next.push(out[i]);
+    }
+    out = next;
+  }
+  return out;
+}
+
+/** Clip a screen polyline to a rect (Liang-Barsky per segment). */
+function clipPolylineRect(pts, rect) {
+  const out = [];
+  const push = (pt) => {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 0.5) out.push(pt);
+  };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    let t0 = 0;
+    let t1 = 1;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const edges = [[-dx, a[0] - rect.l], [dx, rect.r - a[0]], [-dy, a[1] - rect.t], [dy, rect.b - a[1]]];
+    let ok = true;
+    for (const [p, q] of edges) {
+      if (Math.abs(p) < 1e-9) {
+        if (q < 0) { ok = false; break; }
+      } else {
+        const t = q / p;
+        if (p < 0) t0 = Math.max(t0, t);
+        else t1 = Math.min(t1, t);
+        if (t0 > t1) { ok = false; break; }
+      }
+    }
+    if (!ok) continue;
+    push([a[0] + dx * t0, a[1] + dy * t0]);
+    push([a[0] + dx * t1, a[1] + dy * t1]);
+  }
+  return out.length >= 2 ? out : pts;
+}
+
+export function flightPolys(cam, flights, state) {
   const list = flights || [];
   const out = [];
   for (let i = 0; i < list.length; i++) {
@@ -385,20 +629,37 @@ export function flightPolys(cam, flights) {
     const dir = travelDir(pts);
     if (!dir) continue;
     const strike = flight.team === 'bach';
-    const color = strike ? '#1FA88B' : '#D7263D';
+    const color = strike ? '#0D94A8' : '#D7263D';
     if (!strike) {
       if (points[0].x > SHEET.hogX) continue;
       out.push({ pts, tail: null, tip: null, ang: 0, color, width: 4, arrow: false });
       continue;
     }
     const exit = exitAlong(cam, points, dir);
+    const before = nearestBefore(state, points[0]);
+    if (before) exit.poly[0] = cam.toScreen(before.x, before.y);
+    exit.poly = detourLabels(cam, exit.poly);
+    // Arrows end inside the ice rect, never into the analysis panel:
+    // clip the routed polyline to the rect (inset for the arrowhead)
+    // and re-aim the head along the clipped final segment.
+    exit.poly = clipPolylineRect(exit.poly, {
+      l: cam.rect.x + 10, t: cam.rect.y + 10,
+      r: cam.rect.x + cam.rect.w - 10, b: cam.rect.y + cam.rect.h - 10,
+    });
+    if (exit.poly.length >= 2) {
+      const tip = exit.poly[exit.poly.length - 1];
+      const prev = exit.poly[exit.poly.length - 2];
+      exit.tip = tip;
+      exit.ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]);
+      if (exit.tailFrom) exit.tailFrom = prev;
+    }
     out.push({
       pts: exit.poly,
       tail: exit.extended ? [exit.tailFrom, exit.tip] : null,
       tip: exit.tip,
       ang: exit.ang,
       color,
-      width: 10,
+      width: 6,
       arrow: true,
     });
   }
@@ -509,10 +770,10 @@ function arrowHead(ctx, x, y, ang, color) {
 export function paintGhost(ctx, cam, x, y, team, boxes) {
   const [sx, sy] = cam.toScreen(x, y);
   const r = drawnRadius(cam, { r: SHEET.stoneR });
-  drawStone(ctx, sx, sy, r, team, 0.4, 0.5);
+  drawStone(ctx, sx, sy, r, team, 0.4, 0.40);
   ctx.save();
-  ctx.setLineDash([8, 6]);
-  ctx.strokeStyle = team === 'bach' ? '#5FE3D2' : '#FF6A45';
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#FFF8EC';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
@@ -520,7 +781,7 @@ export function paintGhost(ctx, cam, x, y, team, boxes) {
   ctx.restore();
   const ghost = { l: sx - r - 4, t: sy - r - 4, r: sx + r + 4, b: sy + r + 4 };
   if (boxes) boxes.push(ghost);
-  noteLabel('main', ghost);
+  noteBox('main', { ...ghost, kind: 'ghost' });
   return { sx, sy, r };
 }
 
@@ -615,7 +876,7 @@ function paintSpeedPill(ctx, cam, state, readout, boxes) {
   for (const [x, y] of slots) {
     const px = Math.max(bounds.x, Math.min(x, bounds.x + bounds.w - w));
     const py = Math.max(bounds.y, Math.min(y, bounds.y + bounds.h - h));
-    let hit = false;
+    let hit = houseHit(cam, px, py, w, h);
     for (const box of boxes || []) {
       if (px < box.r && px + w > box.l && py < box.b && py + h > box.t) hit = true;
     }
@@ -642,7 +903,7 @@ function paintSpeedPill(ctx, cam, state, readout, boxes) {
 /** Impact stars sit exactly on the collision points marks[i]; no offset search. */
 export function paintStarbursts(ctx, cam, marks, state) {
   const list = marks || [];
-  const starR = 13;
+  const starR = 16;
   ctx.save();
   ctx.beginPath();
   ctx.rect(cam.rect.x, cam.rect.y, cam.rect.w, cam.rect.h);
@@ -650,7 +911,7 @@ export function paintStarbursts(ctx, cam, marks, state) {
   for (let i = 0; i < list.length && i < 2; i++) {
     const [sx, sy] = cam.toScreen(list[i].x, list[i].y);
     drawStar(ctx, sx, sy, starR, String(i + 1));
-    noteBox('main', { l: sx - starR - 3, t: sy - starR - 3, r: sx + starR + 3, b: sy + starR + 3 });
+    noteBox('main', { l: sx - starR - 3, t: sy - starR - 3, r: sx + starR + 3, b: sy + starR + 3, kind: 'impact' });
   }
   ctx.restore();
 }
@@ -748,18 +1009,6 @@ export function visiblePoly(cam, points) {
   return out;
 }
 
-function clipScreen(cam, pts) {
-  const rect = cam.rect;
-  const out = [];
-  for (let i = 0; i < pts.length; i++) {
-    const s = pts[i];
-    if (s[0] < rect.x - 2 || s[0] > rect.x + rect.w + 2) continue;
-    if (s[1] < rect.y - 2 || s[1] > rect.y + rect.h + 2) continue;
-    out.push(s);
-  }
-  return out;
-}
-
 function inView(points, cam, stone) {
   const out = [];
   const list = points || [];
@@ -787,13 +1036,22 @@ function fromHere(points, stone, guard) {
   return out;
 }
 
-function findGuard(state) {
+function findGuard(state, dry) {
   let guard = null;
+  let best = Infinity;
   for (let i = 0; i < state.stones.length; i++) {
     const stone = state.stones[i];
     if (!stone.alive || stone.moving) continue;
     if (stone.x < SHEET.hogX || stone.x > SHEET.teeX - SHEET.houseR) continue;
-    if (!guard || stone.y < guard.y) guard = stone;
+    let dist = 0;
+    if (dry && dry.length) {
+      dist = Infinity;
+      for (const point of dry) dist = Math.min(dist, Math.hypot(point.x - stone.x, point.y - stone.y));
+    }
+    if (dist < best) {
+      best = dist;
+      guard = stone;
+    }
   }
   return guard;
 }
@@ -835,7 +1093,7 @@ function iceBounds(rect) {
   return { x: rect.x + 8, y: rect.y + 10, w: rect.w - 16, h: rect.h - 20 };
 }
 
-function placeTag(ctx, label, slots, size, boxes, rect) {
+function placeTag(ctx, label, slots, size, boxes, rect, cam) {
   ctx.font = `700 ${size}px ${SANS}`;
   const w = labelWidth(size, label) + 12;
   const h = size + 8;
@@ -844,7 +1102,7 @@ function placeTag(ctx, label, slots, size, boxes, rect) {
   for (let i = 0; i < slots.length; i++) {
     const px = Math.max(bounds.x, Math.min(slots[i][0], bounds.x + bounds.w - w));
     const py = Math.max(bounds.y, Math.min(slots[i][1], bounds.y + bounds.h - h));
-    let blocked = false;
+    let blocked = houseHit(cam, px, py, w, h);
     const list = boxes || [];
     for (let b = 0; b < list.length; b++) {
       const box = list[b];
@@ -857,6 +1115,7 @@ function placeTag(ctx, label, slots, size, boxes, rect) {
   }
   if (!chosen) chosen = avoidRect(slots[0][0], slots[0][1], w, h, boxes, bounds);
   const blocked = (px, py) => {
+    if (houseHit(cam, px, py, w, h)) return true;
     const list = boxes || [];
     for (let b = 0; b < list.length; b++) {
       const box = list[b];
@@ -880,6 +1139,15 @@ function placeTag(ctx, label, slots, size, boxes, rect) {
   const box = { l: chosen[0], t: chosen[1], r: chosen[0] + w, b: chosen[1] + h };
   if (boxes) boxes.push(box);
   noteLabel('main', box);
+}
+
+function houseHit(cam, x, y, w, h) {
+  if (!cam) return false;
+  const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
+  const hr = SHEET.houseR * cam.ppm;
+  const cx = Math.max(x, Math.min(hx, x + w));
+  const cy = Math.max(y, Math.min(hy, y + h));
+  return Math.hypot(cx - hx, cy - hy) < hr + 2;
 }
 
 function tag(ctx, label, x, y, size) {

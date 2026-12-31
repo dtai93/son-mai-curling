@@ -1,20 +1,51 @@
 /** Stone motion: linear pebble drag, curl that blooms as the rock slows, asymmetric by turn. */
 
-import { PHYSICS, SHEET, weightToSpeed } from './config.js';
+import { HALLS, BROOM_STYLES } from './data-skips.js';
+import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
-import { laneBiasFor, polishFromStone } from './lacquer-lanes.js';
 import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping.js';
+import { PHYSICS, SHEET, weightToSpeed } from './config.js';
 
-export function computeCurlAcceleration(speed, spin, sweep) {
+export function computeCurlAcceleration(speed, spin, sweep, env) {
+  const ice = iceProfile(env);
   const turn = spin >= 0 ? 1 : -1;
   const asym = spin >= 0 ? 1 : PHYSICS.outTurn;
-  const s = Math.max(0, Math.min(1, sweep || 0));
+  const hold = env && env.curlHold ? env.curlHold : 1;
+  const s = Math.max(0, Math.min(1, (sweep || 0) * hold));
   const rise = 0.62 + 0.5 / (0.85 + Math.max(0, speed));
-  const mag = PHYSICS.curl * asym * rise * (1 - 0.92 * s);
-  return turn * mag + PHYSICS.fall * (1 - 0.5 * s);
+  const mag = PHYSICS.curl * ice.curlFactor * ice.pebbleCurl * asym * rise * (1 - 0.92 * s);
+  return turn * mag + PHYSICS.fall * ice.curlFactor * (1 - 0.5 * s);
 }
 
-export function stepStoneMotion(stone, dt, sweep, bias) {
+export function hallIceProfile(hall, end) {
+  const found = resolveHall(hall);
+  const pebble = pebbleProfile(end);
+  return {
+    hallId: found.id || 'cuu-long',
+    hallName: found.name || 'Cửu Long Ice Hall',
+    iceSpeed: found.iceSpeed != null ? found.iceSpeed : 1,
+    curlFactor: found.curlFactor != null ? found.curlFactor : 1,
+    pebbleDrag: pebble.drag,
+    pebbleCurl: pebble.curl,
+    end: pebble.end,
+  };
+}
+
+export function pebbleProfile(end) {
+  // Pebble keenness wears across the match: fresh pebble in End 1 runs keen
+  // and curls true; by End 8 the sheet is heavier and the curl has faded a
+  // touch, so late draws need more weight and a wider line.
+  const e = Math.max(1, Math.min(8, Math.round(end || 1)));
+  const wear = e - 1;
+  return { end: e, drag: 1 + wear * 0.006, curl: 1 - wear * 0.008, keenness: 1 - wear * 0.02 };
+}
+
+export function setActiveHall(hall, end) {
+  activeIce = hallIceProfile(hall, end);
+  return activeIce;
+}
+
+export function stepStoneMotion(stone, dt, sweep, bias, env) {
   let speed = Math.hypot(stone.vx, stone.vy);
   if (!stone.moving || speed < PHYSICS.stopSpeed) {
     stone.vx = 0;
@@ -22,9 +53,15 @@ export function stepStoneMotion(stone, dt, sweep, bias) {
     stone.moving = false;
     return stone;
   }
-  const drag = bias && bias.drag ? bias.drag : 1;
+  const ice = iceProfile(env || bias);
+  // Lane/knot bias from lacquer-lanes (knots arrive as drag 0.78, curl 1.22)
+  // multiplies the hall profile: a fast hall on a gold-jade knot is the
+  // fastest, swingiest ice on the sheet.
+  const drag = (bias && bias.drag ? bias.drag : 1) * ice.pebbleDrag / Math.max(0.5, ice.iceSpeed);
   const curlMul = bias && bias.curl ? bias.curl : 1;
-  const decel = applySweepFriction(speed, typeof sweep === 'number' ? sweep : 0) * drag;
+  const carry = env && env.carryBoost ? env.carryBoost : bias && bias.carryBoost ? bias.carryBoost : 1;
+  const sweepFrictionAmt = Math.max(0, Math.min(1, (typeof sweep === 'number' ? sweep : 0) * carry));
+  const decel = applySweepFriction(speed, sweepFrictionAmt) * drag;
   speed = Math.max(0, speed - decel * dt);
   if (speed < PHYSICS.stopSpeed) {
     stone.vx = 0;
@@ -33,7 +70,7 @@ export function stepStoneMotion(stone, dt, sweep, bias) {
     return stone;
   }
   const sweepAmt = typeof sweep === 'number' ? sweep : 0;
-  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt) * curlMul;
+  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul;
   let dHead = (aLat / Math.max(speed, 0.3)) * dt;
   const cap = 0.38 * dt;
   if (dHead > cap) dHead = cap;
@@ -66,7 +103,7 @@ export function predictShotTrajectory(shot) {
   const sweep = shot.sweep || 0;
   const points = [];
   for (let i = 0; i < 1600; i++) {
-    stepStoneMotion(stone, 1 / 40, sweep, laneBiasFor(shot.lanes, stone));
+    stepStoneMotion(stone, 1 / 40, sweep, laneBiasCached(shot.lanes, stone), shotEnv(shot));
     if (i % 2 === 0) {
       points.push({
         x: stone.x,
@@ -93,7 +130,8 @@ export function releaseVelocity(x, y, aimY, weight, spin) {
 
 export function stepWorld(state, dt) {
   const capped = Math.min(PHYSICS.maxDt, Math.max(0, dt));
-  const n = Math.max(1, Math.round(capped / PHYSICS.substep));
+  const substep = state && state.fastSim ? 1 / 40 : PHYSICS.substep;
+  const n = Math.max(1, Math.round(capped / substep));
   const h = capped / n;
   for (let i = 0; i < n; i++) stepWorldOnce(state, h);
 }
@@ -102,13 +140,15 @@ function stepWorldOnce(state, dt) {
   const sweeping = state.sweeping && state.phase === 'slide';
   if (sweeping) state.sweepHeat = Math.min(1, state.sweepHeat + dt * 1.15);
   else state.sweepHeat = Math.max(0, state.sweepHeat - dt * 0.7);
-  const sweepAmt = sweeping ? Math.max(0.42, state.sweepHeat) : 0;
+  const sweepPower = state.sweepPower != null ? state.sweepPower : 1;
+  const sweepAmt = sweeping ? Math.min(1, Math.max(0.42, state.sweepHeat) * sweepPower) : 0;
+  const env = shotEnv(state);
   const delivery = state.delivery;
   for (let i = 0; i < state.stones.length; i++) {
     const stone = state.stones[i];
     if (!stone.alive || !stone.moving) continue;
     const sweep = stone === delivery ? sweepAmt : 0;
-    stepStoneMotion(stone, dt, sweep, laneBiasFor(state.lanes, stone));
+    stepStoneMotion(stone, dt, sweep, cachedLaneBias(state.lanes, stone), env);
     if (stone.x >= SHEET.hogX) {
       stone.crossedHog = true;
       polishFromStone(state, stone, sweep > 0.2);
@@ -133,7 +173,7 @@ function retire(stone, reason) {
   stone.out = reason;
 }
 
-function simulateRelease(weight, aimY, spin, sweep) {
+function simulateRelease(weight, aimY, spin, sweep, env) {
   const stone = {
     x: SHEET.hackX,
     y: 0,
@@ -153,7 +193,7 @@ function simulateRelease(weight, aimY, spin, sweep) {
   let tHog = null;
   let yAtTee = null;
   for (let i = 0; i < 9000; i++) {
-    stepStoneMotion(stone, dt, sweep);
+    stepStoneMotion(stone, dt, sweep, null, env);
     t += dt;
     if (tNear == null && stone.x >= SHEET.nearHogX) tNear = t;
     if (tHog == null && stone.x >= SHEET.hogX) tHog = t;
@@ -172,17 +212,18 @@ function simulateRelease(weight, aimY, spin, sweep) {
 const telemetryCache = new Map();
 
 /** Hog-to-hog time and curl, from the same integrator the stones use. */
-export function measureIceTelemetry(weight, aimY, spin, sweep) {
+export function measureIceTelemetry(weight, aimY, spin, sweep, hall, end) {
   const w = Math.round(Math.max(0, Math.min(1, weight ?? 0.39)) * 200) / 200;
   const a = Math.round((aimY || 0) * 200) / 200;
   const turn = spin >= 0 ? 1 : -1;
   const sw = Math.round(Math.max(0, Math.min(1, sweep || 0)) * 20) / 20;
-  const key = `${w}|${a}|${turn}|${sw}`;
+  const env = hall != null || end != null ? hallIceProfile(hall, end) : activeIce;
+  const key = `${w}|${a}|${turn}|${sw}|${env.hallId}|${env.end}`;
   const cachedRead = telemetryCache.get(key);
   if (cachedRead) return cachedRead;
-  const centre = simulateRelease(w, 0, turn, 0);
-  const dry = simulateRelease(w, a, turn, 0);
-  const wet = simulateRelease(w, a, turn, sw);
+  const centre = simulateRelease(w, 0, turn, 0, env);
+  const dry = simulateRelease(w, a, turn, 0, env);
+  const wet = simulateRelease(w, a, turn, sw, env);
   const curlMeters = Math.abs(centre.yAtTee != null ? centre.yAtTee : centre.y);
   const dryCurl = Math.max(0.02, Math.abs(dry.yAtTee != null ? dry.yAtTee : dry.y));
   const wetCurl = Math.abs(wet.yAtTee != null ? wet.yAtTee : wet.y);
@@ -198,7 +239,7 @@ export function measureIceTelemetry(weight, aimY, spin, sweep) {
 }
 
 /** No-sweep, centre-line stop. Spin 0 still carries the locked curl; zones use x only. */
-function releaseStop(weight) {
+function releaseStop(weight, env) {
   const stone = {
     x: SHEET.hackX,
     y: 0,
@@ -212,10 +253,10 @@ function releaseStop(weight) {
   const vel = releaseVelocity(stone.x, stone.y, 0, weight, 0);
   stone.vx = vel.vx;
   stone.vy = vel.vy;
-  const dt = 1 / 120;
+  const dt = 1 / 60;
   let passed = false;
   for (let i = 0; i < 12000; i++) {
-    stepStoneMotion(stone, dt, 0);
+    stepStoneMotion(stone, dt, 0, null, env);
     if (stone.x >= SHEET.backX) passed = true;
     if (!stone.moving || stone.x > SHEET.backBoard + 0.5) break;
     if (Math.abs(stone.y) > SHEET.halfWidth + 0.6) break;
@@ -226,7 +267,7 @@ function releaseStop(weight) {
 function searchWeight(pred) {
   let lo = 0;
   let hi = 1;
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) / 2;
     if (pred(mid)) hi = mid;
     else lo = mid;
@@ -234,21 +275,25 @@ function searchWeight(pred) {
   return hi;
 }
 
-let zoneCache = null;
+const zoneCache = new Map();
 
-/** GUARD ends at the 12-ft front. TAKEOUT begins once the stone passes the back line. */
-export function weightZoneBounds() {
-  if (zoneCache) return zoneCache;
+/** GUARD ends at the 12-ft front. TAKEOUT begins once the stone passes the back line. Bounds move with the hall ice and the wearing pebble. */
+export function weightZoneBounds(hall, end) {
+  const env = hall != null || end != null ? hallIceProfile(hall, end) : activeIce;
+  const key = `${env.hallId}|${env.end}`;
+  const cached = zoneCache.get(key);
+  if (cached) return cached;
   const front = SHEET.teeX - SHEET.houseR;
-  zoneCache = {
-    draw: searchWeight((t) => releaseStop(t).x >= front),
-    take: searchWeight((t) => releaseStop(t).passed),
+  const bounds = {
+    draw: searchWeight((t) => releaseStop(t, env).x >= front),
+    take: searchWeight((t) => releaseStop(t, env).passed),
   };
-  return zoneCache;
+  zoneCache.set(key, bounds);
+  return bounds;
 }
 
-export function weightZone(t) {
-  const bounds = weightZoneBounds();
+export function weightZone(t, hall, end) {
+  const bounds = weightZoneBounds(hall, end);
   if (t < bounds.draw) return 'GUARD';
   if (t < bounds.take) return 'DRAW';
   return 'TAKEOUT';
@@ -274,4 +319,108 @@ function ageEffects(state, dt) {
     if (impact.age < impact.life) impacts.push(impact);
   }
   state.impacts = impacts;
+}
+
+function resolveHall(hall) {
+  if (hall && typeof hall === 'object' && (hall.iceSpeed != null || hall.curlFactor != null)) return hall;
+  const list = Array.isArray(HALLS) ? HALLS : [];
+  if (typeof hall === 'string') {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === hall || list[i].name === hall) return list[i];
+    }
+  }
+  for (let i = 0; i < list.length; i++) if (list[i].id === 'cuu-long') return list[i];
+  return list[0] || { id: 'cuu-long', name: 'Cửu Long Ice Hall', iceSpeed: 1, curlFactor: 1 };
+}
+
+function iceProfile(env) {
+  if (!env) return activeIce;
+  if (env.iceSpeed != null && env.pebbleDrag != null) return env;
+  if (env.hall != null || env.hallId != null || env.end != null) {
+    return hallIceProfile(env.hall != null ? env.hall : env.hallId, env.end);
+  }
+  if (env.iceSpeed != null || env.curlFactor != null) return hallIceProfile(env, env.end);
+  return activeIce;
+}
+
+function resolveBroom(source) {
+  const raw = source && (source.broomStyle || source.broom);
+  if (raw && typeof raw === 'object' && (raw.carryBoost != null || raw.curlHold != null)) return raw;
+  const id = typeof raw === 'string' ? raw : source && source.broomStyleId;
+  const list = Array.isArray(BROOM_STYLES) ? BROOM_STYLES : [];
+  for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+function shotEnv(source) {
+  if (!source) return activeIce;
+  const ice = iceProfile(source);
+  const broom = resolveBroom(source);
+  if (!broom) return ice;
+  return {
+    ...ice,
+    carryBoost: broom.carryBoost != null ? broom.carryBoost : 1,
+    curlHold: broom.curlHold != null ? broom.curlHold : 1,
+    laneBoost: broom.laneBoost != null ? broom.laneBoost : 1,
+  };
+}
+
+let activeIce = hallIceProfile(null, 1);
+
+const biasCache = new WeakMap();
+
+/** laneBiasFor with the knot braid cached per lane set: identical values
+ * (knot drag 0.78 / curl 1.22, lane drag 1-0.12s / curl 1+0.15s), without
+ * re-braiding every knot on every physics substep. */
+export function laneBiasCached(lanes, stone) {
+  if (!lanes || !lanes.length || !stone) return laneBiasFor(lanes, stone);
+  let points = 0;
+  for (let i = 0; i < lanes.length; i++) points += (lanes[i].points || []).length;
+  let entry = biasCache.get(lanes);
+  if (!entry || entry.len !== lanes.length || Math.abs(entry.points - points) >= 8) {
+    entry = { len: lanes.length, points, knots: findLacquerKnots(lanes) };
+    biasCache.set(lanes, entry);
+  }
+  for (let i = 0; i < entry.knots.length; i++) {
+    if (Math.hypot(stone.x - entry.knots[i].x, stone.y - entry.knots[i].y) <= 0.45) {
+      return { drag: 0.78, curl: 1.22, knot: true };
+    }
+  }
+  let best = null;
+  let bestStrength = -1;
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    if (!lane || lane.ownerId === stone.id) continue;
+    if (!lane.points || lane.points.length < 2) continue;
+    if (!nearPolyline(lane.points, stone.x, stone.y, LANE_HALF)) continue;
+    const strength = lane.strength != null ? lane.strength : lane.heat != null ? lane.heat : 0.92;
+    if (strength > bestStrength) {
+      best = lane;
+      bestStrength = strength;
+    }
+  }
+  if (!best) return null;
+  return { drag: 1 - 0.12 * bestStrength, curl: 1 + 0.15 * bestStrength, team: best.team };
+}
+
+function cachedLaneBias(lanes, stone) {
+  return laneBiasCached(lanes, stone);
+}
+
+function nearPolyline(points, x, y, half) {
+  for (let i = 1; i < points.length; i++) {
+    if (segmentDistance(x, y, points[i - 1], points[i]) <= half) return true;
+  }
+  return false;
+}
+
+function segmentDistance(x, y, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = dx * dx + dy * dy;
+  if (len < 1e-8) return Math.hypot(x - a.x, y - a.y);
+  let t = ((x - a.x) * dx + (y - a.y) * dy) / len;
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  return Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
 }

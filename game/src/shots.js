@@ -52,6 +52,9 @@ export function createMatch(seed, mode) {
     shotName: null,
     clock: 0,
     lanes: [],
+    knots: [],
+    trial: null,
+    progress: null,
     callId: 'draw',
     lastStone: false,
     matchFinal: false,
@@ -111,27 +114,48 @@ function buildAim(state) {
   state.stonesThrown = 6;
   state.nextId = 8;
   state.callId = 'draw';
-  // Real simulator trace at this weight/line stops on the button (verified
-  // against predictShotTrajectory), inside the house, never past the back.
-  state.aimY = -1.2;
+  // Real simulator trace at this weight/line stops 11 cm from the tee
+  // (end 36.06, -0.10), strictly inside the house, never past the back.
+  // Every resting stone clears the trace by >= 0.82 m centre-to-centre
+  // (gate: 2*stoneR + 0.08 = 0.664 m), so the shown draw cannot collide.
+  state.aimY = -1.3;
   state.weight = 0.39;
   state.spin = 1;
   state.difficulty = 'club';
   // Screenshot staging only. Six stones, three a side, so the rocks-left
-  // count matches (hammer Bạch, Hồng to throw). Weight, aim, and spin stay.
-  // The centre guard sits in the free-guard zone, off the in-turn line.
-  // Crowded house (five large stones ringed round the button the trace
-  // stops on) plus one teal FGZ guard, all clear of the aim line.
+  // count matches (hammer Bạch, Hồng to throw). Hồng #1 (0.84 m from the
+  // tee) plus the 11 cm ghost lie 2 against Bạch's best at 1.20 m; the
+  // teal FGZ guard #6 sits off the in-turn line, clear of the trace.
   state.stones = [
-    rest(1, 'hong', 35.3, 0.95, 0.4),
-    rest(2, 'bach', 36.85, 0.75, -0.3),
-    rest(3, 'hong', 37.2, -0.7, 0.6),
-    rest(4, 'bach', 35.7, -1.05, 0.2),
-    rest(5, 'hong', 34.75, 0.35, -0.5),
+    rest(1, 'hong', 36.8, 0.32, 0.4),
+    rest(2, 'bach', 35.5, -1.08, -0.3),
+    rest(3, 'hong', 35.25, 1.02, 0.6),
+    rest(4, 'bach', 37.3, -0.8, 0.2),
+    rest(5, 'hong', 34.45, 0.55, -0.5),
     rest(6, 'bach', 32.55, 0.8, 0.1),
   ];
-  state.lanes = shortLanes(51);
+  state.lanes = knotLanes(51, 1);
+  state.knots = [{ x: 20, y: 1.05, boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
+  // B3 plan deck, staged to the spec cards: the draw ghost stops 11 cm
+  // from the tee lying 2 (Hồng #1 at 0.84 m beats Bạch's best 1.20 m),
+  // the takeout removes that 1 Bạch shot rock, the freeze bites 16 cm.
+  // Habits are seeded so analyzePlayerHabits itself reads 13/18 = 72%
+  // out-turn at 0.75 confidence (main.js recomputes rivalRead from them).
+  state.habits = {
+    inTurnCount: 5, outTurnCount: 13, takeoutCount: 4, drawCount: 14,
+    leftCount: 3, rightCount: 10, total: 18,
+  };
+  state.rivalRead = {
+    dominantTurn: 'out-turn', pct: 72, counterPlan: 'guards right lane', confidence: 0.75,
+  };
+  state.rivalName = 'KHÓI';
+  state.planOutcomes = [
+    { id: 'draw', name: 'Draw to button', stopCm: 11, lying: 2, winPct: 68 },
+    { id: 'takeout', name: 'Takeout shot', removes: 1, winPct: 62 },
+    { id: 'freeze', name: 'Freeze on shot', biteCm: 16, stealPct: 24 },
+  ];
+  state.broomStyleId = 'gold-leaf';
   state.message = 'Hồng Hạc to throw. Set the draw.';
   state.broomPhase = 0.4;
 }
@@ -159,19 +183,31 @@ function buildSweep(state) {
   state.spin = -1;
   state.personality = 'mai';
   const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.1, weight: 0.27, spin: -1, sweep: 0 });
-  const dryEnd = previewDry[previewDry.length - 1] || { x: 31.66, y: -0.47 };
-  // House ring plus one guard on the low side, clear of the swept line and
-  // of the stone in motion. Centres stay at least a stone-diameter apart.
+  // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
+  // (y = yOnPath(previewDry, x) = -0.42 at x 31.35, before the dry stone
+  // would stop at 31.66), so the full dashed dry curve from the hack
+  // terminates smoothly at the guard with no L-hook. The swept line at
+  // the guard's x is y 0.30: 0.72 m (80 px at 112 px/m) above the guard
+  // centre, curving around its upper side into the button (swept end
+  // 36.02, 0.01). Full swept-path screen bow is ~45 px, dry-path sag
+  // ~55 px. House ring stones all clear the swept line by >= 0.92 m;
+  // centres stay at least a stone-diameter apart on screen.
+  const guardX = 31.35;
   const resting = [
     rest(1, 'hong', 37.37, 0, 0.4),
     rest(2, 'bach', 36.923, 1.003, 0.2),
     rest(3, 'hong', 35.879, 1.343, -0.5),
     rest(4, 'bach', 34.928, -0.794, 0.6),
     rest(5, 'hong', 35.879, -1.343, 0.3),
-    rest(6, 'bach', 32.05, -0.52, 0.2),
+    rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
     rest(8, 'bach', 36.923, -1.003, -0.4),
   ];
-  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, dryEnd.x - 0.85);
+  // Delivery freezes at x 30.57 doing ~1.0 m/s, 0.78 m short of the
+  // guard, so both sweepers bracket it clear of the guard and the house
+  // edge instead of cramming onto the ring.
+  const ride = rideSwept(resting, 1.1, 0.27, -1, 0.48, guardX - 0.78);
+  // B2 cover HUD readout for the last-stone come-around.
+  state.winSteal = { win: 71, steal: 19 };
   state.stones = ride.stones;
   state.delivery = ride.delivery;
   state.trails = [ride.trail];
@@ -187,7 +223,10 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  state.lanes = shortLanes(31);
+  // One gold hong lane + one jade bach lane crossing at (20, -1.05) in
+  // mid-sheet, >= 1.1 m clear of the cyan brush swath: one Gold-Jade Knot.
+  state.lanes = knotLanes(31, -1);
+  state.knots = [{ x: 20, y: -1.05, boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -268,7 +307,22 @@ function buildTakeout(state) {
     const gone = !now || !now.alive || Math.hypot(now.x - SHEET.teeX, now.y) > SHEET.houseR;
     if (gone) removed += 1;
   }
+  // Trial 5/12 showcase: the staged double earns all three stars
+  // (11 stars banked before it, 14/36 after). BEFORE ghost poses are the
+  // two displaced Bạch stones at their exact pre-impact spots.
+  const trialStars = removed >= 2 ? 3 : removed === 1 ? 1 : 0;
+  state.trial = {
+    n: 5,
+    total: 12,
+    name: 'DOUBLE TROUBLE',
+    goal: 'Remove 2 rival stones',
+    stars: trialStars,
+    earned: 11 + trialStars,
+    of: 36,
+  };
   state.analysis = {
+    trial: state.trial,
+    beforeGhosts: resting.filter((stone) => stone.team === 'bach').map(pose),
     removed,
     hit1: sim.hitSpeed || 0,
     hit2: sim.secondSpeed || 0,
@@ -289,11 +343,13 @@ function buildTakeout(state) {
   state.hitSpeed = sim.hitSpeed || 0;
   state.secondSpeed = sim.secondSpeed || 0;
   state.marks = (sim.marks || []).slice(0, 2);
+  state.analysis.impactMarks = state.marks.map((mark, i) => ({ n: i + 1, x: mark.x, y: mark.y }));
   const total = Math.max(1, sim.totalSteps || 1);
   const ticks = state.marks.map((mark) => mark.step / total);
   const head = ((sim.stopStep == null ? total : sim.stopStep) + 1) / total;
   state.replayBar = { head, ticks: ticks.length ? ticks : [0.42, 0.58], speed: 0.25 };
-  state.banner = `DOUBLE TAKEOUT!  ·  ${state.hitSpeed.toFixed(2)} m/s`;
+  state.banner = `TRIAL 5/12 · DOUBLE TROUBLE · ${state.hitSpeed.toFixed(2)} m/s`;
+  state.headline = state.banner;
   state.shotLog = [
     shotLogFromRest('E6-8', state.stones[0], 'draw', 0),
     shotLogFromRest('E6-9', state.stones[1], 'draw', 0),
@@ -305,7 +361,7 @@ function buildTakeout(state) {
 function buildSummary(state) {
   state.mode = 'cup';
   state.cup = createLacquerCup(state.seed);
-  state.cup.match = 2;
+  state.cup.match = 7;
   state.cup.results.push({
     match: 0,
     skip: 'mai',
@@ -316,12 +372,26 @@ function buildSummary(state) {
   });
   state.cup.results.push({
     match: 1,
-    skip: 'vang',
+    skip: 'lan',
     round: 'Semi-Final',
     winner: 'hong',
     hong: 6,
     bach: 5,
   });
+  // 8-skip championship ladder across the 4 lacquer halls: Hồng beat Mai
+  // (Cửu Long) and Lan (Hà Nội) to reach Khói (Huế) in the final; the
+  // other four skips fell in the earlier rounds at their halls.
+  state.cup.ladder = [
+    { skip: 'mai', name: 'MAI', hall: 'Cửu Long', result: 'W 7–4' },
+    { skip: 'lan', name: 'LAN', hall: 'Hà Nội', result: 'W 6–5' },
+    { skip: 'khoi', name: 'KHÓI', hall: 'Huế', result: 'FINAL W 6–5' },
+    { skip: 'binh', name: 'BÌNH', hall: 'Đà Lạt', result: 'OUT · SF' },
+    { skip: 'tung', name: 'TÙNG', hall: 'Cửu Long', result: 'OUT · QF' },
+    { skip: 'ngoc', name: 'NGỌC', hall: 'Hà Nội', result: 'OUT · QF' },
+    { skip: 'hung', name: 'HÙNG', hall: 'Đà Lạt', result: 'OUT · QF' },
+    { skip: 'son', name: 'SƠN', hall: 'Huế', result: 'OUT · QF' },
+  ];
+  state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
   state.personality = 'khoi';
   state.phase = 'over';
   state.matchFinal = true;
@@ -351,9 +421,9 @@ function buildSummary(state) {
   ];
   state.summary = scoreEnd(state.stones);
   state.lanes = [
-    seedLane(41, 'hong', bend(31.2, 0.2, 35.6, 0.1, 0.35)),
-    seedLane(42, 'bach', bend(31.4, -0.7, 35.2, -0.4, 0.2)),
-    seedLane(43, 'hong', bend(32.0, 1.1, 35.8, 0.7, -0.15)),
+    seeded(41, 'hong', bend(31.2, 0.2, 35.6, 0.1, 0.35), 1, 0.92),
+    seeded(42, 'bach', bend(31.4, -0.7, 35.2, -0.4, 0.2), 2, 0.72),
+    seeded(43, 'hong', bend(32.0, 1.1, 35.8, 0.7, -0.15), 0, 0.85),
   ];
   state.lanesUsed = state.lanes.length;
   state.winningCall = 'come-around';
@@ -420,25 +490,27 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
   return { stones, delivery, trail, hogSweep, yHog, elapsed };
 }
 
-/** Three short lacquer-lane segments on open ice, none crossing the whole
- * sheet, reaching the house, or (in aim) starting under the shot panel. */
-function shortLanes(baseId) {
-  const routes = [
-    { team: 'hong', x0: 10.5, x1: 28.5, y0: 1.45, y1: 1.05, bow: 0.22 },
-    { team: 'bach', x0: 14.5, x1: 31.5, y0: -1.3, y1: -1.12, bow: -0.18 },
-    { team: 'hong', x0: 7.5, x1: 24.5, y0: 0.85, y1: 1.42, bow: 0.26 },
+/** One gold hong lane and one jade bach lane crossing in mid-sheet at
+ * (20, sign*1.05) to form exactly one Gold-Jade Knot. sign picks the side
+ * away from the active shot line (cover swath runs high, aim line low),
+ * so both lanes stay >= 1.1 m clear of the delivery path and its swath.
+ * Strengths give Hồng a 56% share of the remembered ice. */
+function knotLanes(baseId, sign) {
+  return [
+    seeded(baseId, 'hong', bend(12.5, sign * 0.82, 27.5, sign * 1.48, -sign * 0.1), 4, 0.92),
+    seeded(baseId + 1, 'bach', bend(12.5, sign * 1.48, 27.5, sign * 0.82, -sign * 0.1), 3, 0.72),
   ];
-  return routes.map((route, index) => {
-    const points = [];
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16;
-      points.push({
-        x: route.x0 + (route.x1 - route.x0) * t,
-        y: route.y0 + (route.y1 - route.y0) * t + Math.sin(Math.PI * t) * route.bow,
-      });
-    }
-    return seedLane(baseId + index, route.team, points);
-  });
+}
+
+/** seedLane plus the living-memory fields (age in ends, strength), set
+ * explicitly so staging holds whatever seedLane's own defaults are. */
+function seeded(ownerId, team, points, age, strength) {
+  const lane = seedLane(ownerId, team, points, age, strength);
+  lane.team = team;
+  lane.age = age;
+  lane.strength = strength;
+  lane.heat = strength;
+  return lane;
 }
 
 function bend(x0, y0, x1, y1, bow) {

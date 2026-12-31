@@ -34,16 +34,49 @@ export function paintAnalysis(ctx, state, rect) {
   const layout = analysisLayout(rect);
   paintMiniHouse(ctx, info.beforeStones, layout.before.x, layout.before.y, layout.diameter, layout.ppm, layout.r, 'BEFORE');
   paintMiniHouse(ctx, info.afterStones, layout.after.x, layout.after.y, layout.diameter, layout.ppm, layout.r, 'AFTER');
-  const lines = [
-    `${info.removed} Bạch Ngọc removed`,
-    `${scoreText(info.beforeTeam, info.beforePoints)} → ${scoreText(info.afterTeam, info.afterPoints)}`,
-  ];
-  let y = layout.top + layout.diameter + 28;
-  for (let i = 0; i < lines.length; i++) {
-    text(ctx, lines[i], rect.x + 18, y, 16, PALETTE.ink, 'left');
-    y += 26;
-  }
-  paintRemoved(ctx, rect, y + 8, info);
+  // Score swing on one line: 2 Bạch Ngọc removed · Bạch +2 → Hồng +2.
+  const swing = `${info.removed} Bạch Ngọc removed · ${scoreText(info.beforeTeam, info.beforePoints)} → ${scoreText(info.afterTeam, info.afterPoints)}`;
+  let y = layout.top + layout.diameter + 30;
+  text(ctx, swing, rect.x + 18, y, 17, PALETTE.ink, 'left');
+  y += 34;
+  y = paintTrialCard(ctx, rect, y, info);
+  paintRemoved(ctx, rect, y + 10, info);
+}
+
+
+/** Trial 5/12 challenge card under the swing line: goal, stars earned by
+ * this shot, and the running star total. Reads state.analysis.trial
+ * (staged by buildTakeout, or the live trial progress); falls back to
+ * deriving the stars from the removal count. Returns the y below it. */
+function paintTrialCard(ctx, rect, top, info) {
+  const trial = (info && info.trial) || {
+    n: 5, total: 12, name: 'DOUBLE TROUBLE',
+    goal: 'Remove 2 rival stones',
+    stars: info && info.removed >= 2 ? 3 : info && info.removed === 1 ? 1 : 0,
+    earned: 11 + (info && info.removed >= 2 ? 3 : info && info.removed === 1 ? 1 : 0),
+    of: 36,
+  };
+  const x = rect.x + 14;
+  const w = rect.w - 28;
+  const h = 96;
+  if (top + h > rect.y + rect.h - 54) return top;
+  noteBox('main', { l: x, t: top, r: x + w, b: top + h, kind: 'trial-card' });
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, top, w, h);
+  ctx.clip();
+  ctx.fillStyle = '#5A1410';
+  ctx.fillRect(x, top, w, h);
+  ctx.restore();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#C9A227';
+  ctx.strokeRect(x, top, w, h);
+  text(ctx, `TRIAL ${trial.n}/${trial.total} · ${trial.name}`, x + 16, top + 10, 19, '#F2D16B', 'left');
+  text(ctx, `GOAL: ${trial.goal}`, x + 16, top + 38, 16, '#FFF8EC', 'left');
+  const stars = '★★★'.slice(0, Math.max(0, Math.min(3, trial.stars || 0)))
+    + '☆☆☆'.slice(0, 3 - Math.max(0, Math.min(3, trial.stars || 0)));
+  text(ctx, `${stars} EARNED · ${trial.earned}/${trial.of}★`, x + 16, top + 62, 18, '#F2D16B', 'left');
+  return top + h;
 }
 
 /** Plain ivory strip: REMOVED label, the two crossed-out teal stones, real impact speeds. */

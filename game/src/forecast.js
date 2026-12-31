@@ -1,7 +1,89 @@
-/** Eight named calls. Picking one sets the weight, the line, and the preview. */
+/** Physics-simulated 3-plan forecast: every card is a real trajectory run on the living lacquer lanes, priced from the actual house. */
 
-import { SHEET, SKIPS, TEAMS } from './config.js';
-import { predictShotTrajectory } from './physics.js';
+import { RIVAL_SKIPS } from './data-skips.js';
+import { laneOwnership } from './lacquer-lanes.js';
+import { predictShotTrajectory, weightZoneBounds } from './physics.js';
+import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
+
+export function simulatePlanOutcomes(state) {
+  const key = planCacheKey(state);
+  const cached = state ? planCache.get(state) : null;
+  if (cached && cached.key === key) return cached.plans;
+  const house = readHouse(state);
+  const guard = frontGuard(state);
+  const firstId = guard ? 'come' : 'draw';
+  const plans = [
+    simulatePlan(state, house, firstId, guard),
+    simulatePlan(state, house, 'takeout', guard),
+    simulatePlan(state, house, 'freeze', guard),
+  ];
+  if (state) planCache.set(state, { key, plans });
+  return plans;
+}
+
+export function computeWinBlankSteal(state, planQuality) {
+  const house = readHouse(state);
+  const hammer = (state && state.hammer) || 'bach';
+  const thrower = (state && state.thrower) || otherTeam(hammer);
+  const end = Math.max(1, (state && state.end) || 1);
+  const thrown = (state && state.stonesThrown) || 0;
+  const rocksLeft = Math.max(0, SHEET.rocksPerEnd - thrown);
+  const late = Math.min(1, (end - 1) / Math.max(1, SHEET.ends - 1));
+  const own = safeLaneOwnership(state);
+  const hammerLane = own[hammer] || 0;
+  const stealLane = own[otherTeam(hammer)] || 0;
+  // Lying shot rock is worth more as the end and the match run out.
+  const lyingWeight = 14 + late * 16 + (1 - rocksLeft / SHEET.rocksPerEnd) * 14;
+  let hammerScore = 34 + late * 4;
+  let stealScore = 20;
+  let blankScore = 30 - late * 8 - (1 - rocksLeft / SHEET.rocksPerEnd) * 10;
+  if (house.bestTeam === hammer) {
+    hammerScore += lyingWeight * closeness(house.bestMeters);
+    hammerScore += Math.max(0, house.lying[hammer] - 1) * 6;
+    blankScore -= 9;
+  } else if (house.bestTeam) {
+    stealScore += lyingWeight * closeness(house.bestMeters);
+    stealScore += Math.max(0, house.lying[otherTeam(hammer)] - 1) * 6;
+    blankScore -= 9;
+  } else {
+    blankScore += 12;
+  }
+  // Whoever owns the remembered lanes owns the approach lines.
+  hammerScore += (hammerLane - stealLane) * 9 + own.depth * hammerLane * 1.6;
+  stealScore += (stealLane - hammerLane) * 9 + own.depth * stealLane * 1.6;
+  // Last rock with hammer is the classic scoring edge; without it, steal pressure rises.
+  if (rocksLeft <= 1) {
+    if (thrower === hammer) hammerScore += 10;
+    else stealScore += 7;
+  }
+  const quality = clamp(planQuality || 0, -1, 1);
+  if (quality) {
+    if (thrower === hammer) hammerScore += quality * 13;
+    else stealScore += quality * 13;
+    blankScore -= Math.abs(quality) * 4;
+  }
+  const total = Math.max(1, hammerScore + blankScore + stealScore);
+  let winPct = Math.round((hammerScore / total) * 100);
+  let stealPct = Math.round((stealScore / total) * 100);
+  let blankPct = 100 - winPct - stealPct;
+  if (blankPct < 2) {
+    blankPct = 2;
+    if (winPct >= stealPct) winPct = 100 - blankPct - stealPct;
+    else stealPct = 100 - blankPct - winPct;
+  }
+  return {
+    winPct,
+    blankPct,
+    stealPct,
+    hammer,
+    thrower,
+    lyingTeam: house.bestTeam,
+    lyingMeters: house.bestMeters,
+    laneOwnership: own,
+    end,
+    rocksLeft,
+  };
+}
 
 export const CALLS = [
   { id: 'draw', name: 'Draw', weight: 0.39, aimY: 0, spin: 1, plan: 'Draw the four-foot', skip: 'Draw the four-foot' },
@@ -13,17 +95,6 @@ export const CALLS = [
   { id: 'raise', name: 'Raise', weight: 0.48, aimY: 0.08, spin: 1, plan: 'Promote the guard', skip: 'Raise into the house' },
   { id: 'come', name: 'Come-around', weight: 0.27, aimY: 1.1, spin: -1, plan: 'Curl around the guard', skip: 'Come-around to button' },
 ];
-
-const BASE_ODDS = {
-  draw: [22, 64],
-  guard: [16, 51],
-  freeze: [33, 58],
-  takeout: [29, 55],
-  hitroll: [41, 48],
-  double: [48, 46],
-  raise: [36, 53],
-  come: [24, 71],
-};
 
 export function callById(id) {
   for (let i = 0; i < CALLS.length; i++) if (CALLS[i].id === id) return CALLS[i];
@@ -45,29 +116,52 @@ export function applyForecastCall(state, id) {
 }
 
 export function callOdds(state, call) {
-  const base = BASE_ODDS[call.id] || [30, 50];
-  const rows = (state && state.endScores) || [];
-  let hong = state && state.totals ? state.totals.hong : 0;
-  let bach = state && state.totals ? state.totals.bach : 0;
-  if (!hong && !bach) {
-    for (let i = 0; i < rows.length; i++) {
-      hong += rows[i].hong || 0;
-      bach += rows[i].bach || 0;
-    }
+  // Dynamic, house-read odds: no static table. The call is priced against the
+  // stones actually lying, the hammer, the end, and who owns the lacquer lanes.
+  const house = readHouse(state);
+  const thrower = (state && state.thrower) || 'hong';
+  const opp = otherTeam(thrower);
+  const own = safeLaneOwnership(state);
+  const odds = computeWinBlankSteal(state, 0);
+  const throwerWin = thrower === odds.hammer ? odds.winPct : odds.stealPct;
+  let win = throwerWin;
+  let risk = 100 - throwerWin;
+  const oppShot = house.bestTeam === opp;
+  const myShot = house.bestTeam === thrower;
+  if (call.id === 'takeout' || call.id === 'double' || call.id === 'hitroll') {
+    win += oppShot ? 12 : -14;
+    risk += call.weight * 26 + (house.guards[thrower] ? 4 : 0);
+  } else if (call.id === 'freeze') {
+    win += oppShot && house.bestMeters < 0.8 ? 13 : oppShot ? 4 : -8;
+    risk += 16;
+  } else if (call.id === 'come') {
+    win += house.guards[opp] ? 11 : house.guards[thrower] ? 5 : -4;
+    risk += 20 - (own[thrower] || 0) * 12;
+  } else if (call.id === 'guard') {
+    win += myShot ? 9 : oppShot ? -5 : 3;
+    risk += 8;
+  } else if (call.id === 'raise') {
+    win += house.guards[thrower] ? 10 : -12;
+    risk += 18;
+  } else {
+    win += myShot ? 4 : oppShot ? -3 : 7;
+    risk += 13 - (own[thrower] || 0) * 8;
   }
-  const featured = state && state.end >= SHEET.ends && hong === bach && state.hammer === 'hong' && call.id === 'come';
-  if (featured) return { risk: base[0], win: base[1] };
-  const shift = ((state && state.end) || 1) * 2 + call.name.length;
-  const nudge = (shift % 5) - 2;
+  win += ((own[thrower] || 0) - (own[opp] || 0)) * 7;
   return {
-    risk: clamp(base[0] + nudge, 9, 74),
-    win: clamp(base[1] - nudge, 18, 86),
+    risk: Math.round(clamp(risk, 6, 82)),
+    win: Math.round(clamp(win, 8, 92)),
+    winPct: odds.winPct,
+    blankPct: odds.blankPct,
+    stealPct: odds.stealPct,
   };
 }
 
 export function skipConfidence(state) {
+  const profile = rivalProfile(state && state.personality);
+  if (profile && profile.accuracy != null) return Math.round(clamp(profile.accuracy, 0.3, 0.98) * 100);
   const id = state && state.personality;
-  if (id === 'vang') return 81;
+  if (id === 'vang' || id === 'lan') return 81;
   if (id === 'khoi') return 74;
   return 86;
 }
@@ -90,14 +184,17 @@ export function rivalCallPhrase(kind) {
   if (kind === 'hack') return 'takeout';
   if (kind === 'freeze') return 'freeze to button';
   if (kind === 'draw') return 'draw to button';
+  if (kind === 'guard') return 'guard the lane';
   return kind || 'draw';
 }
 
 export function rivalIntent(state) {
   const guards = countGuards(state);
   const name = rivalName(state);
+  const read = state && state.rivalRead;
   let plan = 'open house';
   if (state && state.rivalCall) plan = state.rivalCall;
+  else if (read && read.confidence >= 0.6 && read.counterPlan) plan = read.counterPlan;
   else if (guards >= 2) plan = 'guarded center';
   else if (guards === 1) plan = 'play the guard';
   return { name, plan, guards, team: TEAMS.bach.name };
@@ -145,45 +242,9 @@ export function topCalls(state, count) {
   return out.slice(0, need);
 }
 
-function rivalName(state) {
-  const own = state && state.personality;
-  if (own === 'khoi') return 'MAI';
-  if (own === 'vang') return 'KHÓI';
-  return 'KHÓI';
-}
-
-function skipRecord(id) {
-  for (let i = 0; i < SKIPS.length; i++) {
-    if (SKIPS[i].id === id) {
-      return { short: SKIPS[i].name.replace('Skip ', '').toUpperCase() };
-    }
-  }
-  return { short: 'MAI' };
-}
-
-function countGuards(state) {
-  const front = SHEET.teeX - SHEET.houseR;
-  const stones = (state && state.stones) || [];
-  let n = 0;
-  for (let i = 0; i < stones.length; i++) {
-    const stone = stones[i];
-    if (!stone.alive || stone.moving) continue;
-    if (stone.x < SHEET.hogX || stone.x > front) continue;
-    const fromTee = Math.hypot(stone.x - SHEET.teeX, stone.y);
-    if (fromTee > SHEET.houseR + stone.r * 0.2) n += 1;
-  }
-  return n;
-}
-
-function clamp(value, lo, hi) {
-  return Math.max(lo, Math.min(hi, value));
-}
-
 export function teamShort(id) {
   return (TEAMS[id] && TEAMS[id].short) || id;
 }
-
-const LOG_TEAM = { hong: 'Hồng Hạc', bach: 'Bạch Ngọc' };
 
 export function restingPlace(stone) {
   if (!stone || !stone.alive) return stone && stone.out === 'hog' ? 'hogged' : 'out';
@@ -242,6 +303,302 @@ export function formatShotLog(entry) {
   return `${entry.tag}: ${team} ${entry.call} · ${sweep} · curled ${entry.curl.toFixed(1)}m · ${entry.where}`;
 }
 
+export function visibleShotLog(state) {
+  const hist = (state && state.shotLog) || [];
+  const live = liveShotEntry(state);
+  if (!live) return hist.slice(-3);
+  return hist.slice(-2).concat(live);
+}
+
+function simulatePlan(state, house, callId, guard) {
+  const call = callById(callId);
+  const thrower = (state && state.thrower) || 'hong';
+  const opp = otherTeam(thrower);
+  const shotRock = house.bestTeam === opp ? house.bestStone : house.oppBestStone;
+  let aimY = call.aimY;
+  let weight = call.weight;
+  let spin = call.spin;
+  let sweep = 0;
+  // Plan weights ride the hall profile: the same draw is a different gauge
+  // reading on fast Hà Nội ice than on heavy Đà Lạt frost.
+  const zones = weightZoneBounds(state && (state.hall || state.hallId), state && state.end);
+  if (callId === 'takeout' && shotRock) {
+    spin = shotRock.y >= 0 ? 1 : -1;
+    aimY = shotRock.y - spin * 0.5;
+    weight = clamp(zones.take + 0.28, 0.3, 0.97);
+  } else if (callId === 'freeze' && shotRock) {
+    spin = shotRock.y >= 0 ? 1 : -1;
+    aimY = shotRock.y - spin * 0.72;
+    weight = clamp(zones.draw + 0.01, 0.12, 0.9);
+    sweep = 0.15;
+  } else if (callId === 'come' && guard) {
+    aimY = guard.y + (guard.y >= 0 ? 1.05 : -1.05);
+    spin = guard.y >= 0 ? -1 : 1;
+    weight = clamp(zones.draw - 0.04, 0.1, 0.9);
+    sweep = 0.45;
+  } else if (callId === 'draw') {
+    aimY = house.bestTeam === opp && shotRock ? -shotRock.y * 0.6 - 0.35 : -0.55;
+    spin = 1;
+    weight = clamp(zones.draw + 0.05, 0.12, 0.92);
+    sweep = 0.35;
+  }
+  // Search a small weight window on the real ice (lanes + hall + pebble) and
+  // keep the best simulated outcome, the way a skip calls weight off the sheet.
+  const offsets = callId === 'takeout' ? [-0.03, 0, 0.04] : [-0.05, -0.025, 0, 0.025];
+  let path = null;
+  let stop = null;
+  let stopMeters = Infinity;
+  let removes = 0;
+  let bestScore = -Infinity;
+  for (let o = 0; o < offsets.length; o++) {
+    const trialWeight = clamp(weight + offsets[o], 0.08, 0.97);
+    const trialPath = predictShotTrajectory({
+      x: SHEET.hackX,
+      y: 0,
+      aimY,
+      weight: trialWeight,
+      spin,
+      sweep,
+      lanes: state && state.lanes,
+      hall: state && (state.hall || state.hallId),
+      end: state && state.end,
+      broomStyle: state && state.broomStyle,
+      broomStyleId: state && state.broomStyleId,
+    });
+    const trialStop = trialPath[trialPath.length - 1] || { x: SHEET.hackX, y: 0, speed: 0 };
+    const trialMeters = Math.hypot(trialStop.x - SHEET.teeX, trialStop.y);
+    const trialRemoves = countRemoves(state, trialPath, opp);
+    const score = callId === 'takeout'
+      ? trialRemoves * 3 - trialMeters * 0.2
+      : -trialMeters + trialRemoves * 0.4;
+    if (score > bestScore) {
+      bestScore = score;
+      path = trialPath;
+      stop = trialStop;
+      stopMeters = trialMeters;
+      removes = trialRemoves;
+      weight = trialWeight;
+    }
+  }
+  const hogRisk = stop.x < SHEET.hogX
+    ? Math.round(clamp(55 + (SHEET.hogX - stop.x) * 18, 55, 96))
+    : Math.round(clamp(16 - (stop.x - SHEET.hogX) * 2.2 - weight * 8, 2, 18));
+  const lying = lyingAfter(state, house, thrower, stop, removes);
+  const quality = planQuality(callId, stopMeters, removes, hogRisk, stop);
+  const odds = computeWinBlankSteal(state, quality);
+  return {
+    id: callId,
+    name: planName(callId),
+    callId,
+    aimY,
+    weight,
+    spin,
+    sweep,
+    stopX: stop.x,
+    stopY: stop.y,
+    stopCm: Math.round(stopMeters * 100),
+    removes,
+    hogRisk,
+    lying,
+    winPct: odds.winPct,
+    blankPct: odds.blankPct,
+    stealPct: odds.stealPct,
+    grade: gradeFor(quality, stopMeters, removes),
+    path,
+  };
+}
+
+function planName(callId) {
+  if (callId === 'come') return 'Come-around to button';
+  if (callId === 'draw') return 'Draw to button';
+  if (callId === 'takeout') return 'Takeout shot';
+  if (callId === 'freeze') return 'Freeze on shot';
+  return callById(callId).plan;
+}
+
+function planQuality(callId, stopMeters, removes, hogRisk, stop) {
+  let q = 0;
+  if (callId === 'takeout') q = removes * 0.55 - (stop.x > SHEET.backBoard - 0.4 ? 0.25 : 0);
+  else if (callId === 'freeze') q = clamp(1 - stopMeters / 1.4, -0.4, 0.9);
+  else q = clamp(1 - stopMeters / 1.8, -0.5, 1);
+  q -= hogRisk / 220;
+  return clamp(q, -1, 1);
+}
+
+function gradeFor(quality, stopMeters, removes) {
+  if (quality >= 0.78 || (removes >= 2 && quality >= 0.5)) return 'S';
+  if (quality >= 0.52 || stopMeters <= 0.35) return 'A';
+  if (quality >= 0.18 || stopMeters <= SHEET.houseR) return 'B';
+  return 'C';
+}
+
+function countRemoves(state, path, opp) {
+  const stones = (state && state.stones) || [];
+  let removes = 0;
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone.moving || stone.team !== opp) continue;
+    let closest = Infinity;
+    let speedAt = 0;
+    for (let p = 0; p < path.length; p++) {
+      const d = Math.hypot(path[p].x - stone.x, path[p].y - stone.y);
+      if (d < closest) {
+        closest = d;
+        speedAt = path[p].speed || 0;
+      }
+    }
+    if (closest <= SHEET.stoneR * 1.7 && speedAt >= 0.85) removes += 1;
+  }
+  return removes;
+}
+
+function lyingAfter(state, house, thrower, stop, removes) {
+  const opp = otherTeam(thrower);
+  let mine = house.lying[thrower] || 0;
+  const stopMeters = Math.hypot(stop.x - SHEET.teeX, stop.y);
+  if (stopMeters <= SHEET.houseR && stop.x >= SHEET.hogX) mine += 1;
+  const theirs = Math.max(0, (house.lying[opp] || 0) - removes);
+  if (house.bestTeam === thrower || stopMeters < house.bestMeters) return mine;
+  return theirs ? -theirs : mine;
+}
+
+function readHouse(state) {
+  const stones = (state && state.stones) || [];
+  const thrower = (state && state.thrower) || 'hong';
+  const opp = otherTeam(thrower);
+  const measured = [];
+  const guards = { hong: 0, bach: 0 };
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone.moving) continue;
+    const meters = Math.hypot(stone.x - SHEET.teeX, stone.y);
+    if (meters <= SHEET.houseR + (stone.r || SHEET.stoneR) * 0.92) {
+      measured.push({ stone, team: stone.team, meters });
+    } else if (stone.x >= SHEET.hogX && stone.x <= SHEET.teeX - SHEET.houseR + 0.1) {
+      guards[stone.team] = (guards[stone.team] || 0) + 1;
+    }
+  }
+  measured.sort((a, b) => a.meters - b.meters);
+  const lying = { hong: 0, bach: 0 };
+  if (measured.length) {
+    const team = measured[0].team;
+    for (let i = 0; i < measured.length; i++) {
+      if (measured[i].team !== team) break;
+      lying[team] += 1;
+    }
+  }
+  let oppBestStone = null;
+  let oppBestMeters = Infinity;
+  for (let i = 0; i < measured.length; i++) {
+    if (measured[i].team === opp && measured[i].meters < oppBestMeters) {
+      oppBestMeters = measured[i].meters;
+      oppBestStone = measured[i].stone;
+    }
+  }
+  return {
+    bestTeam: measured.length ? measured[0].team : null,
+    bestStone: measured.length ? measured[0].stone : null,
+    bestMeters: measured.length ? measured[0].meters : Infinity,
+    oppBestStone,
+    lying,
+    guards,
+  };
+}
+
+function frontGuard(state) {
+  const stones = (state && state.stones) || [];
+  const front = SHEET.teeX - SHEET.houseR;
+  let best = null;
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone.moving) continue;
+    if (stone.x < SHEET.hogX || stone.x > front + 0.15) continue;
+    if (Math.hypot(stone.x - SHEET.teeX, stone.y) <= SHEET.houseR) continue;
+    if (!best || Math.abs(stone.y) < Math.abs(best.y)) best = stone;
+  }
+  return best;
+}
+
+function safeLaneOwnership(state) {
+  try {
+    const own = laneOwnership((state && state.lanes) || []);
+    if (own && typeof own === 'object') {
+      return {
+        hong: clamp(own.hong || 0, 0, 1),
+        bach: clamp(own.bach || 0, 0, 1),
+        depth: clamp(own.depth || 0, 0, 5),
+      };
+    }
+  } catch (err) {
+    void err;
+  }
+  return { hong: 0, bach: 0, depth: 0 };
+}
+
+function closeness(meters) {
+  if (!Number.isFinite(meters)) return 0;
+  return clamp(1 - meters / (SHEET.houseR * 1.15), 0.08, 1);
+}
+
+function planCacheKey(state) {
+  if (!state) return 'empty';
+  const stones = state.stones || [];
+  let key = `${state.end}|${state.stonesThrown}|${state.thrower}|${state.hammer}|${state.hallId || ''}|${state.broomStyleId || ''}|`;
+  for (let i = 0; i < stones.length; i++) {
+    const s = stones[i];
+    key += `${s.id}:${s.team}:${s.alive ? 1 : 0}:${Math.round(s.x * 20)},${Math.round(s.y * 20)};`;
+  }
+  const lanes = state.lanes || [];
+  let laneStrength = 0;
+  for (let i = 0; i < lanes.length; i++) laneStrength += lanes[i].strength != null ? lanes[i].strength : lanes[i].heat || 0;
+  key += `|lanes:${lanes.length}:${Math.round(laneStrength * 20)}`;
+  return key;
+}
+
+function rivalProfile(id) {
+  const list = Array.isArray(RIVAL_SKIPS) ? RIVAL_SKIPS : [];
+  for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  if (id === 'vang') {
+    for (let i = 0; i < list.length; i++) if (list[i].id === 'lan') return list[i];
+  }
+  return null;
+}
+
+function rivalName(state) {
+  const profile = rivalProfile(state && state.personality);
+  if (profile && profile.name) return String(profile.name).replace('Skip ', '').toUpperCase();
+  const own = state && state.personality;
+  if (own === 'khoi') return 'MAI';
+  return 'KHÓI';
+}
+
+function skipRecord(id) {
+  const profile = rivalProfile(id);
+  if (profile && profile.name) {
+    return { short: String(profile.name).replace('Skip ', '').toUpperCase() };
+  }
+  for (let i = 0; i < SKIPS.length; i++) {
+    if (SKIPS[i].id === id) {
+      return { short: SKIPS[i].name.replace('Skip ', '').toUpperCase() };
+    }
+  }
+  return { short: 'MAI' };
+}
+
+function countGuards(state) {
+  const front = SHEET.teeX - SHEET.houseR;
+  const stones = (state && state.stones) || [];
+  let n = 0;
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone.alive || stone.moving) continue;
+    if (stone.x < SHEET.hogX || stone.x > front) continue;
+    const fromTee = Math.hypot(stone.x - SHEET.teeX, stone.y);
+    if (fromTee > SHEET.houseR + stone.r * 0.2) n += 1;
+  }
+  return n;
+}
+
 function liveShotEntry(state) {
   const stone = state && state.delivery;
   if (!stone || !stone.moving) return null;
@@ -256,6 +613,10 @@ function liveShotEntry(state) {
     spin: stone.spin || 1,
     sweep: state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0,
     lanes: state.lanes,
+    hall: state.hall || state.hallId,
+    end: state.end,
+    broomStyle: state.broomStyle,
+    broomStyleId: state.broomStyleId,
   });
   const last = path[path.length - 1];
   if (last) {
@@ -275,9 +636,9 @@ function liveShotEntry(state) {
   };
 }
 
-export function visibleShotLog(state) {
-  const hist = (state && state.shotLog) || [];
-  const live = liveShotEntry(state);
-  if (!live) return hist.slice(-3);
-  return hist.slice(-2).concat(live);
+function clamp(value, lo, hi) {
+  return Math.max(lo, Math.min(hi, value));
 }
+
+const LOG_TEAM = { hong: 'Hồng Hạc', bach: 'Bạch Ngọc' };
+const planCache = new WeakMap();

@@ -1,6 +1,106 @@
-/** Free Guard Zone, the button count, hammer, and the measure. */
+/** End objectives, live shot grades, Free Guard Zone, the button count, hammer, the measure. */
 
 import { SHEET, otherTeam } from './config.js';
+import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes.js';
+
+export function evaluateEndObjective(state, objectiveId) {
+  const end = (state && state.end) || 1;
+  const objective = END_OBJECTIVES.find((o) => o.id === objectiveId)
+    || END_OBJECTIVES[(end - 1) % END_OBJECTIVES.length];
+  const stones = (state && state.stones) || [];
+  const team = (state && state.human) || 'hong';
+  const rival = otherTeam(team);
+  const scored = scoreEnd(stones);
+  const ownGuards = stones.filter((s) => s.alive && s.team === team && isFreeGuard(s));
+  const centreGuard = ownGuards.some((s) => Math.abs(s.y) <= 0.45);
+  const thrown = (state && state.stonesThrown) || 0;
+  let met = false;
+  let progress = '';
+  switch (objective.id) {
+    case 'centre-guard':
+      met = centreGuard && thrown >= 6;
+      progress = centreGuard ? `centre guard standing, stone ${Math.min(thrown, 6)}/6` : 'no centre guard yet';
+      break;
+    case 'knot-ride': {
+      const knots = findLacquerKnots((state && state.lanes) || []);
+      const rode = ((state && state.stats && state.stats.knotRidesThisEnd) || 0) >= 1;
+      met = rode && stones.some((s) => s.alive && s.team === team && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.ring4);
+      progress = knots.length ? `${knots.length} knot(s) braided` : 'braid a Gold-Jade Knot first';
+      break;
+    }
+    case 'steal':
+      met = state && state.hammer === rival && scored.team === team && scored.points >= 1;
+      progress = met ? `stealing ${scored.points}` : 'score without the hammer';
+      break;
+    case 'score-two':
+      met = state && state.hammer === team && scored.team === team && scored.points >= 2;
+      progress = scored.team === team ? `lying ${scored.points}` : 'build a two with hammer';
+      break;
+    case 'blank-keep-hammer':
+      met = scored.blank && thrown >= 14;
+      progress = scored.blank ? 'house empty, hammer safe' : 'clear the house to blank';
+      break;
+    case 'guard-wall':
+      met = ownGuards.length >= 2;
+      progress = `${ownGuards.length}/2 guards standing`;
+      break;
+    case 'four-foot':
+      met = stones.some((s) => s.alive && s.team === team && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.ring4);
+      progress = met ? 'stone in the 4-foot' : 'draw into the 4-foot';
+      break;
+    default:
+      met = scored.team === team && scored.points >= 1;
+      progress = met ? `lying ${scored.points}` : 'lie shot rock';
+      break;
+  }
+  return { id: objective.id, text: objective.text, team, met, progress };
+}
+
+export function gradeShot(beforeStones, afterStones, callId, team) {
+  const before = (beforeStones || []).filter((s) => s && s.alive !== false);
+  const after = (afterStones || []).filter((s) => s && s.alive !== false);
+  const rival = otherTeam(team || 'hong');
+  const removed = before.filter((s) => s.team === rival && !after.some((a) => a.id === s.id)).length;
+  const own = after.filter((s) => s.team === (team || 'hong'));
+  const measured = measureButtonDistances(after.map((s) => ({ ...s, alive: true, r: s.r || SHEET.stoneR })));
+  const bestOwn = measured.find((m) => m.team === (team || 'hong'));
+  const bestCm = bestOwn ? bestOwn.meters * 100 : 999;
+  const lying = scoreEnd(after.map((s) => ({ ...s, alive: true, r: s.r || SHEET.stoneR })));
+  const guards = own.filter((s) => isFreeGuard({ ...s, alive: true, r: s.r || SHEET.stoneR }));
+  const centreGuard = guards.some((s) => Math.abs(s.y) <= 0.45);
+  const call = String(callId || 'draw').toLowerCase();
+  if (call.includes('double')) return removed >= 2 ? 'S' : removed === 1 ? 'B' : 'C';
+  if (call.includes('take') || call.includes('hit') || call.includes('peel')) {
+    if (removed >= 2) return 'S';
+    if (removed === 1 && bestOwn && bestOwn.inHouse) return 'A';
+    if (removed === 1) return 'B';
+    return 'C';
+  }
+  if (call.includes('guard')) return centreGuard ? 'A' : guards.length ? 'B' : 'C';
+  if (call.includes('freeze')) {
+    const rivalStones = after.filter((s) => s.team === rival);
+    let gap = 999;
+    for (const o of own) for (const r of rivalStones) {
+      gap = Math.min(gap, (Math.hypot(o.x - r.x, o.y - r.y) - 2 * SHEET.stoneR) * 100);
+    }
+    return gap <= 10 ? 'S' : gap <= 25 ? 'A' : gap <= 60 ? 'B' : 'C';
+  }
+  if (bestCm <= 15 && lying.team === (team || 'hong')) return 'S';
+  if (bestCm <= 45 && lying.team === (team || 'hong')) return 'A';
+  if (bestOwn && bestOwn.inHouse) return 'B';
+  return 'C';
+}
+
+export const END_OBJECTIVES = [
+  { id: 'centre-guard', text: 'Hold a centre guard through Stone 6' },
+  { id: 'score-two', text: 'Score 2+ with hammer' },
+  { id: 'knot-ride', text: 'Ride a Gold-Jade Knot into the 4-foot' },
+  { id: 'steal', text: 'Steal without hammer' },
+  { id: 'guard-wall', text: 'Stand 2 guards in front of the house' },
+  { id: 'four-foot', text: 'Draw into the 4-foot' },
+  { id: 'blank-keep-hammer', text: 'Blank the end, keep the hammer' },
+  { id: 'lie-shot', text: 'Finish lying shot rock' },
+];
 
 export function shotRock(stones) {
   const measured = measureButtonDistances(stones);
@@ -78,7 +178,7 @@ export function advanceEndAndHammer(state, result) {
   state.totals = totalsOf(state.endScores);
   state.end += 1;
   state.stones = [];
-  state.lanes = [];
+  state.lanes = ageLacquerLanes(state.lanes || []);
   state.stonesThrown = 0;
   state.trails = [];
   state.activeTrail = null;

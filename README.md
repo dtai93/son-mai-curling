@@ -1,6 +1,15 @@
-# Sơn Mài Curling — Cửu Long Ice Hall
+# Sơn Mài Curling — Living Lacquer Ice
 
-Sơn Mài Curling is a top-down curling match at Cửu Long Ice Hall. Real curl and sweep physics, eight shot calls, a skip-AI forecast, lacquer memory lanes, hammer and last-stone tactics, and the five-rock Free Guard Zone. Hồng Hạc (cinnabar) meets Bạch Ngọc (jade and ivory) for eight ends, inside a black and oxblood lacquer cabinet with gold-leaf trim. The Lacquer Cup is the club prize.
+**Sơn Mài Curling — Sweep Gold-Leaf Lanes, Braid Gold-Jade Knots, Outsmart 8 Adaptive Skips Across 4 Vietnamese Lacquer Halls.**
+
+- **8 rival skips** — Mai, Lan, Khôi, Bình, Tùng, Ngọc, Hùng and Sơn, each with their own accuracy, aggression, guard bias, sweep power and lane-riding style; the rival reads your habits and counters your dominant turn.
+- **4 lacquer halls, 4 ice profiles** — Cửu Long (balanced), Hà Nội Red Pavilion (fast, late curl), Đà Lạt Pine Sheet (heavy frost, sweep hard) and Huế Imperial Rink (swingy double-curl).
+- **Living Lacquer Memory** — every stone polishes a gold-leaf or jade lane that persists up to 5 ends; where the two colours cross they braid a Gold-Jade Knot, the fastest ice on the sheet. Resurface twice a match (R) to wipe the memory clean.
+- **3 broom rigs** — Gold-Leaf Hair, Bamboo Power and Jade Feather, with sweeper stamina and broom heat that reward timed sweep bursts.
+- **12 Tactical Trials, 36★** — from First Draw to the Imperial Last Stone, plus **18 Lacquer Feats** to earn.
+- **Physics-simulated 3-plan forecast** — every plan card is a real simulated delivery on the remembered ice, with live win / blank / steal odds, end objectives and S/A/B/C shot grades.
+- **Real curling underneath** — eight shot calls, hammer and last-stone tactics, the five-rock Free Guard Zone, an 8-skip Lacquer Cup ladder across all four halls, hotseat and quick modes.
+- **Offline, zero libraries** — synthesized WebAudio granite, broom and gong; no build step, no network.
 
 [![bounty](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/b/best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/rank.svg)](https://make.fun/b/best-curling-game-20261228-2125)
@@ -8,7 +17,7 @@ Sơn Mài Curling is a top-down curling match at Cửu Long Ice Hall. Real curl 
 
 ## Play
 
-The sheet runs from the hack on the left to the house on the right. Call a line with the mouse, set the weight, choose in-turn or out-turn, and deliver. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases.
+The sheet runs from the hack on the left to the house on the right. Call a line with the mouse, set the weight, choose in-turn or out-turn, and deliver. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases. Every delivery also polishes a lacquer lane into the pebble — ride your own gold, steal their jade, or resurface it all away.
 
 ```
 node serve.ts
@@ -21,22 +30,23 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 - Mouse on the ice sets the line. The hack stone, Enter, or DELIVER throws.
 - Wheel, Up, and Down change weight. 1 Guard, 2 Draw, 3 Hack, 4 Peel.
 - Left and Right nudge the line. Q, or the turn buttons, flips in-turn and out-turn.
-- Space, or holding the mouse on the ice, sweeps your stone.
-- M measures the house. R replays the last shot. N, or NEXT END, scores the end and moves the hammer.
-- MODE cycles versus the skip, a local two-player rink, and the Lacquer Cup. SKIP cycles Mai, Khói, and Vàng.
+- Space, or holding the mouse on the ice, sweeps your stone — watch stamina and broom heat.
+- R resurfaces the ice (2 per match), wiping all lacquer lanes and knots.
+- M measures the house. N, or NEXT END, scores the end and moves the hammer.
+- MODE cycles the Lacquer Cup, Tactical Trials, quick match and local hotseat. SKIP cycles the 8 rival skips; pick your broom rig and hall before the match.
 
-## The hall
+## The halls
 
-- Stones curl as they die, and an out-turn bites harder than an in-turn. Draws, guards, hacks, and peels all travel a different distance.
+- Stones curl as they die, and an out-turn bites harder than an in-turn. Draws, guards, hacks, and peels all travel a different distance — and every hall's ice speed and curl factor bends them again.
+- Lacquer lanes age each end and fade over five ends. A Gold-Jade Knot drags less and curls harder than any single lane.
 - The Free Guard Zone holds for the first five rocks. A takeout that clears an opponent guard there is put back, and the shooter comes off.
 - The team that does not score takes the hammer. A blank end leaves it where it is. Eight ends, and an extra end if the hall is level.
-- Three skips share one sheet and disagree about it. Mai draws. Khói peels. Vàng plays the hammer.
-- The Lacquer Cup is three matches: Opening, Semi-Final, Final.
+- Eight skips share four sheets and disagree about all of them. Mai draws. Khôi peels. Sơn rides knots. The Lacquer Cup ladder climbs through all eight, two matches per hall, to the Imperial Final in Huế.
 - Shot Replay runs the last stone back along the granite, not a video.
 
 ## Shot frames
 
-- `?shot=sweep&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone, curved sweep ribbon, lacquer lanes, shot log.
-- `?shot=aim&seed=1` — strict top-down full sheet, both hog lines, hack, thrower, house callout, eight-call forecast.
-- `?shot=takeout&seed=1` — zoomed house double takeout, shockwave, ice shards, and the callout.
-- `?shot=summary&seed=1` — Lacquer Cup final: Hồng Hạc wins 6–5, eight-end line, and the trophy card.
+- `?shot=sweep&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone come-around, brush swath behind the stone, gold and jade lanes braiding a knot.
+- `?shot=aim&seed=1` — full sheet aim with the physics-simulated 3-plan deck and the rival's read on you.
+- `?shot=takeout&seed=1` — zoomed house double takeout replay, Trial 5/12, before-ghosts and impact marks.
+- `?shot=summary&seed=1` — Lacquer Cup final: the 8-skip ladder across 4 halls, feats and trial stars.
