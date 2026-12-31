@@ -1,33 +1,59 @@
-/** Human-scale lacquer players: 3/4 top-down canvas sprites, no assets.
+/** Broadcast-style lacquer players: slim elongated people seen from an
+ * overhead TV camera with a slight 3/4 tilt, no assets.
  *
- * SIZE RULE (v6.2 F1): shoulder width = 2.0 x stone diameter, so on the
- * cover (62 px stones) shoulders span 124 px and the whole sweeper box
- * short side is >= 2.1 stone diameters. Same world scale every screen:
- * pass the screen stone diameter and the figure follows.
+ * SIZE RULE (v6.3 P1, fix2): shoulder width = 1.60 x stone diameter
+ * (the spec minimum; cover: 99 px for 62 px stones). Local sprite
+ * space faces +x and is designed at stoneD = 62 px, so 1 local unit
+ * = 1 cover px and every other screen scales by u = stoneD / 62.
+ * Proportions in local units (S = shoulder = 99.2):
+ *   torso shoulder-line to hips 159 = 1.60 S (elongated, not a disc)
+ *   head diameter 34 = 0.34 S; nón-lá cap 68 across = 0.69 S (<= 0.9 S)
+ *   legs bent in a compact stride (front leg segment sum ~142,
+ *     approaching torso length); projected sweeper body ~250 long,
+ *     standing skip ~176 (legs foreshortened under the hips, the
+ *     only footprint that is upright-vertical beside the house yet
+ *     fully inside the ice with its centre outside the ring)
+ *   broom handle grip-end to head centre 218 = 2.2 S, rectangular
+ *     54 x 18 head; sweeper head angled 40 deg across the path
+ *     (resolveBroom clamps any caller angle into 35-45 deg).
  *
- * Sprite API (all return the drawn box { l, t, r, b, kind, stoneD,
- * shoulderW }; kind is 'figure-sweeper' | 'figure-skip' |
- * 'figure-thrower' | 'figure-portrait'):
- *   drawSweeper(ctx, x, y, opts)      broom on the ice ahead, sine stroke,
- *                                     motion arcs + ice dust
+ * Sprite API (draw* return the BODY box { l, t, r, b, kind, stoneD,
+ * shoulderW, body, broomBox, shoulderBox, broomHead }; kind is
+ * 'figure-sweeper' |
+ * 'figure-skip' | 'figure-thrower' | 'figure-portrait'):
+ *   drawSweeper(ctx, x, y, opts)      both hands on the shaft, stride
  *   drawSkip(ctx, x, y, opts)         broom head on the target spot,
  *                                     free arm pointing the line
- *   drawThrower(ctx, x, y, opts)      slide pose (opts.pose 'setup' for
- *                                     the hack crouch), arm extended
+ *   drawThrower(ctx, x, y, opts)      slide pose (opts.pose 'setup'
+ *                                     for the hack crouch)
  *   drawSkipPortrait(ctx, x, y, opts) big bust for cup cards
- *   playerBox(kind, x, y, opts)       same box without drawing
+ *   playerBox(kind, x, y, opts)       same body box without drawing
+ * The anchor (x, y) is the torso centre; a sweeper body extends
+ * roughly 172 local units behind it (trailing foot) and 78 ahead
+ * (head/cap), +-54 across (shoulders and stride knees); the standing
+ * skip extends 128 behind and 48 ahead, +-50 across. The broom head is NOT
+ * folded into the body box: it travels separately as box.broomBox
+ * with kind 'figure-<role>-broom-head', and the shoulder line as
+ * box.shoulderBox with kind 'figure-<role>-shoulder' (long side =
+ * shoulder width = 1.60 x stoneD). draw* record the broom-head and
+ * shoulder boxes through layout-log noteBox themselves (callers /
+ * painters note the body box), so cover/aim/replay all log body,
+ * broom head and shoulder as separate boxes, one of each per
+ * figure: the v6.3 recording contract tools/shots-check.mjs gates.
+ * layout-log noteBox also preserves numeric shoulderW / stoneD on
+ * every recorded box.
  * opts: { team: 'hong'|'bach', stoneD (px; or scale = multiplier on a
  * 62 px stone), angle (facing, rad, 0 = toward house), phase (sweep
  * animation), side (+1/-1, which side of the stone), broomAt: [x, y]
  * absolute broom-head centre (skip alias: target), broomAngle, broom:
  * false to omit, cap: 'nonla'|'headband'|'none', width (portrait) }.
- * Hồng Hạc: red-lacquer jacket, gold trim, nón-lá cap with red band.
- * Bạch Ngọc: jade/teal jacket, gold trim, headband with ribbon tails.
+ * Hồng Hạc: red-lacquer jacket, gold trim, small nón-lá cap.
+ * Bạch Ngọc: jade jacket, gold trim, headband. Black pants both.
+ * Flat two-tone shading, one soft drop shadow, no outline blobs.
  *
  * Scene painters (existing signatures kept): paintSweepers, paintSkip
  * (draws the HURRY HARD! speech bubble from the skip), paintThrower,
- * reserveSweepers, paintAimLine, paintCrowd. Painters record player
- * boxes through layout-log noteBox with the kinds above.
+ * reserveSweepers, paintAimLine, paintCrowd.
  */
 
 import { PALETTE, SHEET } from './config.js';
@@ -35,7 +61,13 @@ import { noteBox, noteLabel, notePath } from './layout-log.js';
 import { drawnRadius, fullPoly, paintGhost } from './render-stones.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 
-export const PLAYER_SHOULDER_RATIO = 2.0;
+export const PLAYER_SHOULDER_RATIO = 1.60; // spec minimum, fix2
+export const PLAYER_TORSO_RATIO = 1.60; // torso length / shoulder width
+export const PLAYER_BROOM_RATIO = 2.2; // handle length / shoulder width
+export const PLAYER_CAP_RATIO = 0.69; // nón-lá diameter / shoulder width
+const SHOULDER_W = PLAYER_SHOULDER_RATIO * 62; // 99.2 local units
+const BROOM_HANDLE = PLAYER_BROOM_RATIO * SHOULDER_W; // 218 local units
+const BROOM_HEAD = { w: 54, h: 18 }; // rectangular brush head, local units
 
 /** Sweeper beside the stone: stride stance, both hands on the shaft,
  * broom head working the ice ahead with motion arcs and ice dust. */
@@ -233,33 +265,56 @@ export function drawSkipPortrait(ctx, x, y, opts) {
   return box;
 }
 
-/** Box a sprite will occupy, without drawing (layout gates, reserving). */
+/** Body box a sprite will occupy, without drawing (layout gates,
+ * reserving). The broom head is reported separately as box.broomBox
+ * (kind 'figure-<role>-broom-head') and the shoulder line as
+ * box.shoulderBox (kind 'figure-<role>-shoulder', long side =
+ * shoulder width) instead of being unioned in, so gates
+ * can test body and broom head against stones/path independently.
+ * The body box covers torso, legs, head and the free/throwing arm;
+ * hands gripping the shaft ride with the broom assembly (growing the
+ * AABB by them would claim empty ice toward the stones). Pure:
+ * records nothing. */
 export function playerBox(kind, x, y, opts) {
   const o = normOpts(opts, kind);
   if (kind === 'portrait') {
     const w = o.width;
     const h = w * 1.12;
-    return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, kind: 'figure-portrait', stoneD: o.D, shoulderW: w * 0.86 };
+    return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, kind: 'figure-portrait', stoneD: o.D, shoulderW: w * 0.86, body: null, broomBox: null, shoulderBox: null, broomHead: null };
   }
   const ext = poseExtents(kind, o);
   let box = rotatedRectBox(x, y, o.angle, ext, o.u);
   const broom = resolveBroom(x, y, kind, o);
+  let broomBox = null;
+  let broomHead = null;
   if (broom) {
-    // Body + broom head only: unioning the diagonal shaft bbox would
-    // claim two empty corners and block every label on the sheet.
-    box = unionBox(box, rotatedRectBox(broom.bx, broom.by, broom.angle, { x0: -34, x1: 34, y0: -16, y1: 16 }, o.u));
+    broomBox = padBox(
+      rotatedRectBox(broom.bx, broom.by, broom.angle,
+        { x0: -BROOM_HEAD.w / 2, x1: BROOM_HEAD.w / 2, y0: -BROOM_HEAD.h / 2, y1: BROOM_HEAD.h / 2 }, o.u),
+      2 * o.u);
+    broomBox.kind = `figure-${kind}-broom-head`;
+    broomBox.stoneD = o.D;
+    broomBox.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
+    broomHead = { x: broom.bx, y: broom.by, angle: broom.angle };
   }
-  box = padBox(box, 4 * o.u);
+  box = padBox(box, 1 * o.u);
   box.kind = `figure-${kind}`;
   box.stoneD = o.D;
   box.shoulderW = PLAYER_SHOULDER_RATIO * o.D;
+  box.body = { l: box.l, t: box.t, r: box.r, b: box.b, kind: box.kind, stoneD: o.D, shoulderW: box.shoulderW };
+  box.broomBox = broomBox;
+  box.shoulderBox = shoulderBox(kind, x, y, o);
+  box.broomHead = broomHead;
   return box;
 }
 
-/** Both sweepers bracket the moving stone at human scale, brooms on the
- * ice ahead of the nose. Placement is a scored search: no body part or
- * broom head may cover a stone disc, bodies stay inside the ice and as
- * clear of the house ring as the sheet allows. */
+/** Both sweepers bracket the moving stone, bodies outside a corridor
+ * of +-1.2 stone diameters around the path (body half-width is 54
+ * local units, so the torso centre sits >= 124 local units off the
+ * path line), broom heads on the ice 0.7-1.5 stone diameters ahead of
+ * the stone centre and inside the corridor. Placement is a scored
+ * search: no body part, shaft or broom head may cover a stone disc,
+ * bodies stay inside the ice and clear of the house ring. */
 export function sweeperSpots(cam, state, opts) {
   const stone = state.delivery;
   if (!stone || !stone.alive || (!state.sweeping && !(opts && opts.force))) return null;
@@ -281,32 +336,30 @@ export function sweeperSpots(cam, state, opts) {
   const [hx, hy] = cam.toScreen(SHEET.teeX, 0);
   const hr = SHEET.houseR * cam.ppm;
 
-  // Joint search over body spot and broom-head spot: the broom must stay
-  // within a believable arm reach of the inner shoulder and its shaft
-  // may not cross a stone disc (the guard sits in the lower sweeper's
-  // ice on the cover, so body and broom have to solve together).
+  // Joint search over body spot and broom-head spot: the head must stay
+  // within a believable reach of the shoulders (both hands land on the
+  // 2.2-shoulder handle) and the shaft may not cross a stone disc.
   const pick = (sign) => {
     let best = null;
-    for (const along of [-30, -48, -66, -14, -86]) {
-      for (const off of [108, 118, 100, 130, 144]) {
+    for (const along of [-138, -158, -116, -178, -98]) {
+      for (const off of [132, 144, 124, 158, 174]) {
         const x = sx + (ax * along + px * off * sign) * u;
         const y = sy + (ay * along + py * off * sign) * u;
-        for (const balong of [58, 68, 48, 78]) {
-          for (const blat of [38, 46, 54, 30]) {
+        for (const balong of [64, 54, 76, 44]) {
+          for (const blat of [30, 40, 22, 48]) {
             const broom = [sx + (ax * balong + px * blat * sign) * u, sy + (ay * balong + py * blat * sign) * u];
-            const spot = { x, y, angle, side: sign, u, D, pose: 'sweeper', broom, broomAngle: angle + sign * 1.05 };
+            const spot = { x, y, angle, side: sign, u, D, pose: 'sweeper', broom, broomAngle: angle + sign * 0.7 };
             const broomLocal = screenToLocal(x, y, angle, u, broom[0], broom[1]);
-            const reach = Math.hypot(broomLocal[0] - 16, broomLocal[1] + sign * 38);
+            const reach = Math.hypot(broomLocal[0] - 36, broomLocal[1] + sign * 36);
             const box = spotBox(spot);
             const score =
               discOverlap(spot, discs) * 60 +
               boundsViolation(box, bounds) * 14 +
               houseCornerPenalty(box, hx, hy, hr) * 24 +
-              Math.max(0, reach - 110) * 5 +
-              Math.max(0, 58 - reach) * 2 +
-              Math.hypot(along + 34, off - 112) * 0.5 +
-              Math.hypot(balong - 60, blat - 40) * 0.45 +
-              (blat < 34 ? 12 : 0);
+              Math.max(0, reach - 262) * 5 +
+              Math.max(0, 148 - reach) * 2 +
+              Math.hypot(along + 140, off - 134) * 0.5 +
+              Math.hypot(balong - 62, blat - 32) * 0.45;
             if (!best || score < best.score) best = { spot, score };
           }
         }
@@ -321,16 +374,22 @@ export function sweeperFigureBox(spot) {
   return spotBox(spot);
 }
 
-/** Reserve the sweeper boxes so labels/pills route around the players. */
+/** Reserve the sweeper body + broom-head boxes so labels/pills route
+ * around the players. */
 export function reserveSweepers(cam, state, boxes) {
   const spots = sweeperSpots(cam, state);
   if (!spots || !boxes) return;
-  boxes.push(spotBox(spots.upper));
-  boxes.push(spotBox(spots.lower));
+  for (const spot of [spots.upper, spots.lower]) {
+    const box = spotBodyBox(spot);
+    boxes.push(box);
+    if (box.broomBox) boxes.push(box.broomBox);
+    if (box.shoulderBox) boxes.push(box.shoulderBox);
+  }
 }
 
-/** Draw both sweepers. Returns [upperBox, lowerBox]. The shout lives on
- * the skip now (paintSkip), per v6.2 F2. */
+/** Draw both sweepers. Returns [upperBodyBox, lowerBodyBox] (each with
+ * .broomBox attached; broom-head boxes are noted by drawSweeper, body
+ * boxes noted here). The shout lives on the skip (paintSkip). */
 export function paintSweepers(ctx, cam, state, boxes, opts) {
   const spots = (opts && opts.spots) || sweeperSpots(cam, state, opts);
   if (!spots) return null;
@@ -343,16 +402,18 @@ export function paintSweepers(ctx, cam, state, boxes, opts) {
       broomAt: spot.broom, broomAngle: spot.broomAngle,
     });
     out.push(box);
-    if (boxes) boxes.push(box);
+    if (boxes) { boxes.push(box); if (box.broomBox) boxes.push(box.broomBox); if (box.shoulderBox) boxes.push(box.shoulderBox); }
     noteBox('main', box);
   }
   return out;
 }
 
-/** Skip beside/behind the house at human scale, broom head on a target
- * spot at the ring edge, HURRY HARD! speech bubble from the skip.
- * opts: { x, y, angle, team, stoneD, target: [x, y], shout: bool }.
- * Returns the skip box (bubble recorded as a label). */
+/** Skip beside/behind the house, broom head planted on a target spot
+ * (the target broom), HURRY HARD! speech bubble from the skip. The
+ * search keeps the whole elongated body outside the 12-ft ring where
+ * the sheet allows. opts: { x, y, angle, team, stoneD, target: [x, y],
+ * shout: bool }. Returns the skip body box (broom head noted by
+ * drawSkip, bubble recorded as a label). */
 export function paintSkip(ctx, cam, state, boxes, opts) {
   const o = opts || {};
   const team = o.team || state.thrower || 'hong';
@@ -379,18 +440,18 @@ export function paintSkip(ctx, cam, state, boxes, opts) {
           [teeSx + ux * (hr - 36), teeSy + uy * (hr - 36)],
           [teeSx + ux * (hr + 18), teeSy + uy * (hr + 18)],
           [teeSx + ux * (hr - 82), teeSy + uy * (hr - 82)],
-          [x + Math.cos(angle) * 122 * u, y + Math.sin(angle) * 122 * u],
+          [x + Math.cos(angle) * 168 * u, y + Math.sin(angle) * 168 * u],
         ];
     let bestTarget = null;
     targets.forEach((target, i) => {
       const spot = { x, y, angle, side, u, D, pose: 'skip', broom: target, broomAngle: angle + Math.PI / 2 };
       const score = broomOverlap(spot, discs) * 60 + i * 12 +
-        boundsViolation(rotatedRectBox(target[0], target[1], spot.broomAngle, { x0: -40, x1: 40, y0: -22, y1: 22 }, u), bounds) * 8;
+        boundsViolation(rotatedRectBox(target[0], target[1], spot.broomAngle, { x0: -32, x1: 32, y0: -12, y1: 12 }, u), bounds) * 8;
       if (!bestTarget || score < bestTarget.score) bestTarget = { target, score };
     });
     const spot = { x, y, angle, side, u, D, pose: 'skip', broom: bestTarget.target, broomAngle: angle + Math.PI / 2 };
     const box = spotBox(spot);
-    const preferred = [teeSx + hr * 0.58, teeSy - hr - 64 * u];
+    const preferred = [teeSx + hr * 0.58, teeSy - hr - 58 * u];
     const score =
       discOverlap(spot, discs) * 60 +
       boundsViolation(box, bounds) * 22 +
@@ -406,8 +467,8 @@ export function paintSkip(ctx, cam, state, boxes, opts) {
   if (o.x != null && o.y != null) {
     chosen = evaluate(o.x, o.y);
   } else {
-    for (const extra of [62, 88, 116, 44]) {
-      for (const deg of [-64, -50, -78, -36, 64, 50, 78, 36, -90, 90, -22, 22, 0]) {
+    for (const extra of [158, 188, 128, 218]) {
+      for (const deg of [-148, -130, -115, -64, -50, -78, -36, 148, 130, 115, 64, 50, 78, 36, -90, 90, -22, 22, 0, 180]) {
         const a = (deg * Math.PI) / 180;
         const cand = evaluate(teeSx + Math.cos(a) * (hr + extra * u), teeSy + Math.sin(a) * (hr + extra * u));
         if (!chosen || cand.score < chosen.score) chosen = cand;
@@ -419,7 +480,7 @@ export function paintSkip(ctx, cam, state, boxes, opts) {
     team, stoneD: D, angle: spot.angle, side: spot.side,
     broomAt: spot.broom, broomAngle: spot.broomAngle, phase: state.broomPhase || 0,
   });
-  if (boxes) boxes.push(box);
+  if (boxes) { boxes.push(box); if (box.broomBox) boxes.push(box.broomBox); if (box.shoulderBox) boxes.push(box.shoulderBox); }
   noteBox('main', box);
   if (shoutOn) paintShout(ctx, cam, state, boxes, spot, box);
   return box;
@@ -434,7 +495,7 @@ export function paintThrower(ctx, cam, state, boxes, opts) {
   const u = D / 62;
   const pose = o.pose || (state.phase === 'aim' || state.shotName === 'aim' ? 'setup' : 'slide');
   const [hackSx, hackSy] = cam.toScreen(SHEET.hackX, 0);
-  let x = o.x != null ? o.x : hackSx + (pose === 'setup' ? 86 : 118) * u;
+  let x = o.x != null ? o.x : hackSx + (pose === 'setup' ? 128 : 158) * u;
   let y = o.y != null ? o.y : hackSy;
   const angle = o.angle != null ? o.angle : 0;
   // Keep the whole figure inside the ice when the hack allows it.
@@ -452,7 +513,7 @@ export function paintThrower(ctx, cam, state, boxes, opts) {
     team, stoneD: D, angle, pose, broom: o.broom,
     phase: state.broomPhase || 0, side: o.side || 1,
   });
-  if (boxes) boxes.push(box);
+  if (boxes) { boxes.push(box); if (box.broomBox) boxes.push(box.broomBox); if (box.shoulderBox) boxes.push(box.shoulderBox); }
   noteBox('main', box);
   return box;
 }
@@ -464,7 +525,7 @@ function paintShout(ctx, cam, state, boxes, spot, skipBox) {
   const w = labelWidth(20, label) + 18;
   const h = 36;
   const bounds = { x: cam.rect.x + 6, y: cam.rect.y + 6, w: cam.rect.w - 12, h: cam.rect.h - 12 };
-  const head = localToScreen(spot.x, spot.y, spot.angle, spot.u, 52, 0);
+  const head = localToScreen(spot.x, spot.y, spot.angle, spot.u, 42, 0);
   const slots = [
     [head[0] - w - 26, head[1] - h - 30],
     [head[0] - w / 2, head[1] - h - 44],
@@ -522,8 +583,9 @@ function shout(ctx, x, y, label) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sprite core. Local space: facing +x, designed at stoneD = 62 px,    */
-/* shoulder discs centred (16, +-38) r24 -> 124 px = 2.0 stoneD wide.  */
+/* Sprite core. Local space: facing +x, designed at stoneD = 62 px.    */
+/* Shoulder caps centred (36, +-36) r13.6 -> 99.2 px = 1.60 stoneD.    */
+/* Torso shoulder-line x36 to hips x-123 = 159 = 1.60 shoulder widths. */
 /* ------------------------------------------------------------------ */
 
 function normOpts(opts, kind) {
@@ -554,22 +616,30 @@ function teamColors(team) {
     : { light: '#D7263D', mid: '#B3261E', dark: '#7A1712', stripe: '#FF6A45' };
 }
 
+/** Body extents in local units (torso, legs, head, free arm; broom
+ * head, shaft and gripping hands excluded). Sweeper length 250,
+ * across 108 including stride knees (shoulder itself is 99.2);
+ * standing skip length 176, across 100 (legs foreshortened under
+ * the hips so the upright figure fits beside the house, inside the
+ * ice and board, centre outside the ring). */
 function poseExtents(kind, o) {
-  if (kind === 'thrower' && o.pose === 'slide') return { x0: -120, x1: 124, y0: -66, y1: 66 };
-  if (kind === 'thrower') return { x0: -76, x1: 96, y0: -64, y1: 64 };
-  if (kind === 'skip') return { x0: -66, x1: 96, y0: -64, y1: 64 };
-  return { x0: -98, x1: 82, y0: -64, y1: 64 };
+  if (kind === 'thrower' && o.pose === 'slide') return { x0: -190, x1: 92, y0: -54, y1: 54 };
+  if (kind === 'thrower') return { x0: -172, x1: 78, y0: -54, y1: 54 };
+  if (kind === 'skip') return { x0: -128, x1: 48, y0: -50, y1: 50 };
+  return { x0: -172, x1: 78, y0: -54, y1: 54 };
 }
 
 function defaultBroomLocal(kind, o) {
   const s = o.side;
-  if (kind === 'sweeper') return [92, -s * 52];
-  if (kind === 'skip') return [110, -s * 24];
-  if (o.pose === 'setup') return [0, -s * 78];
-  return [-120, -s * 74];
+  if (kind === 'sweeper') return [148, -s * 54];
+  if (kind === 'skip') return [150, -s * 28];
+  if (o.pose === 'setup') return [104, -s * 84];
+  return [-252, -s * 72]; // slide: broom trailing a full handle behind
 }
 
-/** Broom-head centre (screen) + head angle, with the sine stroke applied. */
+/** Broom-head centre (screen) + head angle, with the sine stroke applied.
+ * Sweeper heads are clamped to 35-45 deg across the facing/path, whatever
+ * angle the caller asked for, so the brush always reads at ~40 deg. */
 function resolveBroom(x, y, kind, o) {
   if (!o.broom) return null;
   let bx;
@@ -582,18 +652,79 @@ function resolveBroom(x, y, kind, o) {
     [bx, by] = localToScreen(x, y, o.angle, o.u, local[0], local[1]);
   }
   if (kind === 'sweeper') {
-    const swing = Math.sin(o.phase) * 10 * o.u;
+    const swing = Math.sin(o.phase) * 8 * o.u;
     bx += -Math.sin(o.angle) * swing;
     by += Math.cos(o.angle) * swing;
   }
-  const angle = o.broomAngle != null
+  let angle = o.broomAngle != null
     ? o.broomAngle
     : kind === 'sweeper'
-      ? o.angle + o.side * 1.05
+      ? o.angle + o.side * 0.7
       : kind === 'skip'
         ? o.angle + Math.PI / 2
         : o.angle + o.side * 0.7;
+  if (kind === 'sweeper') {
+    let rel = angle - o.angle;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const sign = rel === 0 ? o.side : Math.sign(rel);
+    rel = sign * Math.max(0.611, Math.min(0.785, Math.abs(rel))); // 35-45 deg
+    angle = o.angle + rel;
+  }
   return { bx, by, angle };
+}
+
+/** Shaft line for a broom head at broomLocal: grip end exactly one
+ * handle length (2.2 shoulder widths) back from the head, hands on the
+ * shaft. The shaft aims at a grip anchor near the hips so the handle
+ * crosses the body the way a real sweeper's does. */
+function shaftGeometry(kind, o, broomLocal) {
+  const s = o.side;
+  if (kind === 'thrower' && o.pose !== 'setup') {
+    const hand = [-68, -s * 48];
+    const dx = broomLocal[0] - hand[0];
+    const dy = broomLocal[1] - hand[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    return {
+      gripEnd: [broomLocal[0] - ux * BROOM_HANDLE, broomLocal[1] - uy * BROOM_HANDLE],
+      hands: [hand],
+    };
+  }
+  const anchor = kind === 'sweeper' ? [-70, s * 10]
+    : kind === 'skip' ? [-62, s * 6]
+      : [-52, -s * 18]; // thrower setup
+  const dx = broomLocal[0] - anchor[0];
+  const dy = broomLocal[1] - anchor[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const at = (back) => [broomLocal[0] - ux * back, broomLocal[1] - uy * back];
+  const backs = kind === 'sweeper' ? [0.3, 0.52] : kind === 'skip' ? [0.34] : [0.32];
+  return { gripEnd: at(BROOM_HANDLE), hands: backs.map((f) => at(f * BROOM_HANDLE)) };
+}
+
+/** Shoulder-line box: centred on the shoulder line (local x=36,
+ * caps at (36, +-36) r13.6, outer edges +-49.6), long side exactly
+ * the shoulder width 1.60 x stoneD, thickness one cap diameter.
+ * The long side is snapped to the dominant screen axis of the
+ * facing: a tight AABB of the rotated segment would shrink its
+ * long side below the shoulder width at diagonal facings, which
+ * is exactly what the shoulder-ratio gate measures. At the
+ * axis-aligned facings the shots use, this box sits inside the
+ * body box, so a body clear of stones/path keeps it clear too. */
+function shoulderBox(kind, x, y, o) {
+  const S = PLAYER_SHOULDER_RATIO * o.D;
+  const thick = 25 * o.u;
+  const [cx, cy] = localToScreen(x, y, o.angle, o.u, 36, 0);
+  const facingHorizontal = Math.abs(Math.cos(o.angle)) >= Math.abs(Math.sin(o.angle));
+  const w = facingHorizontal ? thick : S;
+  const h = facingHorizontal ? S : thick;
+  return {
+    l: cx - w / 2, t: cy - h / 2, r: cx + w / 2, b: cy + h / 2,
+    kind: `figure-${kind}-shoulder`, stoneD: o.D, shoulderW: S,
+  };
 }
 
 function drawPlayer(ctx, kind, x, y, opts) {
@@ -603,9 +734,8 @@ function drawPlayer(ctx, kind, x, y, opts) {
   const broomLocal = broom ? screenToLocal(x, y, o.angle, o.u, broom.bx, broom.by) : null;
   const broomAngleLocal = broom ? broom.angle - o.angle : 0;
   const c = teamColors(o.team);
-  const s = o.side;
-  const bob = kind === 'sweeper' ? Math.sin(o.phase) * 2.5 : 0;
-  const lean = kind === 'sweeper' ? Math.sin(o.phase) * 0.035 : 0;
+  const bob = kind === 'sweeper' ? Math.sin(o.phase) * 2 : 0;
+  const lean = kind === 'sweeper' ? Math.sin(o.phase) * 0.03 : 0;
 
   ctx.save();
   ctx.translate(x, y);
@@ -615,339 +745,379 @@ function drawPlayer(ctx, kind, x, y, opts) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Soft shadow under the whole figure.
-  ctx.fillStyle = 'rgba(43,27,18,0.17)';
+  // One soft shadow under the elongated body.
+  ctx.fillStyle = 'rgba(43,27,18,0.16)';
   ctx.beginPath();
-  ctx.ellipse(-2, 12, 76, 48, 0, 0, Math.PI * 2);
+  if (kind === 'skip') ctx.ellipse(-38, 8, 82, 40, 0, 0, Math.PI * 2);
+  else ctx.ellipse(-42, 9, 116, 43, 0, 0, Math.PI * 2);
   ctx.fill();
 
   drawLegs(ctx, kind, o, c);
   if (broomLocal) drawBroom(ctx, kind, o, c, broomLocal, broomAngleLocal);
   drawTorso(ctx, kind, o, c);
+  drawShoes(ctx, kind, o, c); // feet on the ice beside the torso, never buried
   drawArms(ctx, kind, o, c, broomLocal);
-  drawHead(ctx, o, c);
+  drawHead(ctx, kind, o, c);
   ctx.restore();
 
   if (kind === 'sweeper' && broom && o.motion) drawSweepMotion(ctx, o, broom);
+  // Broom head + shoulder logged separately from the body (callers
+  // note the body): one 'figure-<role>-broom-head' and one
+  // 'figure-<role>-shoulder' per figure, per the v6.3 contract.
+  if (box.broomBox) noteBox('main', box.broomBox);
+  if (box.shoulderBox) noteBox('main', box.shoulderBox);
   return box;
 }
 
+/** Stride legs: hip joints (-116, +-17), front segment sum ~142 local
+ * units (approaching torso length, bent at the knee so the projected
+ * stride stays compact). The side leg steps forward. */
 function legPoses(kind, o) {
   const s = o.side;
-  const shuffle = kind === 'sweeper' ? Math.sin(o.phase) * 7 : 0;
+  const shuffle = kind === 'sweeper' ? Math.sin(o.phase) * 5 : 0;
   if (kind === 'sweeper') {
+    // Compact stride parallel to the stone's path: front leg segment
+    // sum ~142 (approaching the 159 torso), trailing foot tucked to
+    // -155 so the footprint stays ~250 long instead of ~360.
     return [
-      { hip: [-24, s * 20], knee: [2, s * 48], foot: [24 + shuffle, s * 56] },
-      { hip: [-24, -s * 20], knee: [-56, -s * 36], foot: [-80 - shuffle, -s * 44] },
+      { hip: [-116, s * 17], knee: [-42, s * 46], foot: [22 + shuffle, s * 44], slider: true },
+      { hip: [-116, -s * 17], knee: [-92, -s * 50], foot: [-155 - shuffle, -s * 31] },
     ];
   }
   if (kind === 'skip') {
+    // Standing upright: legs foreshortened under the hips, shoes
+    // planted beside the hips (overhead view of a standing figure).
     return [
-      { hip: [-22, s * 20], knee: [-4, s * 34], foot: [12, s * 40] },
-      { hip: [-22, -s * 20], knee: [-34, -s * 30], foot: [-48, -s * 38] },
+      { hip: [-116, s * 17], knee: [-102, s * 41], foot: [-112, s * 35] },
+      { hip: [-116, -s * 17], knee: [-104, -s * 39], foot: [-114, -s * 33] },
     ];
   }
   if (o.pose === 'setup') {
     return [
-      { hip: [-22, s * 20], knee: [6, s * 42], foot: [18, s * 50] },
-      { hip: [-22, -s * 20], knee: [-40, -s * 34], foot: [-58, -s * 42] },
+      { hip: [-116, s * 17], knee: [-36, s * 47], foot: [24, s * 45], slider: true },
+      { hip: [-116, -s * 17], knee: [-96, -s * 44], foot: [-150, -s * 32] },
     ];
   }
   // Slide: front knee down on the ice, trailing leg extended, toe drag.
   return [
-    { hip: [-24, s * 18], knee: [-2, s * 48], foot: [-42, s * 56], kneeDown: true },
-    { hip: [-24, -s * 18], knee: [-68, -s * 26], foot: [-110, -s * 30] },
+    { hip: [-116, s * 17], knee: [-38, s * 48], foot: [-80, s * 49], kneeDown: true },
+    { hip: [-116, -s * 17], knee: [-140, -s * 25], foot: [-172, -s * 28] },
   ];
 }
 
 function drawLegs(ctx, kind, o, c) {
   for (const leg of legPoses(kind, o)) {
-    ctx.strokeStyle = '#33241E';
-    ctx.lineWidth = 21;
+    // Black pants, thigh thicker than shin, flat shading.
+    ctx.strokeStyle = '#211A17';
+    ctx.lineWidth = 19;
     ctx.beginPath();
     ctx.moveTo(leg.hip[0], leg.hip[1]);
     ctx.lineTo(leg.knee[0], leg.knee[1]);
+    ctx.stroke();
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(leg.knee[0], leg.knee[1]);
     ctx.lineTo(leg.foot[0], leg.foot[1]);
     ctx.stroke();
-    // Gold trouser stripe.
-    ctx.strokeStyle = 'rgba(242,209,107,0.75)';
-    ctx.lineWidth = 3;
+    // Thin gold trouser stripe on the outer side.
+    const out = leg.hip[1] >= 0 ? 6 : -6;
+    ctx.strokeStyle = 'rgba(242,209,107,0.8)';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(leg.hip[0], leg.hip[1] + (leg.hip[1] >= 0 ? 7 : -7));
-    ctx.lineTo(leg.knee[0], leg.knee[1] + (leg.knee[1] >= 0 ? 7 : -7));
-    ctx.lineTo(leg.foot[0], leg.foot[1] + (leg.foot[1] >= 0 ? 6 : -6));
+    ctx.moveTo(leg.hip[0], leg.hip[1] + out);
+    ctx.lineTo(leg.knee[0], leg.knee[1] + out);
+    ctx.lineTo(leg.foot[0], leg.foot[1] + out);
     ctx.stroke();
+  }
+}
+
+function drawShoes(ctx, kind, o, c) {
+  for (const leg of legPoses(kind, o)) {
     if (leg.kneeDown) {
-      ctx.fillStyle = '#33241E';
+      ctx.fillStyle = '#211A17';
       ctx.beginPath();
-      ctx.arc(leg.knee[0], leg.knee[1], 15, 0, Math.PI * 2);
+      ctx.arc(leg.knee[0], leg.knee[1], 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = PALETTE.gold;
       ctx.stroke();
     }
-    // Shoe: white with gold sole, toe pointing along the stride.
+    // Shoe/slider: long flat sole along the stride, toe forward.
     const toe = Math.atan2(leg.foot[1] - leg.knee[1], leg.foot[0] - leg.knee[0]);
     ctx.save();
     ctx.translate(leg.foot[0], leg.foot[1]);
     ctx.rotate(toe);
-    ctx.fillStyle = '#FFF8EC';
+    ctx.fillStyle = leg.slider ? '#DCE9F2' : '#FFF8EC';
     ctx.beginPath();
-    ctx.ellipse(4, 0, 17, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(6, 0, leg.slider ? 21 : 18, 8.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = PALETTE.gold;
     ctx.stroke();
     ctx.fillStyle = c.mid;
-    ctx.fillRect(-4, -3, 14, 6);
+    ctx.fillRect(-2, -3, 13, 6);
     ctx.restore();
   }
 }
 
+function torsoPath(ctx) {
+  // Elongated tapered torso: neck (48,+-13), shoulders (36,+-48),
+  // chest (-6,+-40), waist (-60,+-31), hips (-123,+-25), butt (-128,0).
+  // Shoulder-line to hips = 159 = 1.60 shoulder widths.
+  ctx.beginPath();
+  ctx.moveTo(48, -13);
+  ctx.quadraticCurveTo(45, -40, 36, -48);
+  ctx.quadraticCurveTo(16, -43, -6, -40);
+  ctx.quadraticCurveTo(-38, -34, -60, -30);
+  ctx.quadraticCurveTo(-98, -27, -123, -24);
+  ctx.quadraticCurveTo(-129, -12, -128, 0);
+  ctx.quadraticCurveTo(-129, 12, -123, 24);
+  ctx.quadraticCurveTo(-98, 27, -60, 30);
+  ctx.quadraticCurveTo(-38, 34, -6, 40);
+  ctx.quadraticCurveTo(16, 43, 36, 48);
+  ctx.quadraticCurveTo(45, 40, 48, 13);
+  ctx.quadraticCurveTo(52, 0, 48, -13);
+  ctx.closePath();
+}
+
 function drawTorso(ctx, kind, o, c) {
-  const stretch = kind === 'thrower' && o.pose === 'slide' ? 1.14 : 1;
+  const stretch = kind === 'thrower' && o.pose === 'slide' ? 1.06 : 1;
   ctx.save();
   ctx.scale(stretch, 1);
-  const jacket = ctx.createLinearGradient(-42, -54, 36, 54);
-  jacket.addColorStop(0, c.light);
-  jacket.addColorStop(0.55, c.mid);
-  jacket.addColorStop(1, c.dark);
-  ctx.fillStyle = jacket;
-  ctx.beginPath();
-  ctx.moveTo(38, 0);
-  ctx.quadraticCurveTo(34, -50, 4, -54);
-  ctx.quadraticCurveTo(-34, -50, -42, -30);
-  ctx.quadraticCurveTo(-50, 0, -42, 30);
-  ctx.quadraticCurveTo(-34, 50, 4, 54);
-  ctx.quadraticCurveTo(34, 50, 38, 0);
-  ctx.closePath();
+  // Flat two-tone jacket: light half toward the camera light, mid half
+  // away, split along the spine. No gradients, no outline blob.
+  torsoPath(ctx);
+  ctx.fillStyle = c.mid;
   ctx.fill();
+  ctx.save();
+  torsoPath(ctx);
+  ctx.clip();
+  ctx.fillStyle = c.light;
+  ctx.fillRect(-132, -56, 188, 56);
+  ctx.fillStyle = c.dark;
+  ctx.fillRect(-132, 24, 188, 32);
+  // Black pants seat: jacket ends at the waist, hips are trousers.
+  ctx.fillStyle = '#211A17';
+  ctx.fillRect(-132, -56, 38, 112);
+  ctx.restore();
+  ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(-94, -27);
+  ctx.quadraticCurveTo(-88, 0, -94, 27);
+  ctx.stroke();
+  torsoPath(ctx);
+  ctx.lineWidth = 3;
   ctx.strokeStyle = PALETTE.gold;
   ctx.stroke();
-  // Inset back panel + spine stripe (the back is what the camera sees).
-  ctx.beginPath();
-  ctx.moveTo(30, 0);
-  ctx.quadraticCurveTo(27, -41, 2, -45);
-  ctx.quadraticCurveTo(-28, -41, -35, -24);
-  ctx.quadraticCurveTo(-42, 0, -35, 24);
-  ctx.quadraticCurveTo(-28, 41, 2, 45);
-  ctx.quadraticCurveTo(27, 41, 30, 0);
-  ctx.closePath();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(242,209,107,0.6)';
-  ctx.stroke();
+  // Gold spine stripe + waist band (the back is what the camera sees).
   ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(-36, 0);
-  ctx.lineTo(24, 0);
+  ctx.moveTo(-92, 0);
+  ctx.lineTo(34, 0);
   ctx.stroke();
-  // Back emblem: gold crane chevrons (Hồng) / jade-gold disc (Bạch).
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-88, -28);
+  ctx.quadraticCurveTo(-80, 0, -88, 28);
+  ctx.stroke();
+  // Small back emblem between the shoulder blades.
   if (o.team === 'hong') {
     ctx.strokeStyle = PALETTE.goldBright;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     for (const sgn of [-1, 1]) {
       ctx.beginPath();
-      ctx.moveTo(-16, sgn * 6);
-      ctx.quadraticCurveTo(-2, sgn * 26, 16, sgn * 30);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-20, sgn * 16);
-      ctx.quadraticCurveTo(-6, sgn * 34, 10, sgn * 38);
+      ctx.moveTo(-16, sgn * 5);
+      ctx.quadraticCurveTo(-2, sgn * 19, 16, sgn * 22);
       ctx.stroke();
     }
   } else {
     ctx.fillStyle = '#5FE3D2';
     ctx.beginPath();
-    ctx.arc(-4, 0, 15, 0, Math.PI * 2);
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3;
     ctx.strokeStyle = PALETTE.goldBright;
     ctx.stroke();
     ctx.fillStyle = '#FFF8EC';
     ctx.beginPath();
-    ctx.arc(-4, 0, 5.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
-  // Shoulders: the 2.0-stoneD width lives here.
+  // Shoulder caps: outer edges at +-49.6 = the 1.60-stoneD width.
   for (const sgn of [-1, 1]) {
-    ctx.fillStyle = c.mid;
+    ctx.fillStyle = sgn < 0 ? c.light : c.mid;
     ctx.beginPath();
-    ctx.arc(16, sgn * 38, 24, 0, Math.PI * 2);
+    ctx.arc(36, sgn * 36, 13.6, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,248,236,0.55)';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(16, sgn * 38, 16, sgn > 0 ? 0.3 : -2.6, sgn > 0 ? 2.2 : -0.7);
+    ctx.strokeStyle = PALETTE.gold;
     ctx.stroke();
   }
   // Collar.
   ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(34, 0, 17, -1.15, 1.15);
+  ctx.arc(44, 0, 14, -1.1, 1.1);
   ctx.stroke();
 }
 
 function drawArms(ctx, kind, o, c, broomLocal) {
   const s = o.side;
   const arms = [];
-  if (kind === 'sweeper' && broomLocal) {
-    const hands = shaftHands(broomLocal, [34, 72]);
-    arms.push({ from: [16, -s * 38], to: hands[0] });
-    arms.push({ from: [16, s * 38], to: hands[1] });
+  const shaft = broomLocal ? shaftGeometry(kind, o, broomLocal) : null;
+  if (kind === 'sweeper' && shaft) {
+    // Both hands on the handle: inner arm to the far (lower) hand,
+    // outer arm across to the near (upper) hand.
+    arms.push({ from: [36, -s * 36], to: shaft.hands[0] });
+    arms.push({ from: [36, s * 36], to: shaft.hands[1] });
   } else if (kind === 'skip') {
-    if (broomLocal) arms.push({ from: [16, -s * 38], to: shaftHands(broomLocal, [44])[0] });
-    arms.push({ from: [16, s * 38], to: [72, s * 46], point: true });
+    if (shaft) arms.push({ from: [36, -s * 36], to: shaft.hands[0] });
+    arms.push({ from: [36, s * 36], to: [-18, s * 40], point: true });
   } else if (kind === 'thrower' && o.pose === 'setup') {
-    arms.push({ from: [16, s * 38], to: [84, s * 18] });
-    if (broomLocal) arms.push({ from: [16, -s * 38], to: shaftHands(broomLocal, [40])[0] });
-    else arms.push({ from: [16, -s * 38], to: [-30, -s * 56] });
+    arms.push({ from: [36, s * 36], to: [72, s * 14] });
+    if (shaft) arms.push({ from: [36, -s * 36], to: shaft.hands[0] });
+    else arms.push({ from: [36, -s * 36], to: [-20, -s * 48] });
   } else if (kind === 'thrower') {
-    arms.push({ from: [16, s * 38], to: [114, s * 14] });
-    arms.push({ from: [16, -s * 38], to: [-66, -s * 56] });
+    arms.push({ from: [36, s * 36], to: [84, s * 11] });
+    arms.push({ from: [36, -s * 36], to: shaft ? shaft.hands[0] : [-68, -s * 48] });
   } else {
-    arms.push({ from: [16, s * 38], to: [52, s * 52] });
-    arms.push({ from: [16, -s * 38], to: [52, -s * 52] });
+    arms.push({ from: [36, s * 36], to: [64, s * 44] });
+    arms.push({ from: [36, -s * 36], to: [64, -s * 44] });
   }
   for (const arm of arms) {
-    const mx = (arm.from[0] + arm.to[0]) / 2;
-    const my = (arm.from[1] + arm.to[1]) / 2 + (arm.to[1] >= arm.from[1] ? 13 : -13);
+    const dx = arm.to[0] - arm.from[0];
+    const dy = arm.to[1] - arm.from[1];
+    const len = Math.hypot(dx, dy) || 1;
+    // Elbow bowed away from the spine so the arm reads as an arm.
+    const bow = Math.min(24, len * 0.32);
+    const sideSign = arm.from[1] >= 0 ? 1 : -1;
+    const mx = (arm.from[0] + arm.to[0]) / 2 - (dy / len) * bow * sideSign;
+    const my = (arm.from[1] + arm.to[1]) / 2 + (dx / len) * bow * sideSign;
     ctx.strokeStyle = c.dark;
-    ctx.lineWidth = 24;
+    ctx.lineWidth = 18;
     ctx.beginPath();
     ctx.moveTo(arm.from[0], arm.from[1]);
     ctx.quadraticCurveTo(mx, my, arm.to[0], arm.to[1]);
     ctx.stroke();
     ctx.strokeStyle = c.mid;
-    ctx.lineWidth = 19;
+    ctx.lineWidth = 14;
     ctx.beginPath();
     ctx.moveTo(arm.from[0], arm.from[1]);
     ctx.quadraticCurveTo(mx, my, arm.to[0], arm.to[1]);
     ctx.stroke();
-    // Gold cuff near the hand.
-    const cuffX = arm.from[0] + (arm.to[0] - arm.from[0]) * 0.82;
-    const cuffY = arm.from[1] + (arm.to[1] - arm.from[1]) * 0.82;
+    // Gold cuff just before the hand.
+    const cuffX = arm.from[0] + dx * 0.84;
+    const cuffY = arm.from[1] + dy * 0.84;
     ctx.strokeStyle = PALETTE.goldBright;
-    ctx.lineWidth = 21;
+    ctx.lineWidth = 15;
     ctx.beginPath();
     ctx.moveTo(cuffX, cuffY);
     ctx.lineTo(arm.to[0], arm.to[1]);
     ctx.stroke();
     ctx.strokeStyle = c.mid;
-    ctx.lineWidth = 17;
+    ctx.lineWidth = 11;
     ctx.beginPath();
     ctx.moveTo(cuffX, cuffY);
     ctx.lineTo(arm.to[0], arm.to[1]);
     ctx.stroke();
-    // Hand (pointing finger for the skip's free arm).
+    // Skin hand gripping (pointing finger for the skip's free arm).
     ctx.fillStyle = '#F0C8A0';
     ctx.beginPath();
-    ctx.arc(arm.to[0], arm.to[1], 10.5, 0, Math.PI * 2);
+    ctx.arc(arm.to[0], arm.to[1], 8.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#2B1B12';
     ctx.stroke();
     if (arm.point) {
       ctx.strokeStyle = '#F0C8A0';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
       ctx.moveTo(arm.to[0], arm.to[1]);
-      ctx.lineTo(arm.to[0] + 18, arm.to[1] + s * 4);
+      ctx.lineTo(arm.to[0] - 16, arm.to[1] + s * 2);
       ctx.stroke();
     }
   }
 }
 
-/** Hand positions back along the shaft from the broom head. */
-function shaftHands(broomLocal, backs) {
-  const dx = broomLocal[0] - 16;
-  const dy = broomLocal[1];
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  return backs.map((back) => [broomLocal[0] - ux * back, broomLocal[1] - uy * back]);
-}
-
 function drawBroom(ctx, kind, o, c, broomLocal, broomAngleLocal) {
-  const s = o.side;
-  // Shaft from the grip end (past the far hand) to the head.
-  let grip;
-  if (kind === 'thrower' && o.pose !== 'setup') grip = [-66, -s * 56];
-  else grip = shaftHands(broomLocal, [kind === 'sweeper' ? 92 : 66])[0];
-  ctx.strokeStyle = '#8A6A12';
-  ctx.lineWidth = 7;
+  const { gripEnd } = shaftGeometry(kind, o, broomLocal);
+  // Long thin handle: grip end to head centre is 2.2 shoulder widths.
+  ctx.strokeStyle = '#6E5210';
+  ctx.lineWidth = 5.5;
   ctx.beginPath();
-  ctx.moveTo(grip[0], grip[1]);
+  ctx.moveTo(gripEnd[0], gripEnd[1]);
   ctx.lineTo(broomLocal[0], broomLocal[1]);
   ctx.stroke();
   ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(grip[0], grip[1]);
+  ctx.moveTo(gripEnd[0], gripEnd[1]);
   ctx.lineTo(broomLocal[0], broomLocal[1]);
   ctx.stroke();
-  // Head pad on the ice: white, team stripe, bristle ticks, soft shadow.
+  ctx.fillStyle = '#2B1B12';
+  ctx.beginPath();
+  ctx.arc(gripEnd[0], gripEnd[1], 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Rectangular brush head on the ice: white pad, team stripe,
+  // bristle ticks, one soft shadow.
   ctx.save();
   ctx.translate(broomLocal[0], broomLocal[1]);
   ctx.rotate(broomAngleLocal);
-  ctx.fillStyle = 'rgba(43,27,18,0.22)';
+  ctx.fillStyle = 'rgba(43,27,18,0.2)';
   ctx.beginPath();
-  ctx.ellipse(3, 6, 30, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(3, 5, 28, 9.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  roundRect(ctx, -28, -10, 56, 20, 7);
+  roundRect(ctx, -BROOM_HEAD.w / 2, -BROOM_HEAD.h / 2, BROOM_HEAD.w, BROOM_HEAD.h, 4);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.5;
   ctx.strokeStyle = PALETTE.ink;
   ctx.stroke();
   ctx.fillStyle = c.mid;
-  ctx.fillRect(-28, -4, 56, 8);
-  ctx.strokeStyle = 'rgba(70,120,150,0.75)';
-  ctx.lineWidth = 2;
+  ctx.fillRect(-BROOM_HEAD.w / 2, -3.5, BROOM_HEAD.w, 7);
+  ctx.strokeStyle = 'rgba(70,120,150,0.7)';
+  ctx.lineWidth = 1.8;
   for (let i = -3; i <= 3; i++) {
     ctx.beginPath();
-    ctx.moveTo(i * 7.5, -10);
-    ctx.lineTo(i * 7.5, 10);
+    ctx.moveTo(i * 8, -BROOM_HEAD.h / 2);
+    ctx.lineTo(i * 8, BROOM_HEAD.h / 2);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-/** Motion-blur arcs + ice dust around a working broom head. Deterministic
- * in phase (no Math.random) so screenshots are reproducible. */
+/** Subtle motion arcs + ice dust around a working broom head.
+ * Deterministic in phase (no Math.random) so screenshots reproduce. */
 function drawSweepMotion(ctx, o, broom) {
   const u = o.u;
   ctx.save();
   ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i++) {
-    const rad = (46 + i * 13) * u;
-    const start = broom.angle + Math.PI / 2 - 0.75 + Math.sin(o.phase + i * 0.7) * 0.22;
-    ctx.strokeStyle = `rgba(180,235,250,${0.34 - i * 0.09})`;
-    ctx.lineWidth = 5.5 * u;
+  for (let i = 0; i < 2; i++) {
+    const rad = (42 + i * 12) * u;
+    const start = broom.angle + Math.PI / 2 - 0.7 + Math.sin(o.phase + i * 0.7) * 0.2;
+    ctx.strokeStyle = `rgba(180,235,250,${0.3 - i * 0.1})`;
+    ctx.lineWidth = 5 * u;
     ctx.beginPath();
-    ctx.arc(broom.bx, broom.by, rad, start, start + 1.5);
+    ctx.arc(broom.bx, broom.by, rad, start, start + 1.4);
     ctx.stroke();
   }
   const fx = Math.cos(o.angle);
   const fy = Math.sin(o.angle);
   const px = -fy;
   const py = fx;
-  for (let i = 0; i < 18; i++) {
-    const alongHead = (-30 + (i % 6) * 12) * u;
-    const back = (14 + Math.floor(i / 6) * 13 + (i % 3) * 3) * u;
-    const out = (8 + (i % 4) * 6) * u;
-    const lift = Math.max(0, Math.sin(o.phase + i * 1.7)) * 5 * u;
+  for (let i = 0; i < 10; i++) {
+    const alongHead = (-24 + (i % 5) * 12) * u;
+    const back = (13 + Math.floor(i / 5) * 12 + (i % 3) * 3) * u;
+    const out = (7 + (i % 4) * 5) * u;
+    const lift = Math.max(0, Math.sin(o.phase + i * 1.7)) * 4 * u;
     const x = broom.bx + Math.cos(broom.angle) * alongHead - fx * back - px * o.side * out;
     const y = broom.by + Math.sin(broom.angle) * alongHead - fy * back - py * o.side * out - lift;
     ctx.beginPath();
     ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.95)' : 'rgba(205,235,248,0.9)';
-    ctx.arc(x, y, (i % 3 === 0 ? 4.2 : 2.8) * u, 0, Math.PI * 2);
+    ctx.arc(x, y, (i % 3 === 0 ? 3.8 : 2.5) * u, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(70,120,150,0.5)';
@@ -956,113 +1126,109 @@ function drawSweepMotion(ctx, o, broom) {
   ctx.restore();
 }
 
-function drawHead(ctx, o, c) {
-  // Bun + hair behind, face crescent ahead (3/4 top-down).
-  ctx.fillStyle = '#2B1B12';
-  ctx.beginPath();
-  ctx.arc(28, 0, 10, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.goldBright;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(22, -8);
-  ctx.lineTo(34, 8);
-  ctx.stroke();
+function drawHead(ctx, kind, o, c) {
+  // Small head ahead of the shoulders (diameter 34 = 0.34 shoulder
+  // widths); the cap is 68 across = 0.69 shoulder widths and never
+  // hides the shoulder caps at +-49.6. The standing skip's head is
+  // tucked over the shoulder line so the upright footprint stays
+  // compact beside the house.
+  const skip = kind === 'skip';
+  const hx = skip ? 40 : 60;
+  const hr = skip ? 14 : 17;
   ctx.fillStyle = '#F0C8A0';
   ctx.beginPath();
-  ctx.arc(50, 0, 21, 0, Math.PI * 2);
+  ctx.arc(hx, 0, hr, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#2B1B12';
   ctx.stroke();
   if (o.cap === 'nonla') {
-    const straw = ctx.createRadialGradient(40, 0, 3, 40, 0, 40);
-    straw.addColorStop(0, '#F4DE9E');
-    straw.addColorStop(1, '#D9AE5E');
-    ctx.fillStyle = straw;
+    // Small flat lacquer nón lá: straw disc, rings, red band, gold tip.
+    const cx = skip ? 36 : 56;
+    const rx = skip ? 11 : 19;
+    const ry = skip ? 29 : 34;
+    ctx.fillStyle = '#EAD28C';
     ctx.beginPath();
-    ctx.ellipse(40, 0, 36, 40, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#A97E35';
     ctx.stroke();
-    for (const f of [0.76, 0.52, 0.3]) {
+    for (const f of [0.72, 0.46]) {
       ctx.beginPath();
-      ctx.ellipse(40, 0, 36 * f, 40 * f, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, 0, rx * f, ry * f, 0, 0, Math.PI * 2);
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = 'rgba(169,126,53,0.6)';
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(169,126,53,0.45)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(40, 0);
-      ctx.lineTo(40 + Math.cos(a) * 36, Math.sin(a) * 40);
-      ctx.stroke();
-    }
     ctx.beginPath();
-    ctx.ellipse(40, 0, 29, 33, 0, 0, Math.PI * 2);
-    ctx.lineWidth = 7;
+    ctx.ellipse(cx, 0, rx * 0.78, ry * 0.82, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 6;
     ctx.strokeStyle = c.mid;
     ctx.stroke();
     ctx.fillStyle = PALETTE.goldBright;
     ctx.beginPath();
-    ctx.arc(40, 0, 5, 0, Math.PI * 2);
+    ctx.arc(cx, 0, 4.5, 0, Math.PI * 2);
     ctx.fill();
-    // Face peeking out from under the cone front.
+    // Face peeking out from under the front rim.
+    const fx = skip ? 43 : 70;
     ctx.fillStyle = '#F0C8A0';
     ctx.beginPath();
-    ctx.ellipse(68, 0, 11, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx, 0, skip ? 5 : 8, skip ? 10 : 12, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#2B1B12';
     for (const sgn of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(71, sgn * 7, 2.4, 0, Math.PI * 2);
+      ctx.arc(fx + 3, sgn * 5.5, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (o.cap === 'headband') {
+    // Hair back, face front, team headband with short ribbon tails.
+    const fx = skip ? 42 : 62;
+    const fr = skip ? 13 : 16;
     ctx.fillStyle = '#2B1B12';
     ctx.beginPath();
-    ctx.ellipse(42, 0, 20, 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx - 8, 0, fr * 0.95, fr * 1.08, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#F0C8A0';
     ctx.beginPath();
-    ctx.arc(52, 0, 19, 0, Math.PI * 2);
+    ctx.arc(fx, 0, fr, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
     ctx.beginPath();
-    ctx.arc(52, 0, 19, 0, Math.PI * 2);
+    ctx.arc(fx, 0, fr, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = c.mid;
-    ctx.fillRect(54, -21, 13, 42);
+    ctx.fillRect(fx + 2, -fr, 10, fr * 2);
     ctx.fillStyle = PALETTE.goldBright;
-    ctx.fillRect(59, -21, 4, 42);
+    ctx.fillRect(fx + 6, -fr, 3, fr * 2);
     ctx.restore();
     ctx.strokeStyle = c.mid;
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(36, -16);
-    ctx.quadraticCurveTo(14, -30, 4, -44);
-    ctx.moveTo(38, -10);
-    ctx.quadraticCurveTo(20, -18, 12, -34);
+    ctx.moveTo(fx - 14, -12);
+    ctx.quadraticCurveTo(fx - 30, -22, fx - 40, -33);
+    ctx.moveTo(fx - 12, -7);
+    ctx.quadraticCurveTo(fx - 26, -14, fx - 33, -26);
     ctx.stroke();
     ctx.fillStyle = '#2B1B12';
     for (const sgn of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(65, sgn * 8, 2.6, 0, Math.PI * 2);
+      ctx.arc(fx + 9, sgn * 6.5, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
   } else {
     ctx.fillStyle = '#2B1B12';
     ctx.beginPath();
-    ctx.ellipse(42, 0, 19, 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(hx - 7, 0, hr * 0.92, hr * 1.05, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(hx - 17, 0, 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#2B1B12';
     for (const sgn of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(63, sgn * 8, 2.6, 0, Math.PI * 2);
+      ctx.arc(hx + 11, sgn * 6.5, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1095,26 +1261,49 @@ function rotatedRectBox(x, y, angle, ext, u) {
   return box;
 }
 
-function spotBox(spot) {
+/** Body box for a placement spot (broomBox attached). */
+function spotBodyBox(spot) {
   return playerBox(spot.pose, spot.x, spot.y, {
     stoneD: spot.D || 62 * spot.u, angle: spot.angle, side: spot.side,
     broomAt: spot.broom, broomAngle: spot.broomAngle,
   });
 }
 
+/** Body union broom head, for bounds/house scoring only. */
+function spotBox(spot) {
+  const box = spotBodyBox(spot);
+  return box.broomBox ? unionBox(box, box.broomBox) : box;
+}
+
 /** Total penetration (px) of drawn parts into stone discs; 0 = clean.
- * Parts: torso rect, head/cap, shoulders, feet, broom head, shaft. */
+ * Parts: torso polygon, head/cap, shoulders, knees, feet, broom head,
+ * full shaft. */
 function discOverlap(spot, discs) {
-  return bodyOverlap(spot, discs) + broomOverlap(spot, discs);
+  // Part-level penetration plus an AABB term: the P3 gate tests body
+  // and broom-head boxes against stone boxes (+6 px), so placement
+  // must keep the boxes themselves clear, not just the drawn parts.
+  const box = spotBodyBox(spot);
+  let boxPenalty = 0;
+  for (const d of discs) {
+    for (const b of [box, box.broomBox]) {
+      if (!b) continue;
+      const ox = Math.min(b.r, d.x + d.r + 6) - Math.max(b.l, d.x - d.r - 6);
+      const oy = Math.min(b.b, d.y + d.r + 6) - Math.max(b.t, d.y - d.r - 6);
+      if (ox > 0 && oy > 0) boxPenalty += Math.min(ox, oy);
+    }
+  }
+  return bodyOverlap(spot, discs) + broomOverlap(spot, discs) + boxPenalty * 2;
 }
 
 function bodyOverlap(spot, discs) {
   const u = spot.u || 1;
-  const torso = [[-46, -55], [40, -55], [40, 55], [-46, 55]]
+  const torso = [[48, -18], [36, -48], [-6, -41], [-60, -32], [-123, -26], [-128, 0],
+    [-123, 26], [-60, 32], [-6, 41], [36, 48], [48, 18]]
     .map(([lx, ly]) => localToScreen(spot.x, spot.y, spot.angle, u, lx, ly));
   const partDiscs = [
-    [48, 0, 31], [16, 38, 25], [16, -38, 25],
-    [24, 52, 17], [-80, -44, 17], [24, -52, 17], [-80, 44, 17],
+    [58, 0, 36], [36, 36, 15], [36, -36, 15],
+    [22, 44, 18], [-155, -31, 18], [22, -44, 18], [-155, 31, 18],
+    [-42, 46, 13], [-92, -50, 13], [-42, -46, 13], [-92, 50, 13],
   ].map(([lx, ly, rr]) => {
     const [cx, cy] = localToScreen(spot.x, spot.y, spot.angle, u, lx, ly);
     return [cx, cy, rr * u];
@@ -1133,17 +1322,20 @@ function bodyOverlap(spot, discs) {
 function broomOverlap(spot, discs) {
   if (!spot.broom) return 0;
   const u = spot.u || 1;
-  const ba = spot.broomAngle == null ? spot.angle : spot.broomAngle;
-  const head = [[-30, -12], [30, -12], [30, 12], [-30, 12]]
-    .map(([lx, ly]) => localToScreen(spot.broom[0], spot.broom[1], ba, u, lx, ly));
-  const gripBack = spot.pose === 'sweeper' ? 92 : 66;
-  const handLocal = shaftHands(screenToLocal(spot.x, spot.y, spot.angle, u, spot.broom[0], spot.broom[1]), [gripBack])[0];
-  const hand = localToScreen(spot.x, spot.y, spot.angle, u, handLocal[0], handLocal[1]);
+  const o = normOpts({ stoneD: spot.D || 62 * u, angle: spot.angle, side: spot.side, broomAt: spot.broom, broomAngle: spot.broomAngle }, spot.pose);
+  const broom = resolveBroom(spot.x, spot.y, spot.pose, o);
+  if (!broom) return 0;
+  const head = [[-BROOM_HEAD.w / 2, -BROOM_HEAD.h / 2], [BROOM_HEAD.w / 2, -BROOM_HEAD.h / 2],
+    [BROOM_HEAD.w / 2, BROOM_HEAD.h / 2], [-BROOM_HEAD.w / 2, BROOM_HEAD.h / 2]]
+    .map(([lx, ly]) => localToScreen(broom.bx, broom.by, broom.angle, u, lx, ly));
+  const broomLocal = screenToLocal(spot.x, spot.y, spot.angle, u, broom.bx, broom.by);
+  const gripLocal = shaftGeometry(spot.pose, o, broomLocal).gripEnd;
+  const grip = localToScreen(spot.x, spot.y, spot.angle, u, gripLocal[0], gripLocal[1]);
   let total = 0;
   for (const d of discs) {
     const p = [d.x, d.y];
     total += Math.max(0, d.r + 1 - polyDist(p, head));
-    total += Math.max(0, d.r + 1 - segDist(p, hand, spot.broom));
+    total += Math.max(0, d.r + 1 - segDist(p, grip, [broom.bx, broom.by]));
   }
   return total;
 }

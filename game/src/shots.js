@@ -225,10 +225,11 @@ function buildSweep(state) {
     shotLogFromRest('E8-15', resting[5], 'guard', 0),
   ];
   state.broomPhase = 1.15;
-  // One gold hong lane + one jade bach lane crossing at (20, -1.05) in
-  // mid-sheet, >= 1.1 m clear of the cyan brush swath: one Gold-Jade Knot.
-  state.lanes = knotLanes(31, -1);
-  state.knots = [{ x: 20, y: -1.05, boost: 0.22 }];
+  // One gold hong lane + one jade bach lane crossing at (16, -1.35),
+  // left of the lower sweeper's ice so no figure stands on the knot,
+  // >= 1.1 m clear of the cyan brush swath: one Gold-Jade Knot.
+  state.lanes = knotLanes(31, -1, 16, 1.35);
+  state.knots = [{ x: 16, y: -1.35, boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -495,14 +496,16 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
 }
 
 /** One gold hong lane and one jade bach lane crossing in mid-sheet at
- * (20, sign*1.05) to form exactly one Gold-Jade Knot. sign picks the side
+ * (cx, sign*cy) to form exactly one Gold-Jade Knot. sign picks the side
  * away from the active shot line (cover swath runs high, aim line low),
  * so both lanes stay >= 1.1 m clear of the delivery path and its swath.
  * Strengths give Hồng a 56% share of the remembered ice. */
-function knotLanes(baseId, sign) {
+function knotLanes(baseId, sign, cx, cy) {
+  const midX = cx == null ? 20 : cx;
+  const midY = cy == null ? 1.05 : cy;
   return [
-    seeded(baseId, 'hong', bend(12.5, sign * 0.82, 27.5, sign * 1.48, -sign * 0.1), 4, 0.92),
-    seeded(baseId + 1, 'bach', bend(12.5, sign * 1.48, 27.5, sign * 0.82, -sign * 0.1), 3, 0.72),
+    seeded(baseId, 'hong', bend(midX - 7.5, sign * (midY - 0.23), midX + 7.5, sign * (midY + 0.43), -sign * 0.1), 4, 0.92),
+    seeded(baseId + 1, 'bach', bend(midX - 7.5, sign * (midY + 0.43), midX + 7.5, sign * (midY - 0.23), -sign * 0.1), 3, 0.72),
   ];
 }
 

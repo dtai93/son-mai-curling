@@ -25,11 +25,32 @@
  *
  * v6.2 gates (checkV62): player boxes kind 'sweeper'/'skip'/'thrower'
  * on cover/aim/replay and 'portrait' cards on cup; sweeper short side
- * >= 1.8x the drawn stone diameter; players cover no stone, board or
- * protected path; cover on-ice tags <= 3 (marking labels excluded);
- * replay arrow paths + arrowheads >= 12px inside the ice; labels
- * inside the sheet/board; no text box over 2 lines (label height and
- * kind 'text-lines-N' / 'cup-best').
+ * >= 1.6x the drawn stone diameter (v6.3 floor, see below); players
+ * cover no stone, board or protected path; cover on-ice tags <= 3
+ * (marking labels excluded); replay arrow paths + arrowheads >= 12px
+ * inside the ice; labels inside the sheet/board; no text box over
+ * 2 lines (label height and kind 'text-lines-N' / 'cup-best').
+ *
+ * v6.3 gates (checkV63, spec P3): the old blanket exemption for
+ * 'figure-*' boxes in the stone/path cover checks is removed. Precise
+ * recording contract on cover/aim/replay, per figure role
+ * (sweeper/skip/thrower):
+ *   body:      'figure-<role>-body' (preferred), or 'figure-<role>'
+ *              recorded as the BODY-ONLY box (not body+broom union);
+ *              if both are recorded the counts must match and the
+ *              '-body' boxes are the ones gated geometrically.
+ *   broom:     'figure-<role>-broom-head', one per body.
+ *   shoulder:  'figure-<role>-shoulder', one per body, long side =
+ *              shoulder width; or a numeric 'shoulderW' field carried
+ *              through noteBox on the body box.
+ * Missing/extra parts fail closed naming the missing box kind.
+ * Gates: body + broom-head (+ shoulder) boxes intersect no stone box
+ * expanded by 6px; no figure box intersects the predicted-path
+ * corridor (+/-0.6 stone diameter; cover path 'predicted', aim path
+ * 'aim', replay only if a 'predicted' path is recorded) except broom
+ * heads ahead of the moving stone along the path; skip body centre
+ * outside the 12-ft ring radius + stone radius; cover has NO thrower
+ * figure, aim exactly one; shoulder width / stone diameter 1.6-1.9.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -175,6 +196,7 @@ function checkLayout(shot, layout, fails) {
   }
   checkPartC(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
   checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails);
+  checkV63(shot, house, stones, boxes, paths, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -347,8 +369,10 @@ function checkCup(shot, layout, sheet, house, stones, fails) {
 // ---------------------------------------------------------------------
 
 const PLAYER_KINDS = ['sweeper', 'skip', 'thrower', 'portrait', 'figure', 'player',
-  'figure-sweeper', 'figure-skip', 'figure-thrower', 'figure-portrait'];
-const playerRole = (kind) => kind.replace(/^figure-/, '');
+  'figure-sweeper', 'figure-skip', 'figure-thrower', 'figure-portrait',
+  'figure-sweeper-body', 'figure-skip-body', 'figure-thrower-body',
+  'sweeper-body', 'skip-body', 'thrower-body'];
+const playerRole = (kind) => kind.replace(/^figure-/, '').replace(/-body$/, '');
 
 function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fails) {
   const players = boxes
@@ -359,10 +383,11 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
   const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
   const board = kindBox(boxes, 'board');
 
-  // F1 presence: cover 2 sweepers + skip + thrower, aim thrower + skip,
-  // replay 2 sweepers + skip, cup 2-3 portrait cards next to the ladder.
+  // F1 presence: cover 2 sweepers + skip (v6.3 P2/P3: NO thrower on
+  // cover, enforced in checkV63), aim thrower + skip, replay
+  // 2 sweepers + skip, cup 2-3 portrait cards next to the ladder.
   const want = {
-    cover: [['sweeper', 2], ['skip', 1], ['thrower', 1]],
+    cover: [['sweeper', 2], ['skip', 1]],
     aim: [['thrower', 1], ['skip', 1]],
     replay: [['sweeper', 2], ['skip', 1]],
     cup: [['portrait', 2]],
@@ -391,18 +416,32 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
 
   // F1 scale + placement on the in-play screens.
   if (shot.kind !== 'cup' && stoneD > 0) {
+    // Floor only: v6.3 P1/P3 shoulder width is 1.6-1.9x stoneD (the
+    // exact ratio gate is in checkV63), so the v6.2 1.8x short-side
+    // floor would fail a compliant 1.6x figure.
     for (const entry of ofKind('sweeper')) {
       const short = Math.min(entry.box.r - entry.box.l, entry.box.b - entry.box.t);
-      if (short < 1.8 * stoneD - 0.6) {
-        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.8x stone diameter ${(1.8 * stoneD).toFixed(1)}`);
+      if (short < 1.6 * stoneD - 0.6) {
+        fails.push(`${shot.id} v62 sweeper-size short side ${short.toFixed(1)} < 1.6x stone diameter ${(1.6 * stoneD).toFixed(1)}`);
       }
     }
     const protectedPaths = shot.kind === 'cover' ? [paths.predicted]
       : shot.kind === 'aim' ? [paths.aim]
         : Object.keys(paths).filter((name) => /^arrow/.test(name)).map((name) => paths[name]);
+    // Roles with precise '-body' boxes recorded: a legacy union
+    // 'figure-<role>' box for such a role is presence-only here,
+    // because checkV63 gates the precise body/broom-head boxes and
+    // the union bbox claims empty corners. Without '-body' boxes,
+    // 'figure-<role>' IS the body box and is fully gated (v6.3: no
+    // figure-* exemption).
+    const preciseRoles = new Set(boxes
+      .map((box) => /^(?:figure-)?(sweeper|skip|thrower)-body$/.exec((box && box.kind) || ''))
+      .filter(Boolean)
+      .map((match) => match[1]));
     for (const entry of players) {
-      if (entry.kind === 'figure' || entry.kind === 'player') continue;
       const box = entry.box;
+      const unionOnly = /^figure-(sweeper|skip|thrower)$/.test(entry.rawKind)
+        && preciseRoles.has(entry.kind);
       if (sheet && !inside(box, sheet)) {
         fails.push(`${shot.id} v62 player-outside-ice ${entry.kind} ${boxText(box)} ice ${boxText(sheet)}`);
       }
@@ -410,7 +449,7 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
         fails.push(`${shot.id} v62 player-crosses-board ${entry.kind} ${boxText(box)} board l ${board.l}`);
       }
       for (const stone of stones) {
-        if (!entry.rawKind.startsWith('figure-') && boxDisc(box, stone)) {
+        if (!unionOnly && boxDisc(box, stone)) {
           fails.push(`${shot.id} v62 player-covers-stone ${entry.kind} ${boxText(box)} stone ${stone.team}@${stone.x},${stone.y}`);
         }
       }
@@ -418,7 +457,7 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
         if (!pts) continue;
         const hit = pts.map(pointOf).filter(Boolean)
           .some((pt) => pt[0] > box.l && pt[0] < box.r && pt[1] > box.t && pt[1] < box.b);
-        if (hit && !entry.rawKind.startsWith('figure-')) {
+        if (hit && !unionOnly) {
           fails.push(`${shot.id} v62 player-covers-path ${entry.kind} ${boxText(box)}`);
         }
       }
@@ -429,6 +468,9 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
       const cy = (house.t + house.b) / 2;
       const radius = (house.r - house.l) / 2;
       for (const entry of ofKind('skip')) {
+        // Union box centre is pulled toward the target broom; the
+        // precise body centre is gated in checkV63.
+        if (/^figure-skip$/.test(entry.rawKind) && preciseRoles.has('skip')) continue;
         const px = (entry.box.l + entry.box.r) / 2;
         const py = (entry.box.t + entry.box.b) / 2;
         const dist = Math.hypot(px - cx, py - cy);
@@ -515,6 +557,247 @@ function checkV62(shot, layout, sheet, house, stones, labels, boxes, paths, fail
       }
     }
   }
+}
+
+// ---------------------------------------------------------------------
+// v6.3 gates (spec P3): figures checked, no figure-* exemption.
+// Recording contract is in the file header. Every missing part fails
+// closed naming the box kind the painter must record.
+// ---------------------------------------------------------------------
+
+const FIGURE_ROLES = ['sweeper', 'skip', 'thrower'];
+
+function checkV63(shot, house, stones, boxes, paths, fails) {
+  if (shot.kind === 'cup') return;
+  const parts = figureParts(shot, boxes, fails);
+  const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+  if (!(stoneD > 0)) {
+    fails.push(`${shot.id} v63 stones-missing no stones recorded, cannot gate figures`);
+    return;
+  }
+  const stoneR = stoneD / 2;
+
+  // Presence of the bodies the composition requires, by precise kind.
+  const needBodies = { cover: [['sweeper', 2], ['skip', 1]], aim: [['skip', 1], ['thrower', 1]], replay: [['sweeper', 2], ['skip', 1]] }[shot.kind] || [];
+  for (const [role, need] of needBodies) {
+    if (parts.bodies[role].length < need) {
+      fails.push(`${shot.id} v63 figure-${role}-body-missing ${parts.bodies[role].length} recorded, want >= ${need} (noteBox kind 'figure-${role}-body', or body-only 'figure-${role}')`);
+    }
+  }
+
+  // Cover has NO thrower figure in any part; aim exactly one thrower.
+  const throwerParts = parts.bodies.thrower.length + parts.brooms.thrower.length + parts.shoulders.thrower.length;
+  if (shot.kind === 'cover' && throwerParts > 0) {
+    fails.push(`${shot.id} v63 cover-thrower-present ${throwerParts} thrower figure box(es) recorded, want 0 (cover has no thrower)`);
+  }
+  if (shot.kind === 'aim' && parts.bodies.thrower.length !== 1) {
+    fails.push(`${shot.id} v63 aim-thrower ${parts.bodies.thrower.length} thrower body box(es) recorded, want exactly 1 (noteBox kind 'figure-thrower-body')`);
+  }
+
+  // One broom-head and one shoulder measurement per body, per role.
+  for (const role of FIGURE_ROLES) {
+    const bodies = parts.bodies[role];
+    if (!bodies.length) {
+      if (parts.brooms[role].length) {
+        fails.push(`${shot.id} v63 figure-${role}-body-missing broom-head recorded without a body (noteBox kind 'figure-${role}-body')`);
+      }
+      if (parts.shoulders[role].length) {
+        fails.push(`${shot.id} v63 figure-${role}-body-missing shoulder recorded without a body (noteBox kind 'figure-${role}-body')`);
+      }
+      continue;
+    }
+    if (parts.brooms[role].length !== bodies.length) {
+      fails.push(`${shot.id} v63 figure-${role}-broom-head-missing ${parts.brooms[role].length} recorded for ${bodies.length} ${role} bod${bodies.length === 1 ? 'y' : 'ies'}, want one per body (noteBox kind 'figure-${role}-broom-head')`);
+    }
+    const numeric = bodies.filter((entry) => Number.isFinite(entry.shoulderW) && entry.shoulderW > 0);
+    if (parts.shoulders[role].length !== bodies.length && numeric.length !== bodies.length) {
+      fails.push(`${shot.id} v63 figure-${role}-shoulder-missing ${parts.shoulders[role].length} shoulder box(es) and ${numeric.length} shoulderW field(s) for ${bodies.length} ${role} bod${bodies.length === 1 ? 'y' : 'ies'}, want one per body (noteBox kind 'figure-${role}-shoulder', long side = shoulder width, or numeric shoulderW on the body box)`);
+    }
+    // Shoulder width / stone diameter within 1.6-1.9 (0.6px slack).
+    const widths = [];
+    for (const entry of parts.shoulders[role]) {
+      widths.push(Math.max(entry.box.r - entry.box.l, entry.box.b - entry.box.t));
+    }
+    for (const entry of numeric) widths.push(entry.shoulderW);
+    for (const width of widths) {
+      const ratio = width / stoneD;
+      if (ratio < 1.6 - 0.6 / stoneD || ratio > 1.9 + 0.6 / stoneD) {
+        fails.push(`${shot.id} v63 figure-${role}-shoulder-ratio shoulder ${width.toFixed(1)}px / stone diameter ${stoneD.toFixed(1)}px = ${ratio.toFixed(2)}, want 1.6-1.9`);
+      }
+    }
+  }
+
+  // Every figure part vs every stone box expanded by 6px.
+  const gated = [];
+  for (const role of FIGURE_ROLES) {
+    for (const entry of parts.bodies[role]) gated.push({ role, part: 'body', box: entry.box });
+    for (const entry of parts.brooms[role]) gated.push({ role, part: 'broom-head', box: entry.box });
+    for (const entry of parts.shoulders[role]) gated.push({ role, part: 'shoulder', box: entry.box });
+  }
+  for (const entry of gated) {
+    for (const stone of stones) {
+      const stoneBox = {
+        l: stone.x - stone.r - 6, t: stone.y - stone.r - 6,
+        r: stone.x + stone.r + 6, b: stone.y + stone.r + 6,
+      };
+      if (intersectsBox(entry.box, stoneBox)) {
+        fails.push(`${shot.id} v63 figure-${entry.role}-${entry.part}-covers-stone ${boxText(entry.box)} intersects stone ${stone.team}@${stone.x},${stone.y} box+6px ${boxText(stoneBox)}`);
+      }
+    }
+  }
+
+  // Predicted-path corridor (+/-0.6 stone diameter). Broom heads may
+  // sit in the corridor only ahead of the moving stone, measured by
+  // arc length along the path from the stone's nearest path point
+  // (aim has no moving stone: reference is the path start at the hack).
+  const pathName = shot.kind === 'cover' ? 'predicted'
+    : shot.kind === 'aim' ? 'aim'
+      : (paths.predicted ? 'predicted' : null);
+  if (pathName) {
+    const pts = (paths[pathName] || []).map(pointOf).filter(Boolean);
+    if (pts.length < 2) {
+      fails.push(`${shot.id} v63 path-missing predicted path '${pathName}' not recorded (notePath '${pathName}'), cannot gate figure corridor`);
+    } else {
+      const moving = stones.find((stone) => stone.moving) || stones.find((stone) => stone.delivered);
+      const refArc = moving ? arcAtNearest(pts, [moving.x, moving.y]) : 0;
+      const corridor = 0.6 * stoneD;
+      for (const entry of gated) {
+        const dist = distBoxPolyline(entry.box, pts);
+        if (dist >= corridor - 0.6) continue;
+        if (entry.part === 'broom-head') {
+          const cx = (entry.box.l + entry.box.r) / 2;
+          const cy = (entry.box.t + entry.box.b) / 2;
+          if (arcAtNearest(pts, [cx, cy]) > refArc + 0.6) continue;
+          fails.push(`${shot.id} v63 figure-${entry.role}-broom-head-not-ahead ${boxText(entry.box)} in '${pathName}' corridor but not ahead of the moving stone`);
+        } else {
+          fails.push(`${shot.id} v63 figure-${entry.role}-${entry.part}-in-path-corridor ${boxText(entry.box)} ${dist.toFixed(1)}px from '${pathName}' path, corridor +/-${corridor.toFixed(1)}px (0.6x stone diameter)`);
+        }
+      }
+    }
+  }
+
+  // Skip body centre outside the 12-ft ring radius + stone radius,
+  // and behind the tee (kept from v6.2, now on the body box).
+  if (!house) {
+    fails.push(`${shot.id} v63 house-missing no house box recorded, cannot gate skip outside ring`);
+  } else {
+    const cx = (house.l + house.r) / 2;
+    const cy = (house.t + house.b) / 2;
+    const radius = (house.r - house.l) / 2;
+    for (const entry of parts.bodies.skip) {
+      const px = (entry.box.l + entry.box.r) / 2;
+      const py = (entry.box.t + entry.box.b) / 2;
+      const dist = Math.hypot(px - cx, py - cy);
+      if (dist < radius + stoneR - 0.6) {
+        fails.push(`${shot.id} v63 skip-inside-ring body centre ${dist.toFixed(1)}px from tee < houseR ${radius.toFixed(1)} + stoneR ${stoneR.toFixed(1)} = ${(radius + stoneR).toFixed(1)}`);
+      }
+      if (px < cx - 0.6) {
+        fails.push(`${shot.id} v63 skip-not-behind-tee body centre x ${px.toFixed(1)} < tee x ${cx.toFixed(1)}`);
+      }
+    }
+  }
+}
+
+// Split recorded boxes into figure bodies / broom-heads / shoulders.
+// 'figure-<role>-body' wins over 'figure-<role>' when both exist
+// (counts must then match); unknown 'figure-*' kinds and role-less
+// 'figure'/'player' boxes fail closed naming what to record instead.
+function figureParts(shot, boxes, fails) {
+  const precise = { sweeper: [], skip: [], thrower: [] };
+  const plain = { sweeper: [], skip: [], thrower: [] };
+  const brooms = { sweeper: [], skip: [], thrower: [] };
+  const shoulders = { sweeper: [], skip: [], thrower: [] };
+  for (const raw of boxes) {
+    const kind = (raw && raw.kind) || '';
+    const box = normBox(raw);
+    let match = /^(?:figure-)?(sweeper|skip|thrower)-body$/.exec(kind);
+    if (match) { if (box) precise[match[1]].push({ rawKind: kind, box, shoulderW: raw.shoulderW }); continue; }
+    match = /^(?:figure-)?(sweeper|skip|thrower)-broom-head$/.exec(kind);
+    if (match) { if (box) brooms[match[1]].push({ rawKind: kind, box }); continue; }
+    match = /^(?:figure-)?(sweeper|skip|thrower)-shoulder$/.exec(kind);
+    if (match) { if (box) shoulders[match[1]].push({ rawKind: kind, box }); continue; }
+    match = /^(?:figure-)?(sweeper|skip|thrower)$/.exec(kind);
+    if (match) { if (box) plain[match[1]].push({ rawKind: kind, box, shoulderW: raw.shoulderW }); continue; }
+    if (kind === 'figure' || kind === 'player') {
+      fails.push(`${shot.id} v63 figure-role-missing '${kind}' box ${box ? boxText(box) : 'unparsed'} has no role; record 'figure-<role>-body' + 'figure-<role>-broom-head' + 'figure-<role>-shoulder' instead`);
+    } else if (kind.startsWith('figure-')) {
+      fails.push(`${shot.id} v63 figure-kind-unknown '${kind}' box ${box ? boxText(box) : 'unparsed'}; want 'figure-<role>-body' / 'figure-<role>-broom-head' / 'figure-<role>-shoulder' (role sweeper/skip/thrower)`);
+    }
+  }
+  const bodies = { sweeper: [], skip: [], thrower: [] };
+  for (const role of FIGURE_ROLES) {
+    if (precise[role].length && plain[role].length && precise[role].length !== plain[role].length) {
+      fails.push(`${shot.id} v63 figure-${role}-count-mismatch ${precise[role].length} 'figure-${role}-body' vs ${plain[role].length} 'figure-${role}' box(es), counts must match`);
+    }
+    bodies[role] = precise[role].length ? precise[role] : plain[role];
+  }
+  return { bodies, brooms, shoulders };
+}
+
+function intersectsBox(a, b) {
+  return a.l < b.r - 0.6 && a.r > b.l + 0.6 && a.t < b.b - 0.6 && a.b > b.t + 0.6;
+}
+
+// Minimum distance from a box to a polyline (0 when they touch/cross).
+function distBoxPolyline(box, pts) {
+  let min = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    min = Math.min(min, distSegmentBox(pts[i - 1], pts[i], box));
+    if (min === 0) return 0;
+  }
+  return min;
+}
+
+function distSegmentBox(a, b, box) {
+  const inBox = (pt) => pt[0] >= box.l && pt[0] <= box.r && pt[1] >= box.t && pt[1] <= box.b;
+  if (inBox(a) || inBox(b) || segmentHitsBox(a, b, box)) return 0;
+  const corners = [[box.l, box.t], [box.r, box.t], [box.r, box.b], [box.l, box.b]];
+  let min = Infinity;
+  for (let i = 0; i < 4; i++) {
+    min = Math.min(min, distSegmentSegment(a, b, corners[i], corners[(i + 1) % 4]));
+  }
+  return min;
+}
+
+function distSegmentSegment(a, b, c, d) {
+  if (segmentsCross(a, b, c, d)) return 0;
+  return Math.min(
+    pointSegDist(a, c, d), pointSegDist(b, c, d),
+    pointSegDist(c, a, b), pointSegDist(d, a, b),
+  );
+}
+
+function pointSegDist(pt, a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  let t = len < 1e-12 ? 0 : ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / len;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(pt[0] - (a[0] + dx * t), pt[1] - (a[1] + dy * t));
+}
+
+// Arc length along the polyline of the point nearest to pt.
+function arcAtNearest(pts, pt) {
+  let arc = 0;
+  let bestArc = 0;
+  let bestDist = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const segLen = Math.hypot(dx, dy);
+    const len2 = dx * dx + dy * dy;
+    let t = len2 < 1e-12 ? 0 : ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const dist = Math.hypot(pt[0] - (a[0] + dx * t), pt[1] - (a[1] + dy * t));
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestArc = arc + segLen * t;
+    }
+    arc += segLen;
+  }
+  return bestArc;
 }
 
 // Empty-block rule, geometric (no pixel std-dev): a 200x150 window
@@ -820,9 +1103,17 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
     const radius = w / 2;
     // 'figure' = players (sweepers/skip): people legitimately bracket the
     // stone and stand beside the house; the ban is on labels/cards/bubbles.
+    // Figures are NOT exempt from covering stones/the path or from the
+    // skip-outside-ring rule: those are gated in checkV62/checkV63.
     const structural = ['house', 'hack', 'board', 'lane', 'ghost', 'star', 'impact', 'figure',
       'sweeper', 'skip', 'thrower', 'portrait', 'figure-sweeper', 'figure-skip',
       'figure-thrower', 'figure-portrait', 'board-reserve',
+      'figure-sweeper-body', 'figure-skip-body', 'figure-thrower-body',
+      'figure-sweeper-broom-head', 'figure-skip-broom-head', 'figure-thrower-broom-head',
+      'figure-sweeper-shoulder', 'figure-skip-shoulder', 'figure-thrower-shoulder',
+      'sweeper-body', 'skip-body', 'thrower-body',
+      'sweeper-broom-head', 'skip-broom-head', 'thrower-broom-head',
+      'sweeper-shoulder', 'skip-shoulder', 'thrower-shoulder',
       'before-ghost', 'mini-house-before', 'mini-house-after', 'analysis-panel',
       'trial-card', 'cup-ladder', 'cup-stats'];
     const overlays = labels.map((box) => ({ box, what: 'label' }))

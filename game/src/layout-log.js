@@ -65,15 +65,22 @@ export function noteLabel(view, box) {
 // Generic occupied box for anything that is not a stone/label/path:
 // figures (sweepers, skip, thrower), the house rings, props.
 // view is 'main' or 'strip'; box is { l, t, r, b } or { x, y, w, h },
-// with an optional string kind (e.g. 'figure', 'house') kept as-is.
-// Recorded in layout.main.boxes / layout.strip.boxes. Boxes under
-// 2px on either side are dropped, same guard as noteLabel.
+// with an optional string kind (e.g. 'figure-skip', 'house') kept
+// as-is. Numeric shoulderW / stoneD fields (the v6.3 figure
+// recording contract: body 'figure-<role>', broom head
+// 'figure-<role>-broom-head', shoulder 'figure-<role>-shoulder')
+// are preserved alongside the box so the shoulder-ratio gate can
+// read them from the sidecar. Recorded in layout.main.boxes /
+// layout.strip.boxes. Boxes under 2px on either side are dropped,
+// same guard as noteLabel.
 export function noteBox(view, box) {
   if (!rec || !box) return;
   const norm = boxOf(box);
   if (!norm || norm.r - norm.l < 2 || norm.b - norm.t < 2) return;
   const bucket = view === 'strip' ? rec.strip.boxes : rec.main.boxes;
   if (typeof box.kind === 'string' && box.kind) norm.kind = box.kind;
+  if (Number.isFinite(box.shoulderW) && box.shoulderW > 0) norm.shoulderW = round(box.shoulderW);
+  if (Number.isFinite(box.stoneD) && box.stoneD > 0) norm.stoneD = round(box.stoneD);
   bucket.push(norm);
 }
 
