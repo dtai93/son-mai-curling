@@ -1,0 +1,470 @@
+/** Shot staging effects: replay collision gold flakes, motion streak and before/after ghosts with an S-grade toast, cup trophy podium with frozen fireworks, eight skip plates and final banner, and a bold aim forecast line; all deterministic from fixed seeds. */
+
+import * as THREE from '../vendor/three.module.min.js';
+import { predictShotTrajectory } from './physics.js';
+import { SHEET } from './config.js';
+
+export { buildShotStaging3D, drawShotStagingHud };
+
+/** Fixed-seed PRNG (mulberry32); staging never uses ambient randomness or clocks. */
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const GOLD = '#F2C14E';
+const GOLD_DEEP = '#C9A227';
+const LACQUER = '#7A1712';
+const JADE = '#2CC4A4';
+const CREAM = '#FFF6E0';
+
+function basic(color, opacity = 1) {
+  return new THREE.MeshBasicMaterial({
+    color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: opacity >= 1,
+  });
+}
+function std(color, roughness = 0.45, metalness = 0.1, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+}
+function box(w, h, d, mat, x, y, z, yaw = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.y = yaw;
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+function flatRing(radius, tube, mat, x, y, z) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 8, 56), mat);
+  m.rotation.x = Math.PI / 2;
+  m.position.set(x, y, z);
+  return m;
+}
+/** Flat ribbon along sheet points [{x,y}] at height h, width w (metres). */
+function ribbon(points, width, h, mat, dash = null) {
+  const group = new THREE.Group();
+  const pts = (points || []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]; const b = pts[i];
+    const dx = b.x - a.x; const dz = b.y - a.y;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) continue;
+    if (dash && (i % dash.period) >= dash.on) continue;
+    const seg = new THREE.Mesh(new THREE.PlaneGeometry(len + width * 0.6, width), mat);
+    seg.rotation.x = -Math.PI / 2;
+    seg.rotation.z = -Math.atan2(dz, dx);
+    seg.position.set((a.x + b.x) / 2, h, (a.y + b.y) / 2);
+    group.add(seg);
+  }
+  return group;
+}
+function textPlateTexture(lines, w = 512, h = 128, bg = LACQUER, fg = '#F2D16B') {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = GOLD_DEEP; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const n = lines.length;
+  lines.forEach((line, i) => {
+    g.font = `bold ${i === 0 ? Math.floor(h * 0.42) : Math.floor(h * 0.26)}px system-ui, sans-serif`;
+    g.fillText(line, w / 2, (h * (i + 0.5)) / n + (n > 1 && i === 0 ? 4 : 0));
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+function plate(lines, w, h, x, y, z, yaw = 0) {
+  const tex = textPlateTexture(lines, 512, Math.max(96, Math.round(512 * h / w)));
+  const mat = tex
+    ? new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    : basic(LACQUER);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(x, y, z);
+  m.rotation.y = yaw;
+  return m;
+}
+
+/* ------------------------------- replay ------------------------------- */
+
+function ghostStone(pose, tint) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.345, 0.345, 0.115, 40),
+    std(tint, 0.3, 0.05, { transparent: true, opacity: 0.58, emissive: tint, emissiveIntensity: 0.25, depthWrite: false }),
+  );
+  body.position.y = 0.058;
+  const handle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.085, 0.026, 10, 24, Math.PI),
+    std(tint, 0.3, 0.05, { transparent: true, opacity: 0.65, emissive: tint, emissiveIntensity: 0.4, depthWrite: false }),
+  );
+  handle.position.y = 0.16;
+  handle.rotation.y = -(pose.handle || 0);
+  group.add(body, handle, flatRing(0.46, 0.022, basic(tint, 0.9), 0, 0.02, 0));
+  group.position.set(pose.x, 0, pose.y);
+  return group;
+}
+
+function buildReplay(state) {
+  const group = new THREE.Group();
+  group.name = 'shot-staging-replay';
+  const analysis = state.analysis || {};
+  const ghosts = analysis.beforeGhosts || [];
+  const marks = (state.marks && state.marks.length ? state.marks : ghosts).slice(0, 2);
+  const info = { ghosts: 0, flakes: 0, streaks: 0, marks: marks.length };
+
+  // Before ghosts at exact pre-impact spots; after ghosts ring the
+  // displaced stones where they came to rest.
+  for (const pose of ghosts) {
+    group.add(ghostStone(pose, JADE));
+    info.ghosts += 1;
+    const now = (state.stones || []).find((s) => s.id === pose.id);
+    if (now && Math.hypot(now.x - pose.x, now.y - pose.y) > 0.4) {
+      group.add(flatRing(0.52, 0.028, basic(GOLD, 0.95), now.x, 0.025, now.y));
+      group.add(flatRing(0.62, 0.014, basic(CREAM, 0.8), now.x, 0.02, now.y));
+      info.ghosts += 1;
+    }
+  }
+
+  // Frozen impact bursts: concentric gold rings at each collision mark.
+  for (const mark of marks) {
+    for (const [r, tube, op] of [[0.5, 0.035, 0.95], [0.82, 0.022, 0.75], [1.15, 0.013, 0.5]]) {
+      group.add(flatRing(r, tube, basic(GOLD, op), mark.x, 0.03, mark.y));
+    }
+  }
+
+  // Gold-leaf flake particles: seeded quads frozen mid-burst at the marks.
+  const rand = rng(0xC1EA4);
+  const perMark = 64;
+  const flakes = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(0.11, 0.07),
+    std(GOLD, 0.25, 0.75, { emissive: GOLD_DEEP, emissiveIntensity: 0.85, side: THREE.DoubleSide }),
+    Math.max(1, marks.length * perMark),
+  );
+  const dummy = new THREE.Object3D();
+  let idx = 0;
+  for (const mark of marks) {
+    for (let i = 0; i < perMark; i++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = 0.25 + rand() * 1.7;
+      dummy.position.set(
+        mark.x + Math.cos(ang) * dist,
+        0.12 + rand() * 1.15 * (1 - dist / 2.4),
+        mark.y + Math.sin(ang) * dist * 0.8,
+      );
+      dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+      const s = 0.6 + rand() * 1.1;
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      flakes.setMatrixAt(idx++, dummy.matrix);
+    }
+  }
+  flakes.count = idx;
+  info.flakes = idx;
+  group.add(flakes);
+
+  // Motion streak: tapered gold/white ribbons trailing the delivery stone
+  // back along its recorded trail, plus speed lines at handle height.
+  const trail = (state.activeTrail && state.activeTrail.points) || [];
+  const delivery = state.delivery || (state.stones || []).find((s) => s.id === 99);
+  if (trail.length > 3) {
+    const tail = trail.slice(-46);
+    group.add(ribbon(tail, 0.42, 0.035, basic(GOLD, 0.34)));
+    group.add(ribbon(tail.slice(-30), 0.2, 0.05, basic(CREAM, 0.55)));
+    info.streaks += 2;
+  }
+  if (delivery) {
+    const back = Math.atan2(-(delivery.vy || 0), -(delivery.vx || 1));
+    for (let i = 0; i < 7; i++) {
+      const off = (i - 3) * 0.13;
+      const len = 1.5 - Math.abs(i - 3) * 0.22;
+      const line = box(len, 0.025, 0.045, basic(i % 2 ? GOLD : CREAM, 0.85),
+        delivery.x + Math.cos(back) * (0.55 + len / 2) - Math.sin(back) * off,
+        0.16 + (i % 3) * 0.07,
+        delivery.y + Math.sin(back) * (0.55 + len / 2) + Math.cos(back) * off);
+      line.rotation.y = -back;
+      line.castShadow = false;
+      group.add(line);
+      info.streaks += 1;
+    }
+  }
+  return { group, info };
+}
+
+/* -------------------------------- cup --------------------------------- */
+
+function buildCup(state) {
+  const group = new THREE.Group();
+  group.name = 'shot-staging-cup';
+  const ladder = (state.cup && state.cup.ladder) || [];
+  const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0 };
+
+  // Podium by the near boards, foreground centre of the arena-wide shot.
+  const px = 25.5; const pz = 3.9;
+  const lacquerMat = std('#B3261E', 0.4, 0.08);
+  const goldMat = std(GOLD, 0.22, 0.85, { emissive: GOLD_DEEP, emissiveIntensity: 0.28 });
+  group.add(box(3.4, 0.28, 2.2, lacquerMat, px, 0.14, pz));
+  group.add(box(2.6, 0.28, 1.7, std(LACQUER, 0.4, 0.08), px, 0.42, pz));
+  group.add(box(1.8, 0.3, 1.25, lacquerMat, px, 0.71, pz));
+  group.add(box(3.44, 0.07, 2.24, goldMat, px, 0.3, pz));
+
+  // Procedural gold trophy: lathe cup, stem, foot, twin handles, red gems.
+  const trophy = new THREE.Group();
+  const profile = [
+    [0.001, 0], [0.42, 0], [0.44, 0.08], [0.16, 0.16], [0.13, 0.42],
+    [0.3, 0.58], [0.52, 0.78], [0.6, 1.12], [0.62, 1.34], [0.56, 1.4], [0.001, 1.4],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 44), goldMat);
+  cupMesh.castShadow = true;
+  trophy.add(cupMesh);
+  for (const side of [-1, 1]) {
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 12, 28, Math.PI), goldMat);
+    handle.position.set(side * 0.62, 1.05, 0);
+    handle.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    handle.castShadow = true;
+    trophy.add(handle);
+  }
+  const gemMat = std('#D7263D', 0.2, 0.2, { emissive: '#D7263D', emissiveIntensity: 0.55 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 12), gemMat);
+    gem.position.set(Math.cos(a) * 0.58, 1.22, Math.sin(a) * 0.58);
+    trophy.add(gem);
+  }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), goldMat);
+  star.position.y = 1.62;
+  trophy.add(star);
+  trophy.scale.setScalar(1.35);
+  trophy.position.set(px, 0.86, pz);
+  group.add(trophy);
+  const yawToCamera = Math.atan2(19 - px, 21 - pz);
+  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 2.7, 0.74, px - 0.35, 0.48, pz + 1.2, yawToCamera));
+
+  // Eight skip name plates along the far boards, facing the camera.
+  ladder.slice(0, 8).forEach((entry, i) => {
+    const x = 7.5 + i * 4.55;
+    group.add(box(3.9, 0.78, 0.1, std(LACQUER, 0.45, 0.05), x, 0.95, -2.86));
+    group.add(plate([entry.name, entry.result], 3.8, 0.7, x, 0.95, -2.79));
+    info.skipPlates += 1;
+  });
+
+  // Frozen fireworks above the stands: seeded radial spark bursts.
+  const rand = rng(0xF17E);
+  const bursts = [
+    { x: 9, y: 4.6, z: -5.5, color: '#FF4B3E', r: 2.1 },
+    { x: 17.5, y: 5.4, z: -6, color: GOLD, r: 2.6 },
+    { x: 26, y: 4.8, z: -5.5, color: JADE, r: 2.3 },
+    { x: 34.5, y: 5.6, z: -6, color: '#FFC94A', r: 2.6 },
+    { x: 21.5, y: 4.2, z: -5, color: CREAM, r: 1.7 },
+  ];
+  const perBurst = 44;
+  const sparks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.52, 0.06, 0.06),
+    new THREE.MeshBasicMaterial({ color: '#FFFFFF' }),
+    bursts.length * perBurst,
+  );
+  const dummy = new THREE.Object3D();
+  const colour = new THREE.Color();
+  let idx = 0;
+  for (const burst of bursts) {
+    for (let i = 0; i < perBurst; i++) {
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(2 * rand() - 1);
+      const dist = burst.r * (0.45 + rand() * 0.55);
+      const dx = Math.sin(phi) * Math.cos(theta);
+      const dy = Math.cos(phi);
+      const dz = Math.sin(phi) * Math.sin(theta) * 0.35;
+      dummy.position.set(burst.x + dx * dist, burst.y + dy * dist, burst.z + dz * dist);
+      dummy.rotation.set(0, -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)));
+      const s = 0.7 + rand() * 0.9;
+      dummy.scale.set(s, 1, 1);
+      dummy.updateMatrix();
+      sparks.setMatrixAt(idx, dummy.matrix);
+      sparks.setColorAt(idx, colour.set(i % 5 === 0 ? CREAM : burst.color));
+      idx += 1;
+    }
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), basic(burst.color, 0.95));
+    core.position.set(burst.x, burst.y, burst.z);
+    group.add(core);
+    info.bursts += 1;
+  }
+  sparks.count = idx;
+  info.fireworks = idx;
+  group.add(sparks);
+  return { group, info };
+}
+
+/* -------------------------------- aim --------------------------------- */
+
+function buildAim(state) {
+  const group = new THREE.Group();
+  group.name = 'shot-staging-aim';
+  const info = { forecastPoints: 0, arrowheads: 0 };
+  let points = [];
+  try {
+    points = predictShotTrajectory({
+      x: SHEET.hackX, y: 0,
+      aimY: state.aimY == null ? -1.3 : state.aimY,
+      weight: state.weight == null ? 0.39 : state.weight,
+      spin: state.spin == null ? 1 : state.spin,
+      sweep: 0,
+    }) || [];
+  } catch (e) { points = []; }
+  if (points.length > 2) {
+    group.add(ribbon(points, 0.34, 0.03, basic(GOLD, 0.32)));
+    group.add(ribbon(points, 0.17, 0.045, std(GOLD, 0.3, 0.2, { emissive: GOLD_DEEP, emissiveIntensity: 0.7 })));
+    group.add(ribbon(points, 0.07, 0.06, basic(CREAM, 0.95), { period: 6, on: 3 }));
+    info.forecastPoints = points.length;
+    // Arrowheads marching down the forecast line.
+    for (let i = 0; i < 7; i++) {
+      const at = points[Math.floor(((i + 1) / 8) * (points.length - 1))];
+      const next = points[Math.min(points.length - 1, Math.floor(((i + 1) / 8) * (points.length - 1)) + 2)];
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.17, 0.5, 4),
+        std('#D7263D', 0.35, 0.1, { emissive: '#D7263D', emissiveIntensity: 0.35 }),
+      );
+      cone.rotation.x = Math.PI / 2;
+      cone.rotation.z = Math.atan2(next.y - at.y, next.x - at.x) - Math.PI / 2;
+      cone.scale.y = 1;
+      cone.position.set(at.x, 0.07, at.y);
+      group.add(cone);
+      info.arrowheads += 1;
+    }
+    // Target ring where the forecast stops.
+    const end = points[points.length - 1];
+    group.add(flatRing(0.5, 0.04, basic('#D7263D', 0.95), end.x, 0.04, end.y));
+    group.add(flatRing(0.72, 0.02, basic(GOLD, 0.9), end.x, 0.035, end.y));
+    info.forecastEnd = { x: end.x, y: end.y };
+  }
+  return { group, info };
+}
+
+/** Build the frozen staging group for a shot scene (empty for cover/live). */
+function buildShotStaging3D(state) {
+  const s = state || {};
+  if (s.shotName === 'replay') return buildReplay(s);
+  if (s.shotName === 'cup') return buildCup(s);
+  if (s.shotName === 'aim') return buildAim(s);
+  return { group: new THREE.Group(), info: {} };
+}
+
+/* ------------------------------ HUD bits ------------------------------ */
+
+function panel(g, x, y, w, h, alpha = 0.94) {
+  g.fillStyle = `rgba(122,23,18,${alpha})`;
+  g.beginPath(); g.roundRect(x, y, w, h, 12); g.fill();
+  g.strokeStyle = GOLD_DEEP; g.lineWidth = 2.5; g.stroke();
+}
+function text(g, value, x, y, size, color = '#F2D16B', align = 'center', weight = 'bold') {
+  g.font = `${weight} ${size}px system-ui, sans-serif`;
+  g.fillStyle = color;
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.fillText(value, x, y);
+}
+
+/**
+ * HUD staging drawn over the clean HUD: replay grade toast + ghost tags,
+ * cup final banner / scoreboard / roster strip, aim forecast tag.
+ * Returns layout rects, tags and extra opaque area (px^2) for ice fraction.
+ */
+function drawShotStagingHud(g, state, project) {
+  const out = { rects: [], tags: [], opaqueArea: 0 };
+  if (!g || !state) return out;
+  const addRect = (name, x, y, w, h, countsArea = true) => {
+    out.rects.push({ name, x, y, w, h, opaque: 1 });
+    if (countsArea) out.opaqueArea += w * h;
+  };
+
+  if (state.shotName === 'replay') {
+    const removed = (state.analysis && state.analysis.removed) || 0;
+    const grade = removed >= 2 ? 'S · CLEAN DOUBLE' : removed === 1 ? 'A · CLEAN TAKEOUT' : 'REPLAY';
+    const trial = state.trial || {};
+    panel(g, 300, 64, 470, 72);
+    text(g, grade, 535, 92, 34, '#F2D16B');
+    const stars = '★'.repeat(trial.stars || 0) + '☆'.repeat(Math.max(0, 3 - (trial.stars || 0)));
+    text(g, `TRIAL ${trial.n || 5}/${trial.total || 12} · ${trial.name || 'DOUBLE TROUBLE'} · ${stars} ${trial.earned || ''}/${trial.of || 36}`,
+      535, 122, 16, CREAM);
+    addRect('grade-toast', 300, 64, 470, 72);
+    out.tags.push({ text: grade, x: 300, y: 64, w: 470, h: 72 });
+    if (project) {
+      const tagAt = (label, wx, wz, dy) => {
+        const p = project(wx, 0.1, wz);
+        if (!p || p.behind) return;
+        g.font = 'bold 15px system-ui, sans-serif';
+        const w = g.measureText(label).width + 18;
+        const x = Math.max(8, Math.min(1272 - w, p.x - w / 2));
+        const y = Math.max(58, Math.min(712, p.y + dy));
+        g.fillStyle = 'rgba(122,23,18,0.92)';
+        g.beginPath(); g.roundRect(x, y, w, 26, 7); g.fill();
+        g.strokeStyle = GOLD_DEEP; g.lineWidth = 2; g.stroke();
+        text(g, label, x + w / 2, y + 14, 15);
+        out.tags.push({ text: label, x, y, w, h: 26 });
+      };
+      for (const pose of (state.analysis && state.analysis.beforeGhosts) || []) {
+        tagAt('BEFORE', pose.x, pose.y, 26);
+        const now = (state.stones || []).find((s) => s.id === pose.id);
+        if (now) tagAt('AFTER', now.x, now.y, 26);
+      }
+    }
+  }
+
+  if (state.shotName === 'cup') {
+    const totals = state.totals || { hong: 6, bach: 5 };
+    const progress = state.progress || {};
+    panel(g, 310, 60, 640, 62, 0.98);
+    text(g, 'HỒNG HẠC WINS THE LACQUER CUP', 630, 82, 31);
+    text(g, `FINAL ${totals.hong}–${totals.bach} · ★ TRIALS ${progress.trials || 28}/${progress.trialsTotal || 36}`
+      + ` · FEATS ${progress.feats || 12}/${progress.featsTotal || 18} · KNOTS ${progress.knots || 3}`,
+    630, 108, 16, CREAM);
+    addRect('final-banner', 310, 60, 640, 62);
+    out.tags.push({ text: 'HỒNG HẠC WINS THE LACQUER CUP', x: 310, y: 60, w: 640, h: 62 });
+
+    // Final scoreboard panel replaces the live call card (same rect).
+    panel(g, 1030, 64, 238, 342, 1);
+    text(g, 'FINAL SCORE', 1149, 92, 22);
+    text(g, `${totals.hong} – ${totals.bach}`, 1149, 128, 40, CREAM);
+    text(g, 'HỒNG HẠC · BẠCH NGỌC', 1149, 158, 16, CREAM);
+    (state.endScores || []).slice(0, 8).forEach((end, i) => {
+      const y = 188 + i * 23;
+      text(g, `END ${i + 1}`, 1062, y, 17, CREAM, 'left');
+      text(g, `${end.hong} – ${end.bach}`, 1236, y, 17, '#F2D16B', 'right');
+    });
+    text(g, 'TẾT CUP 2027', 1149, 384, 17);
+    addRect('final-scoreboard', 1030, 64, 238, 342, false);
+
+    // Eight-skip roster strip.
+    const ladder = (state.cup && state.cup.ladder) || [];
+    panel(g, 12, 668, 1256, 34, 0.96);
+    ladder.slice(0, 8).forEach((entry, i) => {
+      const cx = 12 + (i + 0.5) * (1256 / 8);
+      if (i > 0) {
+        g.strokeStyle = 'rgba(201,162,39,0.55)'; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(12 + i * (1256 / 8), 674); g.lineTo(12 + i * (1256 / 8), 696); g.stroke();
+      }
+      text(g, entry.name, cx, 681, 15);
+      text(g, entry.result, cx, 697, 12, CREAM);
+    });
+    addRect('skip-roster', 12, 668, 1256, 34);
+  }
+
+  if (state.shotName === 'aim') {
+    const draw = (state.planOutcomes || []).find((p) => p.id === 'draw');
+    const label = draw && draw.stopCm != null
+      ? `FORECAST · DRAW ${draw.stopCm} cm FROM TEE`
+      : 'FORECAST LINE';
+    panel(g, 330, 64, 430, 40, 0.92);
+    text(g, label, 545, 85, 19);
+    addRect('forecast-tag', 330, 64, 430, 40);
+    out.tags.push({ text: label, x: 330, y: 64, w: 430, h: 40 });
+  }
+  return out;
+}

@@ -1,5 +1,12 @@
 /** Reads the four layout manifests; JPEG size/header/dimensions plus geometric QA. Fails closed.
  *
+ * M5 pixel gates (3D, spec section 9): checkM5Pixels decodes each JPEG
+ * in pure Node (baseline Huffman/DCT, no ffmpeg/PIL on WEBSERVER) and
+ * measures pixels against sidecar geometry: ice/play fraction
+ * recomputed from UI rects, knot/house/PiP/stone/path colours, pants
+ * and jacket pixels per person, glyph cap heights per UI rect.
+ * Console/WebGL errors are gated when the sidecar records them.
+ *
  * v6 layout: cover/aim are a full-width sheet (no top strip, no sidebar
  * panel), replay is a zoomed house on the left with the analysis card on
  * the right, cup is unchanged. Every rule reads the boxes the painters
@@ -190,7 +197,8 @@ function checkAll() {
         fails.push(`${shot.id} jpeg-size-px ${size ? `${size.w}x${size.h}` : 'unparsed'}`);
       }
     }
-    checkLayout(shot, layout, fails);
+    REPORT.push(`${shot.id} jpeg ${jpg.length} bytes (<${JPEG_MAX})`);
+    checkLayout(shot, layout, fails, jpg);
   }
   return fails;
 }
@@ -236,8 +244,71 @@ function checkDir(path, want, label, fails) {
   }
 }
 
-function checkLayout(shot, layout, fails) {
-  if (layout.renderer === '3d') return checkLayout3d(shot, layout, fails);
+const REPORT = [];
+class BitReader {
+  constructor(buf, pos) { this.buf = buf; this.pos = pos; this.bitBuf = 0; this.bitCnt = 0; }
+  fill() {
+    while (this.bitCnt < 17) {
+      if (this.pos >= this.buf.length) { this.bitBuf = (this.bitBuf << 8) | 0xff; this.bitCnt += 8; continue; }
+      let byte = this.buf[this.pos++];
+      if (byte === 0xff) {
+        const next = this.buf[this.pos];
+        if (next === 0x00) this.pos++; // stuffed FF
+        else if (next >= 0xd0 && next <= 0xd9) { this.pos--; byte = 0xff; } // marker: pad
+      }
+      this.bitBuf = (this.bitBuf << 8) | byte;
+      this.bitCnt += 8;
+    }
+  }
+  bits(n) {
+    if (n === 0) return 0;
+    if (this.bitCnt < n) this.fill();
+    const shift = this.bitCnt - n;
+    const value = (this.bitBuf >> shift) & ((1 << n) - 1);
+    this.bitCnt -= n;
+    this.bitBuf &= (1 << this.bitCnt) - 1;
+    return value;
+  }
+  decode(map) {
+    let code = 0;
+    for (let len = 1; len <= 16; len++) {
+      code = (code << 1) | this.bits(1);
+      const symbol = map.get((len << 16) | code);
+      if (symbol !== undefined) return symbol;
+    }
+    throw new Error('invalid Huffman code in scan data');
+  }
+  alignToRestart() {
+    this.bitCnt = 0; this.bitBuf = 0;
+    // Skip to just past the next RSTn marker.
+    while (this.pos + 1 < this.buf.length) {
+      if (this.buf[this.pos] === 0xff && this.buf[this.pos + 1] >= 0xd0 && this.buf[this.pos + 1] <= 0xd7) {
+        this.pos += 2; return;
+      }
+      this.pos++;
+    }
+  }
+}
+
+
+const ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
+  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+  35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+  58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+];
+const IDCT_COS = (() => {
+  const table = [];
+  for (let u = 0; u < 8; u++) {
+    table.push([]);
+    for (let x = 0; x < 8; x++) {
+      table[u].push((u === 0 ? Math.SQRT1_2 : 1) * Math.cos(((2 * x + 1) * u * Math.PI) / 16) / 2);
+    }
+  }
+  return table;
+})();
+function checkLayout(shot, layout, fails, jpg) {
+  if (layout.renderer === '3d') return checkLayout3d(shot, layout, fails, jpg);
   const main = layout.main || {};
   const stones = Array.isArray(main.stones) ? main.stones : [];
   const labels = Array.isArray(main.labels) ? main.labels : [];
@@ -2023,6 +2094,7 @@ function jpegSize(buf) {
 
 function main() {
   const fails = checkAll();
+  for (const line of REPORT) console.log(line);
   if (fails.length) {
     for (let i = 0; i < fails.length; i++) console.log(fails[i]);
     process.exit(1);
@@ -2474,7 +2546,7 @@ function distToSegment(point, a, b) {
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('tools/shots-check.mjs')) main();
 
 /** M1 3D gates: camera recorded, stones projected in frame, both teams. */
-function checkLayout3d(shot, layout, fails) {
+function checkLayout3d(shot, layout, fails, jpg) {
   if (!layout.camera || !Array.isArray(layout.camera.pos)) fails.push(`${shot.id} 3d-camera-missing`);
   const stones = Array.isArray(layout.stones) ? layout.stones : [];
   const visible = stones.filter((st) => st.screen && !st.screen.behind && st.screen.x >= 0 && st.screen.x <= 1280 && st.screen.y >= 0 && st.screen.y <= 800);
@@ -2486,22 +2558,57 @@ function checkLayout3d(shot, layout, fails) {
   checkPeople3d(shot, layout, fails);
   checkM3(shot, layout, fails);
   checkM4(shot, layout, fails);
+  checkM5Pixels(shot, layout, jpg, fails);
+  checkRecordedErrors(shot, layout, fails);
 }
 /** M3 gates: cameras per shot, House Cam PiP cm, knot centre+riding, paths diverge. */
 function checkM3(shot, layout, fails) {
   const wantCam = { cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[shot.kind];
   if (wantCam && layout.cameraId !== wantCam) fails.push(`${shot.id} 3d-camera-id ${layout.cameraId} want ${wantCam}`);
+  const cam = layout.camera || {};
+  if (!Array.isArray(cam.pos) || cam.pos.length !== 3 || !cam.pos.every(Number.isFinite)
+    || !Array.isArray(cam.target) || cam.target.length !== 3 || !cam.target.every(Number.isFinite)
+    || !Number.isFinite(cam.fov) || cam.fov <= 0) {
+    fails.push(`${shot.id} 3d-camera-geometry pos/target/fov not fully recorded`);
+  }
   if (shot.kind === 'cover' || shot.kind === 'replay') {
     const pip = layout.pip;
-    if (!pip || !pip.rect || pip.rect.w !== 300 || pip.rect.h !== 200) fails.push(`${shot.id} 3d-pip-missing`);
-    else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length}`);
+    if (!pip || !pip.rect || pip.rect.x !== 960 || pip.rect.y !== 64 || pip.rect.w !== 300 || pip.rect.h !== 200)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 960,64 300x200`);
+    else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
-      for (const m of pip.measures.slice(0, 2)) {
+      // cm labels must equal the computed distance for every recorded
+      // measure, carry that number in the label text, appear in the
+      // summary, and be among the two nearest stones (ties allowed).
+      const allCm = (layout.stones || [])
+        .map((st) => Math.round((Math.hypot(st.x - 36.02, st.y) - 0.292) * 100))
+        .sort((a, b) => a - b);
+      const secondNearest = allCm.length > 1 ? allCm[1] : Infinity;
+      for (const m of pip.measures) {
         const st = (layout.stones || []).find((x) => x.id === m.id);
         if (!st) { fails.push(`${shot.id} 3d-pip-measure-stone ${m.id} not in layout`); continue; }
         const cm = Math.round((Math.hypot(st.x - 36.02, st.y) - 0.292) * 100);
-        if (cm !== m.cm) fails.push(`${shot.id} 3d-pip-cm ${m.cm} want ${cm}`);
+        if (cm !== m.cm) fails.push(`${shot.id} 3d-pip-cm label ${m.cm} want computed ${cm} (stone ${m.id})`);
+        if (typeof m.label !== 'string' || !m.label.includes(`${m.cm} cm`))
+          fails.push(`${shot.id} 3d-pip-label "${m.label}" does not carry "${m.cm} cm"`);
+        if (typeof pip.summary !== 'string' || !pip.summary.includes(`${m.cm} cm`))
+          fails.push(`${shot.id} 3d-pip-summary "${pip.summary}" missing "${m.cm} cm"`);
+        if (cm > secondNearest)
+          fails.push(`${shot.id} 3d-pip-not-nearest stone ${m.id} at ${cm} cm, second nearest is ${secondNearest} cm`);
+        if (!m.to || m.to.x < pip.rect.x || m.to.x > pip.rect.x + pip.rect.w
+          || m.to.y < pip.rect.y || m.to.y > pip.rect.y + pip.rect.h)
+          fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
+      REPORT.push(`${shot.id} pip 300x200 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+    }
+    // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
+    // projected from the recorded camera, not from a recorded bbox.
+    const house = projectHouseBbox(layout.camera);
+    if (!house) fails.push(`${shot.id} 3d-house-projection camera unusable`);
+    else {
+      REPORT.push(`${shot.id} house-bbox x ${Math.round(house.x0)}..${Math.round(house.x1)} y ${Math.round(house.y0)}..${Math.round(house.y1)}`);
+      if (house.x0 < 0 || house.y0 < 0 || house.x1 > FRAME_W || house.y1 > FRAME_H)
+        fails.push(`${shot.id} 3d-house-out-of-frame bbox ${Math.round(house.x0)},${Math.round(house.y0)}..${Math.round(house.x1)},${Math.round(house.y1)}`);
     }
   }
   if (shot.kind === 'cover') {
@@ -2509,17 +2616,67 @@ function checkM3(shot, layout, fails) {
     if (!knots.length) fails.push('1-cover 3d-knot-missing');
     else {
       const k = knots[0].screen;
-      if (!k || k.x < 320 || k.x > 960 || k.y < 200 || k.y > 600) fails.push(`1-cover 3d-knot-centre ${k && Math.round(k.x)},${k && Math.round(k.y)} outside central 50%`);
-      const moving = (layout.stones || []).reduce((a, b) => (b.x > 29 && b.x < 33 ? b : a), null);
-      if (moving && Math.hypot(moving.x - knots[0].x, moving.y - knots[0].z) > 1.2) fails.push('1-cover 3d-stone-not-riding-knot');
+      if (!k || k.behind || k.x < 320 || k.x > 960 || k.y < 200 || k.y > 600) fails.push(`1-cover 3d-knot-centre ${k && Math.round(k.x)},${k && Math.round(k.y)} outside central 50% (x 320..960, y 200..600)`);
+      // Moving stone = nearest recorded stone to the knot centre; it must
+      // ride the knot (<= 1.2 m) and itself sit in the central 50% box.
+      let moving = null; let movingDist = Infinity;
+      for (const st of layout.stones || []) {
+        const d = Math.hypot(st.x - knots[0].x, st.y - knots[0].z);
+        if (d < movingDist) { movingDist = d; moving = st; }
+      }
+      if (!moving) fails.push('1-cover 3d-moving-stone missing');
+      else {
+        REPORT.push(`1-cover knot centre ${Math.round(k.x)},${Math.round(k.y)} moving stone ${moving.id} ${movingDist.toFixed(2)} m from knot`);
+        if (movingDist > 1.2) fails.push(`1-cover 3d-stone-not-riding-knot nearest stone ${moving.id} ${movingDist.toFixed(2)} m > 1.2 m`);
+        const ms = moving.screen || {};
+        if (ms.behind || !(ms.x >= 320 && ms.x <= 960 && ms.y >= 200 && ms.y <= 600))
+          fails.push(`1-cover 3d-moving-stone-centre ${Math.round(ms.x)},${Math.round(ms.y)} outside central 50%`);
+      }
     }
     const teams = new Set((layout.lanes || []).map((l) => l.team));
     if (!teams.has('hong') || !teams.has('bach')) fails.push('1-cover 3d-lanes-teams');
     const pa = layout.paths || {};
     if (!pa.swept || !pa.unswept) fails.push(`1-cover 3d-paths swept=${pa.swept} unswept=${pa.unswept}`);
-    else if (pa.sweptEnd && pa.unsweptEnd && Math.hypot(pa.sweptEnd.x - pa.unsweptEnd.x, pa.sweptEnd.y - pa.unsweptEnd.y) < 20) fails.push('1-cover 3d-paths-not-diverging');
+    else if (!pa.sweptEnd || !pa.unsweptEnd || pa.sweptEnd.behind || pa.unsweptEnd.behind)
+      fails.push('1-cover 3d-path-ends missing/behind, cannot gate separation');
+    else {
+      const sep = Math.hypot(pa.sweptEnd.x - pa.unsweptEnd.x, pa.sweptEnd.y - pa.unsweptEnd.y);
+      REPORT.push(`1-cover swept/unswept house-end separation ${sep.toFixed(1)} px (want >=20)`);
+      if (sep < 20) fails.push(`1-cover 3d-paths-not-diverging separation ${sep.toFixed(1)} px < 20`);
+    }
     if ((layout.tags || []).length > 3) fails.push(`1-cover 3d-tags ${(layout.tags || []).length} > 3`);
   }
+}
+
+/** Project the house circle with the recorded camera; bbox or null. */
+function projectHouseBbox(camera) {
+  if (!camera || !Array.isArray(camera.pos) || !Array.isArray(camera.target)
+    || !Number.isFinite(camera.fov)) return null;
+  const pos = camera.pos; const tgt = camera.target;
+  let f = [tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2]];
+  const fl = Math.hypot(...f); if (!(fl > 0)) return null;
+  f = f.map((v) => v / fl);
+  let r = [-f[2], 0, f[0]]; // cross(f, up(0,1,0)) = camera right
+  const rl = Math.hypot(...r); if (!(rl > 0)) return null;
+  r = r.map((v) => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const th = Math.tan((camera.fov * Math.PI / 180) / 2);
+  const aspect = FRAME_W / FRAME_H;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const p = [36.02 + 1.829 * Math.cos(a), 0, 1.829 * Math.sin(a)];
+    const d = [p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]];
+    const z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    if (!(z > 0)) return null;
+    const x = d[0] * r[0] + d[1] * r[1] + d[2] * r[2];
+    const y = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+    const sx = (x / (z * th * aspect) * 0.5 + 0.5) * FRAME_W;
+    const sy = (0.5 - y / (z * th) * 0.5) * FRAME_H;
+    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx);
+    y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+  }
+  return { x0, y0, x1, y1 };
 }
 
 /**
@@ -2532,9 +2689,7 @@ function checkM3(shot, layout, fails) {
  * 1 skip; replay 2 sweepers + 1 skip, no thrower; cup no thrower.
  * People missing on cover/aim/replay fails closed (cup may omit them).
  * Every recorded person: both leg bboxes present with w, h > 0, each
- * leg bbox height >= 0.30 * screenHeightPx (projected screen height;
- * 0.30 is the tolerance under the spec's 0.35 figure-height rule, as
- * bent sweeping/delivery poses foreshorten the projected legs),
+ * leg bbox height >= 0.35 * screenHeightPx (spec section 9),
  * shoulder/head ratio 1.8-2.3. Cover sweepers >= 110px tall on screen.
  */
 function checkPeople3d(shot, layout, fails) {
@@ -2609,25 +2764,477 @@ function checkPeople3d(shot, layout, fails) {
       const box = parts[leg];
       if (!box || !Number.isFinite(box.w) || !Number.isFinite(box.h) || box.w <= 0 || box.h <= 0) {
         fails.push(`${tag} ${leg} bbox ${box ? `${box.w}x${box.h}` : 'missing'} want present with w,h > 0`);
-      } else if (Number.isFinite(heightPx) && heightPx > 0 && box.h < 0.30 * heightPx) {
-        fails.push(`${tag} ${leg} bbox height ${box.h.toFixed(1)} < 0.30*screenHeightPx ${(0.30 * heightPx).toFixed(1)} (projected; spec 0.35 with pose tolerance)`);
+      } else if (Number.isFinite(heightPx) && heightPx > 0 && box.h < 0.35 * heightPx) {
+        fails.push(`${tag} ${leg} bbox height ${box.h.toFixed(1)} < 0.35*screenHeightPx ${(0.35 * heightPx).toFixed(1)} (spec section 9)`);
       }
     }
   });
 }
 
-/** M4 gates: clean HUD rects, ice/play fraction >= 0.70, hall per shot. */
+/** M4 gates: clean HUD rects, ice/play fraction >= 0.70, hall per shot.
+ * The fraction is recomputed here from the recorded UI rects (per-pixel
+ * max alpha coverage subtracted from the frame, spec section 9: "UI
+ * opaque rects subtracted") and must match the recorded iceFraction;
+ * the recorded number alone is never trusted. */
 function checkM4(shot, layout, fails) {
   const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[shot.kind];
   if (wantHall && layout.hall !== wantHall) fails.push(`${shot.id} 3d-hall ${layout.hall} want ${wantHall}`);
-  if (!Number.isFinite(layout.iceFraction) || layout.iceFraction < 0.70)
-    fails.push(`${shot.id} 3d-ice-fraction ${layout.iceFraction} < 0.70`);
-  const names = new Set((layout.ui || []).map((r) => r.name));
+  const ui = Array.isArray(layout.ui) ? layout.ui : [];
+  if (!ui.length) fails.push(`${shot.id} 3d-ui-missing no UI rects recorded`);
+  const cover = new Float32Array(FRAME_W * FRAME_H);
+  for (const rect of ui) {
+    if (![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || rect.w <= 0 || rect.h <= 0
+      || rect.x < 0 || rect.y < 0 || rect.x + rect.w > FRAME_W || rect.y + rect.h > FRAME_H
+      || !Number.isFinite(rect.opaque) || rect.opaque < 0 || rect.opaque > 1) {
+      fails.push(`${shot.id} 3d-ui-rect ${rect.name} ${rect.x},${rect.y} ${rect.w}x${rect.h} opaque=${rect.opaque} invalid/out of frame`);
+      continue;
+    }
+    for (let y = Math.floor(rect.y); y < rect.y + rect.h; y++) {
+      for (let x = Math.floor(rect.x); x < rect.x + rect.w; x++) {
+        const idx = y * FRAME_W + x;
+        if (rect.opaque > cover[idx]) cover[idx] = rect.opaque;
+      }
+    }
+  }
+  let covered = 0;
+  for (let i = 0; i < cover.length; i++) covered += cover[i];
+  const playFraction = 1 - covered / (FRAME_W * FRAME_H);
+  REPORT.push(`${shot.id} ice/play fraction ${playFraction.toFixed(3)} (recomputed, UI rects subtracted; recorded ${layout.iceFraction})`);
+  if (playFraction < 0.70) fails.push(`${shot.id} 3d-ice-fraction ${playFraction.toFixed(3)} < 0.70`);
+  if (!Number.isFinite(layout.iceFraction) || Math.abs(layout.iceFraction - playFraction) > 0.005)
+    fails.push(`${shot.id} 3d-ice-fraction-recorded ${layout.iceFraction} != recomputed ${playFraction.toFixed(3)}`);
+  const names = new Set(ui.map((r) => r.name));
   for (const n of ['scoreboard', 'call-card', 'legend', 'hint-bar'])
     if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
-  const card = (layout.ui || []).find((r) => r.name === 'call-card');
+  const card = ui.find((r) => r.name === 'call-card');
   if (card && card.w > 238) fails.push(`${shot.id} 3d-call-card-width ${card.w} > 238`);
   if (card && (shot.kind === 'cover' || shot.kind === 'replay') && card.y < 276)
     fails.push(`${shot.id} 3d-call-card-y ${card.y} < 276 under PiP`);
+}
+
+/**
+ * M5 pixel gates (spec section 9): decode the actual JPEG pixels in pure
+ * Node (no ffmpeg/PIL dependency; WEBSERVER has neither on PATH) and
+ * measure them against the sidecar geometry. Fails closed: an
+ * undecodable or progressive JPEG, a missing rect, or a colour that is
+ * not where the sidecar claims it is, all fail.
+ *
+ * Colour predicates are calibrated on the M4 captures (ice renders pale
+ * neutral ~210,218,220; deck is tan; handles/jackets are team red/jade;
+ * pants are near-black navy; knot/lanes are gold+jade glow).
+ */
+function checkM5Pixels(shot, layout, jpg, fails) {
+  let img = null;
+  try {
+    img = decodeJpegBaseline(jpg);
+  } catch (err) {
+    fails.push(`${shot.id} 3d-pixel-decode ${err.message}`);
+    return;
+  }
+  if (img.w !== FRAME_W || img.h !== FRAME_H) {
+    fails.push(`${shot.id} 3d-pixel-size ${img.w}x${img.h} want ${FRAME_W}x${FRAME_H}`);
+    return;
+  }
+  const px = (x, y) => {
+    const i = (y * FRAME_W + x) * 3;
+    return [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]];
+  };
+  const isIce = (c) => Math.min(...c) > 180 && Math.max(...c) - Math.min(...c) < 35 && c[2] >= c[0] - 8;
+  const isRed = (c) => c[0] > 130 && c[0] - c[1] > 50 && c[0] - c[2] > 35;
+  const isJade = (c) => c[1] > 95 && c[1] - c[0] > 35 && c[1] >= c[2] - 10;
+  const isGold = (c) => c[0] > 180 && c[1] > 130 && c[0] - c[2] > 70;
+  const isDark = (c) => c[0] < 70 && c[1] < 70 && c[2] < 95;
+  const isBlue = (c) => c[2] > 110 && c[2] - c[0] > 45;
+  const countIn = (box, pred) => {
+    let n = 0; let total = 0;
+    const x0 = Math.max(0, Math.floor(box.x0)); const y0 = Math.max(0, Math.floor(box.y0));
+    const x1 = Math.min(FRAME_W, Math.ceil(box.x1)); const y1 = Math.min(FRAME_H, Math.ceil(box.y1));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { total++; if (pred(px(x, y))) n++; }
+    return { n, total, frac: total ? n / total : 0 };
+  };
+  const ui = Array.isArray(layout.ui) ? layout.ui : [];
+  const opaqueRects = ui.filter((r) => r.opaque >= 1 && r.name !== 'house-cam-pip');
+  const occludingRects = ui.filter((r) => r.opaque >= 0.5);
+  const underOpaqueUi = (x, y) => occludingRects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+
+  // Whole-frame pale-ice pixel fraction: reported, not gated. The gated
+  // >= 0.70 number is the spec's ice/play fraction (UI subtracted, in
+  // checkM4); this line keeps the true ice coverage visible so the two
+  // are never confused.
+  const icePx = countIn({ x0: 0, y0: 0, x1: FRAME_W, y1: FRAME_H }, isIce);
+  REPORT.push(`${shot.id} pale-ice pixels ${(icePx.frac).toFixed(3)} of frame (info; gated number is ice/play fraction above)`);
+
+  // Opaque UI must not be ice-coloured (it really covers the play view).
+  for (const rect of opaqueRects) {
+    const leak = countIn({ x0: rect.x, y0: rect.y, x1: rect.x + rect.w, y1: rect.y + rect.h }, isIce);
+    if (leak.frac > 0.02)
+      fails.push(`${shot.id} 3d-pixel-ui-leak ${rect.name} ${(leak.frac * 100).toFixed(1)}% ice-coloured inside opaque rect`);
+  }
+
+  // Text sizes (M4): bright-glyph connected components inside each UI
+  // rect; p90 component height is the cap-height proxy (lowercase and
+  // punctuation pull the median down, panel/graph strokes are excluded
+  // by the w/h caps). Scoreboard cap >= 16, banner title >= 15,
+  // call-card/legend/hint labels >= 14.
+  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'hint-bar': 14 };
+  for (const rect of ui) {
+    const want = textWant[rect.name];
+    if (!want) continue;
+    const cap = glyphCapHeight(img, rect);
+    REPORT.push(`${shot.id} text ${rect.name} cap-height p90 ${cap == null ? 'none' : cap} px (want >=${want})`);
+    if (cap == null || cap < want)
+      fails.push(`${shot.id} 3d-text-size ${rect.name} cap-height ${cap == null ? 'no glyphs found' : cap + ' px'} < ${want} px (M4)`);
+  }
+
+  // People pixels: dark pants pixels inside each recorded leg box, and
+  // team-colour pixels inside the torso box when it is mostly visible
+  // (not off-frame, not under opaque UI / PiP). Occluded torsos are
+  // reported as skipped, never silently passed as measured.
+  for (const person of layout.people || []) {
+    if (person.offFrame) continue;
+    const parts = person.parts || {};
+    for (const leg of ['leftLeg', 'rightLeg']) {
+      const box = parts[leg];
+      if (!box) continue; // geometry gate already failed this
+      let dark = 0; let visible = 0;
+      const x0 = Math.max(0, Math.floor(box.x)); const y0 = Math.max(0, Math.floor(box.y));
+      const x1 = Math.min(FRAME_W, Math.ceil(box.x + box.w)); const y1 = Math.min(FRAME_H, Math.ceil(box.y + box.h));
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        if (underOpaqueUi(x, y)) continue;
+        visible++; if (isDark(px(x, y))) dark++;
+      }
+      if (visible < 40) {
+        const msg = `${shot.id} person ${person.role} ${leg} only ${visible} visible px (occluded by UI/off-frame)`;
+        if (shot.kind === 'cup') REPORT.push(msg + ' (cup: report only)');
+        else fails.push(`3d-pixel-leg-occluded ${msg}, want leg fully in frame (spec section 5)`);
+        continue;
+      }
+      if (dark < 20 || dark / visible < 0.02)
+        fails.push(`${shot.id} 3d-pixel-leg ${person.role} ${leg} dark pants pixels ${dark}/${visible} visible, want >=20 and >=2%`);
+    }
+    const torso = parts.torso;
+    if (torso) {
+      const pred = person.team === 'bach' ? isJade : isRed;
+      let hit = 0; let visible = 0;
+      const x0 = Math.max(0, Math.floor(torso.x)); const y0 = Math.max(0, Math.floor(torso.y));
+      const x1 = Math.min(FRAME_W, Math.ceil(torso.x + torso.w)); const y1 = Math.min(FRAME_H, Math.ceil(torso.y + torso.h));
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        if (underOpaqueUi(x, y)) continue;
+        visible++; if (pred(px(x, y))) hit++;
+      }
+      const boxArea = Math.max(1, torso.w * torso.h);
+      if (visible / boxArea < 0.7) {
+        const msg = `${shot.id} person ${person.role} torso only ${Math.round(visible / boxArea * 100)}% visible (occluded by UI/off-frame)`;
+        if (shot.kind === 'cup') REPORT.push(msg + ' (cup: report only)');
+        else fails.push(`3d-pixel-torso-occluded ${msg}, want person fully in frame (spec section 5)`);
+      } else if (hit / visible < 0.03) {
+        fails.push(`${shot.id} 3d-pixel-torso ${person.role} ${person.team} team-colour pixels ${hit}/${visible} < 3%`);
+      }
+    }
+  }
+
+  // House Cam PiP pixels: blue/red house rings + pale ice inside the rect.
+  if ((shot.kind === 'cover' || shot.kind === 'replay') && layout.pip && layout.pip.rect) {
+    const r = layout.pip.rect;
+    const box = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
+    const blue = countIn(box, isBlue).n;
+    const red = countIn(box, isRed).n;
+    const pale = countIn(box, isIce).n;
+    REPORT.push(`${shot.id} pip pixels blue ${blue} red ${red} pale-ice ${pale}`);
+    if (blue < 1000 || red < 500 || pale < 100)
+      fails.push(`${shot.id} 3d-pixel-pip blue ${blue} red ${red} pale ${pale}, want blue>=1000 red>=500 pale>=100 (house rings in PiP)`);
+  }
+
+  if (shot.kind === 'cover') {
+    // Knot glow pixels around the recorded knot centre.
+    const knot = (layout.knots || [])[0];
+    if (knot && knot.screen) {
+      const box = { x0: knot.screen.x - 60, y0: knot.screen.y - 40, x1: knot.screen.x + 60, y1: knot.screen.y + 40 };
+      const gold = countIn(box, isGold).n;
+      const jade = countIn(box, isJade).n;
+      REPORT.push(`1-cover knot pixels gold ${gold} jade ${jade} in 120x80 around centre`);
+      if (gold < 300 || jade < 80)
+        fails.push(`1-cover 3d-pixel-knot gold ${gold} jade ${jade}, want gold>=300 jade>=80 (Gold-Jade Knot glow)`);
+    }
+    // House ring pixels inside the camera-projected house bbox.
+    const house = projectHouseBbox(layout.camera);
+    if (house) {
+      const blue = countIn(house, isBlue).n;
+      const red = countIn(house, isRed).n;
+      REPORT.push(`1-cover house pixels blue ${blue} red ${red} in projected bbox`);
+      if (blue < 1000 || red < 400)
+        fails.push(`1-cover 3d-pixel-house blue ${blue} red ${red}, want blue>=1000 red>=400 (house rings)`);
+    }
+    // Every visible stone carries its team handle colour at its
+    // recorded screen position, more of it than the other team's.
+    const visible = (layout.stones || []).filter((st) => st.screen && !st.screen.behind
+      && st.screen.x >= 0 && st.screen.x <= FRAME_W && st.screen.y >= 0 && st.screen.y <= FRAME_H);
+    for (const st of visible) {
+      const box = { x0: st.screen.x - 16, y0: st.screen.y - 16, x1: st.screen.x + 16, y1: st.screen.y + 16 };
+      const red = countIn(box, isRed).n;
+      const jade = countIn(box, isJade).n;
+      const mine = st.team === 'bach' ? jade : red;
+      const other = st.team === 'bach' ? red : jade;
+      if (mine < 30 || mine <= other)
+        fails.push(`1-cover 3d-pixel-stone ${st.id} ${st.team} handle pixels mine ${mine} other ${other}, want mine>=30 and mine>other`);
+    }
+    REPORT.push(`1-cover stone handle pixels checked for ${visible.length} visible stones`);
+    // Swept gold ribbon at its house-side end; pale dashed unswept
+    // ribbon at its end (white on ice renders pale neutral).
+    const pa = layout.paths || {};
+    if (pa.sweptEnd && pa.unsweptEnd) {
+      const gold = countIn({ x0: pa.sweptEnd.x - 25, y0: pa.sweptEnd.y - 25, x1: pa.sweptEnd.x + 25, y1: pa.sweptEnd.y + 25 }, isGold).n;
+      const pale = countIn({ x0: pa.unsweptEnd.x - 25, y0: pa.unsweptEnd.y - 25, x1: pa.unsweptEnd.x + 25, y1: pa.unsweptEnd.y + 25 }, isIce).n;
+      REPORT.push(`1-cover path-end pixels swept gold ${gold}, unswept pale ${pale} (50x50 boxes)`);
+      if (gold < 50) fails.push(`1-cover 3d-pixel-swept gold pixels ${gold} < 50 at swept house-end`);
+      if (pale < 200) fails.push(`1-cover 3d-pixel-unswept pale pixels ${pale} < 200 at unswept house-end`);
+    }
+  }
+}
+
+/** p90 bright-glyph component height inside a UI rect, or null. */
+function glyphCapHeight(img, rect) {
+  const x0 = Math.max(0, Math.floor(rect.x)); const y0 = Math.max(0, Math.floor(rect.y));
+  const x1 = Math.min(FRAME_W, Math.ceil(rect.x + rect.w)); const y1 = Math.min(FRAME_H, Math.ceil(rect.y + rect.h));
+  const bright = (x, y) => {
+    const i = (y * FRAME_W + x) * 3;
+    const r = img.rgb[i]; const g = img.rgb[i + 1]; const b = img.rgb[i + 2];
+    return Math.min(r, g, b) > 170 || (r > 190 && g > 150 && r - b > 60);
+  };
+  const seen = new Uint8Array(FRAME_W * FRAME_H);
+  const heights = [];
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (seen[y * FRAME_W + x] || !bright(x, y)) continue;
+      const stack = [[x, y]]; seen[y * FRAME_W + x] = 1;
+      let minX = x; let maxX = x; let minY = y; let maxY = y; let area = 0;
+      while (stack.length) {
+        const [cx, cy] = stack.pop(); area++;
+        if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx; const ny = cy + dy;
+          if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1 || seen[ny * FRAME_W + nx]) continue;
+          if (!bright(nx, ny)) continue;
+          seen[ny * FRAME_W + nx] = 1; stack.push([nx, ny]);
+        }
+      }
+      const w = maxX - minX + 1; const h = maxY - minY + 1;
+      if (area >= 8 && w <= 60 && h <= 24) heights.push(h);
+    }
+  }
+  if (!heights.length) return null;
+  heights.sort((a, b) => a - b);
+  return heights[Math.min(heights.length - 1, Math.floor(heights.length * 0.9))];
+}
+
+/** Console/WebGL errors: gated only when the sidecar records them. */
+function checkRecordedErrors(shot, layout, fails) {
+  const fields = ['errors', 'consoleErrors', 'pageErrors', 'webglErrors'];
+  let recorded = false;
+  for (const field of fields) {
+    if (layout[field] == null) continue;
+    recorded = true;
+    const list = Array.isArray(layout[field]) ? layout[field] : [layout[field]];
+    if (list.length) fails.push(`${shot.id} 3d-recorded-${field} ${JSON.stringify(list).slice(0, 200)}`);
+  }
+  for (const field of ['contextLost', 'webglContextLost']) {
+    if (layout[field] == null) continue;
+    recorded = true;
+    if (layout[field]) fails.push(`${shot.id} 3d-recorded-${field} true`);
+  }
+  REPORT.push(`${shot.id} console/WebGL errors ${recorded ? 'recorded in sidecar (gated)' : 'not recorded in sidecar (not gated)'}`);
+}
+
+/**
+ * Minimal baseline JPEG decoder (SOF0/SOF1, Huffman, 8-bit, interleaved
+ * scan, any sampling factors, restart markers). Progressive JPEG fails
+ * closed with a clear message: CDP captures are baseline, so a
+ * progressive file here means the capture path changed and the pixel
+ * gates must be re-audited, not silently skipped.
+ */
+function decodeJpegBaseline(buf) {
+  if (!buf || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error('not a JPEG (missing SOI)');
+  const quant = {};
+  const huff = {};
+  let frame = null;
+  let restartInterval = 0;
+  let scan = null;
+  let i = 2;
+  while (i + 1 < buf.length) {
+    if (buf[i] !== 0xff) throw new Error(`bad marker at ${i}`);
+    let marker = buf[i + 1];
+    while (marker === 0xff) { i++; marker = buf[i + 1]; }
+    if (marker === 0xd9) break;
+    if (marker >= 0xd0 && marker <= 0xd7) { i += 2; continue; }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2 || i + 2 + len > buf.length) throw new Error(`truncated segment FF${marker.toString(16)}`);
+    const seg = i + 4; const segEnd = i + 2 + len;
+    if (marker === 0xdb) { // DQT
+      let p = seg;
+      while (p < segEnd) {
+        const pq = buf[p] >> 4; const tq = buf[p] & 15; p++;
+        const table = new Float64Array(64);
+        for (let k = 0; k < 64; k++) {
+          table[ZIGZAG[k]] = pq ? buf.readUInt16BE(p + k * 2) : buf[p + k];
+        }
+        quant[tq] = table;
+        p += pq ? 128 : 64;
+      }
+    } else if (marker === 0xc4) { // DHT
+      let p = seg;
+      while (p < segEnd) {
+        const cls = buf[p] >> 4; const id = buf[p] & 15; p++;
+        const counts = Array.from(buf.subarray(p, p + 16)); p += 16;
+        const total = counts.reduce((a, b) => a + b, 0);
+        const symbols = Array.from(buf.subarray(p, p + total)); p += total;
+        huff[`${cls}/${id}`] = buildHuffman(counts, symbols);
+      }
+    } else if (marker === 0xc0 || marker === 0xc1) { // SOF0/SOF1
+      const h = buf.readUInt16BE(seg + 1); const w = buf.readUInt16BE(seg + 3);
+      const ncomp = buf[seg + 5];
+      const comps = [];
+      for (let k = 0; k < ncomp; k++) {
+        const o = seg + 6 + k * 3;
+        comps.push({ id: buf[o], hs: buf[o + 1] >> 4, vs: buf[o + 1] & 15, tq: buf[o + 2] });
+      }
+      frame = { w, h, comps };
+    } else if (marker === 0xc2) {
+      throw new Error('progressive JPEG (SOF2); pixel gates need a baseline capture');
+    } else if (marker === 0xdd) { // DRI
+      restartInterval = buf.readUInt16BE(seg);
+    } else if (marker === 0xda) { // SOS: entropy data follows the segment
+      const ncomp = buf[seg];
+      const tables = {};
+      for (let k = 0; k < ncomp; k++) {
+        tables[buf[seg + 1 + k * 2]] = { dc: buf[seg + 2 + k * 2] >> 4, ac: buf[seg + 2 + k * 2] & 15 };
+      }
+      scan = { tables, dataStart: segEnd };
+      break;
+    }
+    i = segEnd;
+  }
+  if (!frame) throw new Error('no SOF0/SOF1 frame');
+  if (!scan) throw new Error('no SOS scan');
+  if (frame.comps.length !== 3) throw new Error(`expected 3 components, got ${frame.comps.length}`);
+  for (const comp of frame.comps) {
+    if (!quant[comp.tq]) throw new Error(`missing quant table ${comp.tq}`);
+    const t = scan.tables[comp.id];
+    if (!t || !huff[`0/${t.dc}`] || !huff[`1/${t.ac}`]) throw new Error(`missing Huffman table for component ${comp.id}`);
+    comp.dcTable = huff[`0/${t.dc}`]; comp.acTable = huff[`1/${t.ac}`];
+    comp.dcPred = 0;
+  }
+  const maxH = Math.max(...frame.comps.map((c) => c.hs));
+  const maxV = Math.max(...frame.comps.map((c) => c.vs));
+  const mcusX = Math.ceil(frame.w / (maxH * 8));
+  const mcusY = Math.ceil(frame.h / (maxV * 8));
+  for (const comp of frame.comps) {
+    comp.planeW = mcusX * comp.hs * 8;
+    comp.planeH = mcusY * comp.vs * 8;
+    comp.plane = new Float64Array(comp.planeW * comp.planeH);
+  }
+  const reader = new BitReader(buf, scan.dataStart);
+  const block = new Float64Array(64);
+  let mcu = 0;
+  for (let my = 0; my < mcusY; my++) {
+    for (let mx = 0; mx < mcusX; mx++) {
+      if (restartInterval && mcu > 0 && mcu % restartInterval === 0) {
+        reader.alignToRestart();
+        for (const comp of frame.comps) comp.dcPred = 0;
+      }
+      mcu++;
+      for (const comp of frame.comps) {
+        for (let by = 0; by < comp.vs; by++) {
+          for (let bx = 0; bx < comp.hs; bx++) {
+            decodeBlock(reader, comp, quant[comp.tq], block);
+            const ox = (mx * comp.hs + bx) * 8;
+            const oy = (my * comp.vs + by) * 8;
+            for (let yy = 0; yy < 8; yy++) {
+              for (let xx = 0; xx < 8; xx++) {
+                comp.plane[(oy + yy) * comp.planeW + ox + xx] = block[yy * 8 + xx] + 128;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const rgb = new Uint8ClampedArray(frame.w * frame.h * 3);
+  const [cy, cb, cr] = frame.comps;
+  const sample = (comp, x, y) => {
+    const sx = Math.min(comp.planeW - 1, Math.floor(x * comp.hs / maxH));
+    const sy = Math.min(comp.planeH - 1, Math.floor(y * comp.vs / maxV));
+    return comp.plane[sy * comp.planeW + sx];
+  };
+  for (let y = 0; y < frame.h; y++) {
+    for (let x = 0; x < frame.w; x++) {
+      const Y = sample(cy, x, y);
+      const Cb = sample(cb, x, y) - 128;
+      const Cr = sample(cr, x, y) - 128;
+      const o = (y * frame.w + x) * 3;
+      rgb[o] = Y + 1.402 * Cr;
+      rgb[o + 1] = Y - 0.344136 * Cb - 0.714136 * Cr;
+      rgb[o + 2] = Y + 1.772 * Cb;
+    }
+  }
+  return { w: frame.w, h: frame.h, rgb };
+}
+
+
+function buildHuffman(counts, symbols) {
+  const map = new Map();
+  let code = 0; let idx = 0;
+  for (let len = 1; len <= 16; len++) {
+    for (let k = 0; k < counts[len - 1]; k++) {
+      map.set((len << 16) | code, symbols[idx++]);
+      code++;
+    }
+    code <<= 1;
+  }
+  return map;
+}
+
+function decodeBlock(reader, comp, quantTable, out) {
+  const coeff = new Float64Array(64);
+  const dcSize = reader.decode(comp.dcTable);
+  let dcDiff = 0;
+  if (dcSize > 0) {
+    dcDiff = reader.bits(dcSize);
+    if (dcDiff < (1 << (dcSize - 1))) dcDiff -= (1 << dcSize) - 1;
+  }
+  comp.dcPred += dcDiff;
+  coeff[0] = comp.dcPred * quantTable[0];
+  let k = 1;
+  while (k < 64) {
+    const rs = reader.decode(comp.acTable);
+    const run = rs >> 4; const size = rs & 15;
+    if (size === 0) {
+      if (run !== 15) break; // EOB
+      k += 16;
+      continue;
+    }
+    k += run;
+    if (k >= 64) break;
+    let value = reader.bits(size);
+    if (value < (1 << (size - 1))) value -= (1 << size) - 1;
+    coeff[ZIGZAG[k]] = value * quantTable[ZIGZAG[k]];
+    k++;
+  }
+  // Separable IDCT: rows then columns.
+  const tmp = new Float64Array(64);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      let sum = 0;
+      for (let u = 0; u < 8; u++) sum += coeff[y * 8 + u] * IDCT_COS[u][x];
+      tmp[y * 8 + x] = sum;
+    }
+  }
+  for (let x = 0; x < 8; x++) {
+    for (let y = 0; y < 8; y++) {
+      let sum = 0;
+      for (let v = 0; v < 8; v++) sum += tmp[v * 8 + x] * IDCT_COS[v][y];
+      out[y * 8 + x] = sum;
+    }
+  }
 }

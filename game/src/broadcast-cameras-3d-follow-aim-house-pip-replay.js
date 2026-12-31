@@ -33,7 +33,7 @@ export const LIVE_FOLLOW = Object.freeze({ minTargetX: 14, maxTargetX: 33, lerp:
  */
 export const CAMERA_RIGS = Object.freeze({
   broadcast: Object.freeze({ type: 'perspective', pos: [18.5, 11, 14], target: [30, 0, 0], fov: 35 }),
-  aim: Object.freeze({ type: 'perspective', pos: [-7.0, 8.0, 10.0], target: [22.0, 0.0, 0.0], fov: 45 }), // tuned: spec table rig put thrower off-frame,
+  aim: Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }), // tuned M5: thrower fully in frame at hack, house far end; spec table rig cropped the thrower,
   replay: Object.freeze({ type: 'perspective', pos: [44.5, 9.0, 10.5], target: [33.5, 0.0, 0.0], fov: 40 }),
   cup: Object.freeze({ type: 'perspective', pos: [19.0, 17.0, 21.0], target: [24.0, 0.0, -1.0], fov: 40 }),
   house: Object.freeze({

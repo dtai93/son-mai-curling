@@ -496,7 +496,9 @@ function desiredCast(state) {
         x: best.x, z: best.z, yaw: -angle, phaseAngle,
       });
     });
-    addSkip();
+    // Cover: skip stands far-side behind the house (z -1.6) so the
+    // House Cam PiP (x 960..1260) never occludes the torso (M5 gate).
+    addSkip(shot === 'cover' ? -1.6 : undefined);
     return cast;
   }
 

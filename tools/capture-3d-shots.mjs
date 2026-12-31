@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ const SHOTS = [
 const JPEG_MAX = 235520; // strictly below, per shots-check
 const FRAME_W = 1280;
 const FRAME_H = 800;
-const QUALITY_HI = 92;
+const QUALITY_HI = 100; // spec sec9: as high as possible under the byte cap
 const QUALITY_LO = 60;
 
 // Windows paths: import.meta.url gives /E:/... on win32, so strip the
@@ -43,17 +43,19 @@ function chromePath() {
   return candidates[0];
 }
 
-/** First free TCP port at or above `start` (game server prefers 8099). */
-async function freePort(start) {
-  for (let port = start; port < start + 100; port++) {
-    const free = await new Promise((resolve) => {
-      const probe = createServer();
-      probe.once('error', () => resolve(false));
-      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+/** OS-assigned free TCP port (listen on 0), so parallel workers never
+ * collide on a guessed range. The probe socket closes before the real
+ * server spawns, so the spawn loop retries on a fresh port if it loses
+ * that race; Chrome instead takes --remote-debugging-port=0 directly. */
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
     });
-    if (free) return port;
-  }
-  throw new Error(`no free port in ${start}..${start + 99}`);
+  });
 }
 
 function sha256(buffer) {
@@ -177,6 +179,9 @@ async function openShot(gamePort, shot) {
   }
   if (!ready) throw new Error(`shot ${shot} did not become ready`);
   const state = await evalJson(`(async () => {
+    // Hold the rAF loop so no frame can advance between the layout read
+    // and the screenshot probes: sidecar and JPEG describe the same frame.
+    window.__sonMaiHold && __sonMaiHold(true);
     window.__sonMaiPump && __sonMaiPump(30, 1/60);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const fault = document.getElementById('fault');
@@ -191,31 +196,112 @@ async function openShot(gamePort, shot) {
   return state.layout;
 }
 
-/** Highest JPEG quality in 92..60 whose capture is < 235,520 bytes. */
-async function captureJpeg(shot) {
-  for (let quality = QUALITY_HI; quality >= QUALITY_LO; quality--) {
-    const result = await send('Page.captureScreenshot', {
-      format: 'jpeg',
-      quality,
-      captureBeyondViewport: false,
-      fromSurface: true,
-    });
-    const buffer = Buffer.from(result.data, 'base64');
-    if (buffer.length < JPEG_MAX) {
-      const size = jpegSize(buffer);
-      if (!size || size.w !== FRAME_W || size.h !== FRAME_H) {
-        throw new Error(`shot ${shot} captured ${size ? `${size.w}x${size.h}` : 'unparsable jpeg'}, want ${FRAME_W}x${FRAME_H}`);
-      }
-      return { buffer, quality };
-    }
+/** Fail closed if the sidecar lacks any spec sec9 field. */
+function validateLayout(shot, layout) {
+  const bad = (what) => { throw new Error(`shot ${shot} layout missing ${what}`); };
+  const cam = layout.camera || {};
+  if (!Array.isArray(cam.pos) || cam.pos.length !== 3) bad('camera.pos');
+  if (!Array.isArray(cam.target) || cam.target.length !== 3) bad('camera.target');
+  if (typeof cam.fov !== 'number') bad('camera.fov');
+  for (const key of ['ice', 'house']) {
+    const part = layout[key] || {};
+    if (!Array.isArray(part.polygon) || part.polygon.length < 3) bad(`${key}.polygon`);
+    if (!part.bbox || typeof part.bbox.w !== 'number') bad(`${key}.bbox`);
   }
-  throw new Error(`shot ${shot} still >= ${JPEG_MAX} bytes at jpeg quality ${QUALITY_LO}`);
+  if (!Array.isArray(layout.stones) || !layout.stones.length) bad('stones');
+  for (const stone of layout.stones) {
+    if (!stone.team || !stone.screen || !stone.bbox) bad(`stone ${stone.id} team/screen/bbox`);
+  }
+  if (!Array.isArray(layout.people) || !layout.people.length) bad('people');
+  for (const person of layout.people) {
+    if (person.offFrame) continue;
+    const parts = person.parts || {};
+    for (const part of ['head', 'torso', 'leftLeg', 'rightLeg']) {
+      if (!parts[part]) bad(`person ${person.role} parts.${part}`);
+    }
+    if (!('broom' in parts)) bad(`person ${person.role} parts.broom`);
+  }
+  if (!Array.isArray(layout.knots)) bad('knots');
+  for (const knot of layout.knots) if (!knot.screen || !knot.bbox) bad('knot screen/bbox');
+  if (!Array.isArray(layout.lanes)) bad('lanes');
+  for (const lane of layout.lanes) {
+    if (!Array.isArray(lane.screen) || lane.screen.length < 2) bad(`lane ${lane.team} screen points`);
+  }
+  const paths = layout.paths || {};
+  if (!Array.isArray(paths.sweptPoints) || !Array.isArray(paths.unsweptPoints)) bad('paths swept/unswept points');
+  if ((shot === 'cover' || shot === 'replay')) {
+    const rect = layout.pip && layout.pip.rect;
+    if (!rect || rect.w !== 300 || rect.h !== 200) bad('pip rect 300x200');
+  } else if (!('pip' in layout)) bad('pip');
+  const uiNames = (layout.ui || []).map((rect) => rect.name);
+  for (const name of ['scoreboard', 'call-card', 'hint-bar', 'legend']) {
+    if (!uiNames.includes(name)) bad(`ui ${name}`);
+  }
+  if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
+  if (!Array.isArray(layout.tags)) bad('tags');
+  if (typeof layout.hall !== 'string' || !layout.hall) bad('hall id');
+}
+
+/** Highest JPEG quality in 100..60 whose capture is < 235,520 bytes.
+ * Binary search over the held frozen frame (JPEG size grows with quality
+ * for a fixed surface); the quality above the chosen one is probed and
+ * verified over the cap, so the result is the maximum, not an estimate.
+ * Descending linear probing from 100 cost up to 19 captures per shot. */
+async function captureJpeg(shot) {
+  const probes = new Map();
+  const probe = async (quality) => {
+    if (!probes.has(quality)) {
+      const result = await send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality,
+        captureBeyondViewport: false,
+        fromSurface: true,
+      });
+      probes.set(quality, Buffer.from(result.data, 'base64'));
+    }
+    return probes.get(quality);
+  };
+  const fits = async (quality) => (await probe(quality)).length < JPEG_MAX;
+  let quality;
+  if (await fits(QUALITY_HI)) {
+    quality = QUALITY_HI;
+  } else if (!(await fits(QUALITY_LO))) {
+    throw new Error(`shot ${shot} still >= ${JPEG_MAX} bytes at jpeg quality ${QUALITY_LO}`);
+  } else {
+    let lo = QUALITY_LO; // fits
+    let hi = QUALITY_HI; // does not fit
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (await fits(mid)) lo = mid; else hi = mid;
+    }
+    quality = lo;
+  }
+  const buffer = await probe(quality);
+  const size = jpegSize(buffer);
+  if (!size || size.w !== FRAME_W || size.h !== FRAME_H) {
+    throw new Error(`shot ${shot} captured ${size ? `${size.w}x${size.h}` : 'unparsable jpeg'}, want ${FRAME_W}x${FRAME_H}`);
+  }
+  return { buffer, quality };
+}
+
+/** First differing path between two layout records, for fail reports. */
+function layoutDiff(a, b, path = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return null;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') {
+    return `${path || '(root)'}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+  }
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const diff = layoutDiff(a[key], b[key], path ? `${path}.${key}` : key);
+    if (diff) return diff;
+  }
+  return `${path || '(root)'}: differs`;
 }
 
 async function capturePass(gamePort) {
   const results = new Map();
   for (const { id, shot } of SHOTS) {
     const layout = await openShot(gamePort, shot);
+    validateLayout(shot, layout);
     const { buffer, quality } = await captureJpeg(shot);
     if (pageErrors.length) throw new Error(`shot ${shot} console error: ${pageErrors[0]}`);
     results.set(id, { buffer, quality, layout, hash: sha256(buffer) });
@@ -237,13 +323,24 @@ async function stopChild(child) {
 }
 
 try {
-  const gamePort = await freePort(8108);
-  const debugPort = await freePort(9351);
-
-  server = spawn(process.execPath, ['serve.ts', '--port', String(gamePort)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-  server.stdout.on('data', (chunk) => { serverLog += chunk; });
-  server.stderr.on('data', (chunk) => { serverLog += chunk; });
-  await waitForServer(gamePort);
+  // serve.ts cannot take port 0, so probe an OS-assigned port and retry
+  // on a fresh one if another worker grabbed it before serve.ts bound.
+  let gamePort = null;
+  for (let attempt = 0; attempt < 5 && gamePort === null; attempt++) {
+    const candidate = await freePort();
+    serverLog = '';
+    server = spawn(process.execPath, ['serve.ts', '--port', String(candidate)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    server.stdout.on('data', (chunk) => { serverLog += chunk; });
+    server.stderr.on('data', (chunk) => { serverLog += chunk; });
+    try {
+      await waitForServer(candidate);
+      gamePort = candidate;
+    } catch (err) {
+      await stopChild(server);
+      server = null;
+      if (attempt === 4) throw err;
+    }
+  }
 
   browser = spawn(chromePath(), [
     '--headless=new',
@@ -255,7 +352,7 @@ try {
     '--window-size=1280,800',
     '--no-first-run',
     '--disable-dev-shm-usage',
-    `--remote-debugging-port=${debugPort}`,
+    '--remote-debugging-port=0', // OS-assigned; read back from DevToolsActivePort
     '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,
     'about:blank',
@@ -264,6 +361,19 @@ try {
   browser.stderr.on('data', (chunk) => { browserLog += chunk; });
   browser.on('error', (err) => { browserLog += String(err && err.message ? err.message : err); });
 
+  // Chrome writes its OS-assigned debug port into the profile dir.
+  let debugPort = null;
+  for (let i = 0; i < 100 && debugPort === null; i++) {
+    try {
+      const first = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      const parsed = Number(first);
+      if (Number.isInteger(parsed) && parsed > 0) debugPort = parsed;
+    } catch (err) {
+      void err; // not written yet
+    }
+    if (debugPort === null) await delay(150);
+  }
+  if (debugPort === null) throw new Error(`chrome wrote no DevToolsActivePort: ${browserLog.slice(-500)}`);
   await connect(debugPort);
   await send('Page.enable');
   await send('Runtime.enable');
@@ -282,6 +392,9 @@ try {
   for (const { id } of SHOTS) {
     const a = first.get(id);
     const b = second.get(id);
+    if (JSON.stringify(a.layout) !== JSON.stringify(b.layout)) {
+      throw new Error(`${id} layout not deterministic between passes: ${layoutDiff(a.layout, b.layout)}`);
+    }
     if (a.hash !== b.hash) {
       throw new Error(
         `${id}.jpg not deterministic: pass1 ${a.buffer.length} bytes q=${a.quality} sha256=${a.hash} ` +

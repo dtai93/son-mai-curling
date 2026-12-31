@@ -10,8 +10,9 @@ import { SHEET } from './config.js';
 import { buildArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
-import { drawHud3D } from './hud-3d-clean-scoreboard-call-card-hints.js';
+import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
+import { buildShotStaging3D, drawShotStagingHud } from './shot-staging-replay-cup-aim-effects-3d.js';
 
 export { coverCameraRig, projectToScreen };
 
@@ -80,7 +81,7 @@ function initContext(canvas) {
   const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null };
+  const ctx = { renderer, scene, rig, stonesGroup, peopleGroup, lanesGroup, pathsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {} };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -100,6 +101,86 @@ function projectBox(camera, box) {
     }
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Project world points [[x,y,z],...] to screen points (spec sec9 sidecars). */
+function projectPolygon(camera, points) {
+  return points.map(([x, y, z]) => projectToScreen(camera, x, y, z));
+}
+
+/** Screen bbox of projected points; behind-camera points are excluded. */
+function bboxOfPoints(points) {
+  const front = points.filter((pt) => pt && !pt.behind);
+  if (!front.length) return null;
+  const xs = front.map((pt) => pt.x);
+  const ys = front.map((pt) => pt.y);
+  const x0 = Math.min(...xs); const y0 = Math.min(...ys);
+  return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+
+/** Decimate a sheet-space polyline [{x,y}] to <=max screen points, ends kept. */
+function projectPath(camera, points, max = 161) {
+  if (!points || !points.length) return [];
+  const step = Math.max(1, Math.ceil((points.length - 1) / (max - 1)));
+  const picked = [];
+  for (let i = 0; i < points.length; i += step) picked.push(points[i]);
+  if (picked[picked.length - 1] !== points[points.length - 1]) picked.push(points[points.length - 1]);
+  return picked.map((pt) => projectToScreen(camera, pt.x, 0.02, pt.y));
+}
+
+
+/** Sutherland-Hodgman clip of a projected polygon to the 1280x800 frame,
+ * so near-camera corners (cover ice projects to x=-12814) record the
+ * visible polygon/bbox instead of a five-figure screen box. */
+function clipToFrame(points) {
+  const edges = [
+    { inside: (pt) => pt.x >= 0, cross: (a, b) => lerpAt(a, b, (0 - a.x) / (b.x - a.x)) },
+    { inside: (pt) => pt.x <= FRAME_W, cross: (a, b) => lerpAt(a, b, (FRAME_W - a.x) / (b.x - a.x)) },
+    { inside: (pt) => pt.y >= 0, cross: (a, b) => lerpAt(a, b, (0 - a.y) / (b.y - a.y)) },
+    { inside: (pt) => pt.y <= FRAME_H, cross: (a, b) => lerpAt(a, b, (FRAME_H - a.y) / (b.y - a.y)) },
+  ];
+  let poly = points.filter((pt) => pt && !pt.behind).map((pt) => ({ x: pt.x, y: pt.y, behind: false }));
+  for (const edge of edges) {
+    const next = [];
+    for (let i = 0; i < poly.length; i++) {
+      const cur = poly[i];
+      const prev = poly[(i + poly.length - 1) % poly.length];
+      if (edge.inside(cur)) {
+        if (!edge.inside(prev)) next.push(edge.cross(prev, cur));
+        next.push(cur);
+      } else if (edge.inside(prev)) {
+        next.push(edge.cross(prev, cur));
+      }
+    }
+    poly = next;
+    if (!poly.length) break;
+  }
+  return poly;
+}
+
+function lerpAt(a, b, t) {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, behind: false };
+}
+
+/** Ice + far-house projected geometry for the layout sidecar (spec sec9).
+ * Ice plane matches sheet-3d (x -2..42, z +-2.5); house is the 12-ft ring
+ * around the button (SHEET.teeX, SHEET.houseR). */
+function layoutSheet(camera) {
+  const icePolygon = clipToFrame(projectPolygon(camera, [[-2, 0, -2.5], [42, 0, -2.5], [42, 0, 2.5], [-2, 0, 2.5]]));
+  const housePolygon = clipToFrame(projectPolygon(camera, Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    return [SHEET.teeX + SHEET.houseR * Math.cos(a), 0.006, SHEET.houseR * Math.sin(a)];
+  })));
+  return {
+    ice: { polygon: icePolygon, bbox: bboxOfPoints(icePolygon) },
+    house: {
+      centre: projectToScreen(camera, SHEET.teeX, 0.006, 0),
+      radiusM: SHEET.houseR,
+      ringsM: [SHEET.houseR, SHEET.ring8, SHEET.ring4, SHEET.buttonR],
+      polygon: housePolygon,
+      bbox: bboxOfPoints(housePolygon),
+    },
+  };
 }
 
 function layoutPeople(camera, people) {
@@ -200,6 +281,18 @@ export function renderFrame3D(canvas, hudCanvas, state) {
   updateSweptVsUnsweptPaths3D(pathsGroup, paths);
   const people = syncCurlers3D(peopleGroup, s) || [];
 
+  // Frozen shot staging (M5): replay flakes/ghosts/streak, cup trophy/
+  // fireworks/plates, aim forecast. Rebuilt only when the shot changes.
+  const stagingKey = s.shotName || 'play';
+  if (ctx.stagingKey !== stagingKey) {
+    if (ctx.stagingGroup) scene.remove(ctx.stagingGroup);
+    const staging = buildShotStaging3D(s);
+    ctx.stagingGroup = staging.group;
+    ctx.stagingInfo = staging.info;
+    scene.add(ctx.stagingGroup);
+    ctx.stagingKey = stagingKey;
+  }
+
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, FRAME_W, FRAME_H);
   renderer.render(scene, rig.camera);
@@ -237,25 +330,48 @@ export function renderFrame3D(canvas, hudCanvas, state) {
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
   const knots = knotWorldPositions(staged);
   const tags = drawTags(hudCtx, s, rig.camera, knots);
+  const stagingHud = drawShotStagingHud(hudCtx, s,
+    (x, y, z) => projectToScreen(rig.camera, x, y, z));
 
+  const sheet = layoutSheet(rig.camera);
+  const stoneR = SHEET.stoneR * SHEET.stoneScale;
   s.layout = {
     camera: { pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
+    ice: sheet.ice,
+    house: sheet.house,
     stones: stones.map((stone) => ({
       id: stone.id,
       team: stone.team,
       x: stone.x,
       y: stone.y,
       screen: projectToScreen(rig.camera, stone.x, 0.06, stone.y),
+      bbox: projectBox(rig.camera, {
+        min: [stone.x - stoneR, 0, stone.y - stoneR],
+        max: [stone.x + stoneR, 0.115, stone.y + stoneR],
+      }),
     })),
     people: layoutPeople(rig.camera, people),
     pip,
-    knots: knots.map((k) => ({ x: k.x, z: k.z, screen: projectToScreen(rig.camera, k.x, 0.02, k.z) })),
-    lanes: staged.lanes.map((l) => ({ team: l.team, points: l.points.length })),
+    knots: knots.map((k) => ({
+      x: k.x, z: k.z,
+      screen: projectToScreen(rig.camera, k.x, 0.02, k.z),
+      bbox: projectBox(rig.camera, { min: [k.x - 0.55, 0, k.z - 0.55], max: [k.x + 0.55, 0.02, k.z + 0.55] }),
+    })),
+    lanes: staged.lanes.map((l) => ({
+      team: l.team, points: l.points.length, screen: projectPath(rig.camera, l.points),
+    })),
     paths: { swept: paths.sweptPoints.length, unswept: paths.unsweptPoints.length,
+      sweptPoints: projectPath(rig.camera, paths.sweptPoints),
+      unsweptPoints: projectPath(rig.camera, paths.unsweptPoints),
       sweptEnd: paths.sweptPoints.length ? projectToScreen(rig.camera, paths.sweptPoints[paths.sweptPoints.length-1].x, 0.02, paths.sweptPoints[paths.sweptPoints.length-1].y) : null,
       unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null },
-    tags,
-    ui: hud.uiRects, iceFraction: hud.iceFraction, hall: hallId,
+    tags: tags.concat(stagingHud.tags),
+    staging: ctx.stagingInfo,
+    ui: hud.uiRects.concat(stagingHud.rects),
+    // Weighted union of every UI rect (staging panels overlap the call
+    // card on cup), matching the shots-check recomputation exactly.
+    iceFraction: Math.max(0, 1 - coveredArea(hud.uiRects.concat(stagingHud.rects)) / (FRAME_W * FRAME_H)),
+    hall: hallId,
     cameraId: shotId,
     shot: s.shotName || 'play',
     renderer: '3d',

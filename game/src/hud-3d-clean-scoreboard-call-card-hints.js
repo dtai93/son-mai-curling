@@ -4,10 +4,10 @@ export const HUD_LAYOUT = Object.freeze({
   frame: Object.freeze({ w: 1280, h: 800 }),
   grid: 8,
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 52 }),
-  banner: Object.freeze({ y: 60, h: 34, minW: 400, maxW: 640 }),
+  banner: Object.freeze({ y: 60, h: 40, minW: 440, maxW: 640 }),
   pip: Object.freeze({ x: 960, y: 64, w: 300, h: 200 }),
   callCard: Object.freeze({ x: 1030, w: 238, alpha: 0.82, yNoPip: 64, yWithPip: 276 }),
-  legend: Object.freeze({ x: 12, w: 272, wInlays: 320, h: 32, hInlays: 52, bottomGap: 8 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 380, h: 40, hInlays: 64, bottomGap: 8 }),
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
@@ -18,7 +18,7 @@ export const HUD_LAYOUT = Object.freeze({
     hong: '#FF6B5E',
     bach: '#3ED6B5',
   }),
-  fonts: Object.freeze({ label: 15, title: 18, winPct: 22, top: 22, topSmall: 20 }),
+  fonts: Object.freeze({ label: 20, title: 19, winPct: 24, top: 22, topSmall: 20 }),
 });
 
 const SANS = 'system-ui, Arial, Helvetica, sans-serif';
@@ -201,7 +201,8 @@ function progressTextOf(state) {
   const parts = [];
   if (p.cup != null) parts.push(`CUP ${p.cup}/${p.cupTotal == null ? 8 : p.cupTotal}`);
   if (p.trials != null) parts.push(`TRIALS ${p.trials}/${p.trialsTotal == null ? 36 : p.trialsTotal}★`);
-  if (p.feats != null) parts.push(`FEATS ${p.feats}/${p.featsTotal == null ? 18 : p.featsTotal}`);
+  // Feats count lives on the cup banner; the call-card progress line
+  // keeps CUP + TRIALS so it never truncates at readable size.
   return parts.length ? parts.join(' · ') : null;
 }
 
@@ -214,7 +215,7 @@ function featureChipsOf(state, opts) {
 }
 
 /** Weighted union area of the UI rects (coordinate compression), so overlaps are never double-counted. */
-function coveredArea(rects) {
+export function coveredArea(rects) {
   const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
   const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
   let area = 0;
@@ -275,7 +276,7 @@ export function drawHud3D(g, state = {}, opts = {}) {
       : 'LAST STONE · COME-AROUND FOR THE CUP';
     let w = 512;
     if (g) {
-      setFont(g, 19, 800);
+      setFont(g, 22, 800);
       w = clamp(Math.ceil((g.measureText(label).width + 56) / 8) * 8,
         HUD_LAYOUT.banner.minW, HUD_LAYOUT.banner.maxW);
     }
@@ -294,10 +295,10 @@ export function drawHud3D(g, state = {}, opts = {}) {
 
   let callRect = null;
   if (showCall) {
-    const h = 12 + 24 + 8
-      + (chips.length ? 26 + 8 : 0)
-      + 3 * 46 + 8 + 42 + 8 + 68
-      + (progress ? 8 + 22 : 0)
+    const h = 12 + 34
+      + (chips.length ? 36 : 0)
+      + 3 * 52 + 8 + 50 + 8 + 62
+      + (progress ? 8 + 26 : 0)
       + 12;
     let y = pipRect
       ? Math.max(HUD_LAYOUT.callCard.yWithPip, pipRect.y + pipRect.h + 12)
@@ -392,14 +393,14 @@ export function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 2;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, bannerRect.label, 640, bannerRect.y + 24, 19, C.ivory, 'center', 800, bannerRect.w - 32);
+      text(g, bannerRect.label, 640, bannerRect.y + 28, 22, C.ivory, 'center', 800, bannerRect.w - 32);
     }
 
     // --- Right call card ---
     if (callRect) {
       const { x, y, w } = callRect;
-      const innerX = x + 12;
-      const innerW = w - 24;
+      const innerX = x + 10;
+      const innerW = w - 20;
       roundRectPath(g, x, y, w, callRect.h, 10);
       g.fillStyle = `rgba(58,16,12,${HUD_LAYOUT.callCard.alpha})`;
       g.fill();
@@ -408,60 +409,60 @@ export function drawHud3D(g, state = {}, opts = {}) {
       g.stroke();
 
       let cy = y + 12;
-      text(g, 'THE CALL', innerX, cy + 18, HUD_LAYOUT.fonts.title, C.goldBright, 'left', 800);
-      text(g, `WIN ${winPct}%`, x + w - 12, cy + 20, HUD_LAYOUT.fonts.winPct, C.ivory, 'right', 800);
-      cy += 24 + 8;
+      text(g, 'THE CALL', innerX, cy + 20, HUD_LAYOUT.fonts.title, C.goldBright, 'left', 800);
+      text(g, `WIN ${winPct}%`, x + w - 12, cy + 22, HUD_LAYOUT.fonts.winPct, C.ivory, 'right', 800);
+      cy += 34;
 
       if (chips.length) {
         let chipX = innerX;
         for (const chip of chips) {
-          setFont(g, 14, 800);
+          setFont(g, 16, 800);
           const chipW = Math.min(g.measureText(chip).width + 16, innerX + innerW - chipX);
           if (chipW < 32) break;
-          roundRectPath(g, chipX, cy, chipW, 22, 11);
+          roundRectPath(g, chipX, cy, chipW, 26, 13);
           g.fillStyle = 'rgba(201,162,39,0.25)';
           g.fill();
           g.lineWidth = 1;
           g.strokeStyle = C.gold;
           g.stroke();
-          text(g, chip, chipX + chipW / 2, cy + 16, 14, C.ivory, 'center', 800, chipW - 10);
+          text(g, chip, chipX + chipW / 2, cy + 19, 16, C.ivory, 'center', 800, chipW - 10);
           chipX += chipW + 6;
           if (chipX >= innerX + innerW) break;
         }
-        cy += 26 + 8;
+        cy += 36;
       }
 
       for (const plan of plans) {
         if (plan.selected) {
-          roundRectPath(g, x + 6, cy - 2, w - 12, 44, 8);
+          roundRectPath(g, x + 6, cy - 2, w - 12, 50, 8);
           g.fillStyle = 'rgba(201,162,39,0.20)';
           g.fill();
           g.fillStyle = C.gold;
-          g.fillRect(x + 6, cy - 2, 4, 44);
+          g.fillRect(x + 6, cy - 2, 4, 50);
         }
-        text(g, plan.name, innerX + 4, cy + 20, 16,
-          plan.selected ? C.goldBright : C.ivory, 'left', 800, innerW - 76);
-        text(g, `${plan.win}%`, x + w - 12, cy + 21, HUD_LAYOUT.fonts.winPct,
+        text(g, plan.name, innerX + 4, cy + 24, plan.name.length > 9 ? 19 : 20,
+          plan.selected ? C.goldBright : C.ivory, 'left', 800, innerW - 70);
+        text(g, `${plan.win}%`, x + w - 12, cy + 25, HUD_LAYOUT.fonts.winPct,
           plan.selected ? C.goldBright : C.ivory, 'right', 800);
         if (plan.summary) {
-          text(g, plan.summary, innerX + 4, cy + 40, 14,
+          text(g, plan.summary, innerX + 4, cy + 47, 18,
             'rgba(255,248,236,0.82)', 'left', 600, innerW - 8);
         }
-        cy += 46;
+        cy += 52;
       }
       cy += 8;
 
       const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-      text(g, `${rivalName} READS YOU`, innerX, cy + 16, 15, C.goldBright, 'left', 800, innerW);
-      text(g, rivalLineOf(state), innerX, cy + 38, 15, C.ivory, 'left', 600, innerW);
-      cy += 42 + 8;
+      text(g, `${rivalName} READS YOU`, innerX, cy + 18, 18, C.goldBright, 'left', 800, innerW);
+      text(g, rivalLineOf(state), innerX, cy + 42, 18, C.ivory, 'left', 600, innerW);
+      cy += 50 + 8;
 
-      text(g, 'WIN % BY END', innerX, cy + 14, 14, C.goldBright, 'left', 800);
+      text(g, 'WIN % BY END', innerX, cy + 16, 17, C.goldBright, 'left', 800);
       const values = winSeriesOf(state, rows, winPct);
       const plotX = innerX + 4;
-      const plotY = cy + 20;
+      const plotY = cy + 22;
       const plotW = innerW - 8;
-      const plotH = 40;
+      const plotH = 32;
       g.strokeStyle = 'rgba(255,248,236,0.35)';
       g.lineWidth = 1;
       g.beginPath();
@@ -483,12 +484,12 @@ export function drawHud3D(g, state = {}, opts = {}) {
         g.fillStyle = i === 7 ? C.goldBright : C.ivory;
         g.fill();
       });
-      text(g, `${winPct}%`, plotX + plotW, plotY + 2, 14, C.goldBright, 'right', 800);
-      cy += 68;
+      text(g, `${winPct}%`, plotX + plotW, plotY + 2, 17, C.goldBright, 'right', 800);
+      cy += 62;
 
       if (progress) {
         cy += 8;
-        text(g, progress, innerX, cy + 16, 14, C.ivory, 'left', 800, innerW);
+        text(g, progress, innerX, cy + 18, 17, C.ivory, 'left', 800, innerW);
       }
     }
 
@@ -501,25 +502,25 @@ export function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 1;
       g.strokeStyle = C.gold;
       g.stroke();
-      const ly = y + 21;
+      const ly = y + 27;
       g.strokeStyle = C.goldBright;
       g.lineWidth = 4;
       g.beginPath();
-      g.moveTo(x + 12, ly - 5);
-      g.lineTo(x + 44, ly - 5);
+      g.moveTo(x + 12, ly - 6);
+      g.lineTo(x + 46, ly - 6);
       g.stroke();
-      text(g, 'SWEPT', x + 52, ly, 15, C.ivory, 'left', 800);
+      text(g, 'SWEPT', x + 54, ly, 20, C.ivory, 'left', 800);
       g.strokeStyle = C.ivory;
       g.lineWidth = 3;
       g.setLineDash([6, 5]);
       g.beginPath();
-      g.moveTo(x + 128, ly - 5);
-      g.lineTo(x + 160, ly - 5);
+      g.moveTo(x + 150, ly - 6);
+      g.lineTo(x + 184, ly - 6);
       g.stroke();
       g.setLineDash([]);
-      text(g, 'UNSWEPT', x + 168, ly, 15, C.ivory, 'left', 800);
+      text(g, 'UNSWEPT', x + 192, ly, 20, C.ivory, 'left', 800);
       if (hasInlays) {
-        text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 12, y + 44, 14, C.goldBright, 'left', 700, w - 24);
+        text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 12, y + 54, 18, C.goldBright, 'left', 700, w - 24);
       }
     }
 
@@ -530,13 +531,13 @@ export function drawHud3D(g, state = {}, opts = {}) {
     g.fillStyle = C.gold;
     g.fillRect(0, hy, 1280, 2);
     text(g, 'AIM mouse · THROW hold · CURL A/D · SWEEP Space · RESURFACE R',
-      16, hy + 29, 15, C.ivory, 'left', 700, 560);
+      16, hy + 30, 20, C.ivory, 'left', 700, 660);
 
     const heatRaw = num(state.sweepHeat, 0);
     const heat = clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
-    text(g, 'SWEEP', 592, hy + 29, 15, C.goldBright, 'left', 800);
-    const meterX = 656;
-    const meterW = 168;
+    text(g, 'SWEEP', 692, hy + 30, 20, C.goldBright, 'left', 800);
+    const meterX = 768;
+    const meterW = 120;
     roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
     g.fillStyle = 'rgba(255,248,236,0.18)';
     g.fill();
@@ -545,7 +546,7 @@ export function drawHud3D(g, state = {}, opts = {}) {
       g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
       g.fill();
     }
-    text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 10, hy + 29, 15, C.ivory, 'left', 800);
+    text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 10, hy + 30, 20, C.ivory, 'left', 800);
 
     const resurfaces = num(
       state.resurfacesLeft != null ? state.resurfacesLeft
@@ -556,7 +557,7 @@ export function drawHud3D(g, state = {}, opts = {}) {
     roundRectPath(g, 1280 - 16 - pillW, hy + 8, pillW, 28, 8);
     g.fillStyle = resurfaces > 0 ? C.goldBright : 'rgba(255,248,236,0.25)';
     g.fill();
-    text(g, `RESURFACE ×${resurfaces}`, 1280 - 16 - pillW / 2, hy + 28, 16,
+    text(g, `RESURFACE ×${resurfaces}`, 1280 - 16 - pillW / 2, hy + 29, 18,
       resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
   } finally {
     g.restore();
