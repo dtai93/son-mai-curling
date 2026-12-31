@@ -2,6 +2,7 @@
 
 import { RIVAL_SKIPS } from './data-skips.js';
 import { laneOwnership } from './lacquer-lanes-remember-every-path.js';
+import { inlayTilesForState } from './lacquer-inlay-ice.js';
 import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
 import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
@@ -22,9 +23,11 @@ import { mulberry32 } from './random.js';
  * while moving the aim or weight live reseeds and the cloud moves with it.
  *
  * @param {object} [state] Game state: aimY, weight, spin, sweep, seed,
- *   thrower, stones, lanes, hall/hallId, end, broomStyle/broomStyleId.
+ *   thrower, stones, lanes, hall/hallId, end, broomStyle/broomStyleId,
+ *   inlayTiles/inlayWear (End 3+ inlay ice, derived from seed/end).
  * @param {object} [options] Overrides: n (samples, default 48), seed,
- *   aimY, weight, spin, sweep, weightSigma (fraction, default 0.025),
+ *   end, inlayTiles, aimY, weight, spin, sweep,
+ *   weightSigma (fraction, default 0.025),
  *   lineSigmaDeg (default 0.6), sweepSigma (default 0.1).
  * @returns {{samples: Array<{x: number, y: number}>, n: number,
  *   inHousePct: number, shotRockPct: number, mean: {x: number, y: number},
@@ -54,6 +57,11 @@ export function simulateLandingForecast(state, options = {}) {
     * (SHEET.hogX - SHEET.hackX) / 0.8;
   const baseSeed = opts.seed != null ? opts.seed : state && state.seed != null ? state.seed : 1;
   const rand = mulberry32(forecastSeed(baseSeed, aimY, weight));
+  const inlayTiles = Array.isArray(opts.inlayTiles)
+    ? opts.inlayTiles
+    : inlayTilesForState(opts.end != null && state ? { ...state, end: opts.end, inlayTiles: undefined, inlayTilesKey: undefined } : state);
+  const shotSeed = state && state.seed != null ? state.seed : baseSeed;
+  const shotEnd = opts.end != null ? opts.end : state && state.end;
   const rivalBest = bestRivalMeters(state);
   const samples = [];
   let inHouse = 0;
@@ -72,6 +80,9 @@ export function simulateLandingForecast(state, options = {}) {
       spin,
       sweep: trialSweep,
       lanes: state && state.lanes,
+      seed: shotSeed,
+      end: shotEnd,
+      inlayTiles,
     });
     const stop = path[path.length - 1] || { x: SHEET.hackX, y: 0 };
     const sample = { x: stop.x, y: stop.y };
@@ -198,6 +209,9 @@ export function simulatePlanOutcomes(state) {
       weight: plan.weight,
       spin: plan.spin,
       sweep: plan.sweep,
+      seed: state && state.seed,
+      end: state && state.end,
+      inlayTiles: inlayTilesForState(state),
     });
     plan.forecast = forecast;
     plan.forecastPct = forecast.inHousePct;
@@ -537,6 +551,7 @@ function simulatePlan(state, house, callId, guard) {
   // Search a small weight window on the real ice (lanes + hall + pebble) and
   // keep the best simulated outcome, the way a skip calls weight off the sheet.
   const offsets = callId === 'takeout' ? [-0.03, 0, 0.04] : [-0.05, -0.025, 0, 0.025];
+  const inlayTiles = inlayTilesForState(state);
   let path = null;
   let stop = null;
   let stopMeters = Infinity;
@@ -553,7 +568,9 @@ function simulatePlan(state, house, callId, guard) {
       sweep,
       lanes: state && state.lanes,
       hall: state && (state.hall || state.hallId),
+      seed: state && state.seed,
       end: state && state.end,
+      inlayTiles,
       broomStyle: state && state.broomStyle,
       broomStyleId: state && state.broomStyleId,
     });
@@ -747,7 +764,12 @@ function closeness(meters) {
 function planCacheKey(state) {
   if (!state) return 'empty';
   const stones = state.stones || [];
-  let key = `${state.end}|${state.stonesThrown}|${state.thrower}|${state.hammer}|${state.hallId || ''}|${state.broomStyleId || ''}|${state.seed || ''}|`;
+  let key = `${state.end}|${state.stonesThrown}|${state.thrower}|${state.hammer}|${state.hallId || ''}|${state.broomStyleId || ''}|${state.seed || ''}|${state.inlayWear != null ? state.inlayWear : state.wear != null ? state.wear : ''}|`;
+  const inlayTiles = inlayTilesForState(state);
+  for (let i = 0; i < inlayTiles.length; i++) {
+    const t = inlayTiles[i];
+    key += `inlay:${t.kind}:${Math.round(t.x * 20)},${Math.round(t.y * 20)};`;
+  }
   for (let i = 0; i < stones.length; i++) {
     const s = stones[i];
     key += `${s.id}:${s.team}:${s.alive ? 1 : 0}:${Math.round(s.x * 20)},${Math.round(s.y * 20)};`;
@@ -828,7 +850,9 @@ function liveShotEntry(state) {
     sweep: state.sweeping ? Math.max(0.2, state.sweepHeat || 0) : 0,
     lanes: state.lanes,
     hall: state.hall || state.hallId,
+    seed: state.seed,
     end: state.end,
+    inlayTiles: inlayTilesForState(state),
     broomStyle: state.broomStyle,
     broomStyleId: state.broomStyleId,
   });

@@ -14,7 +14,14 @@ import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
 import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
 import { buildShotScene } from '../game/src/shots.js';
 import { mulberry32 } from '../game/src/random.js';
+import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
+import { predictShotTrajectory } from '../game/src/physics-sim.js';
+import { simulateLandingForecast } from '../game/src/landing-forecast-monte-carlo.js';
+import { SHEET } from '../game/src/config.js';
 
+// Inlay first: its INLAY_OK / failure is readable even while the cover
+// sidecar is still waiting on the inlay painter + recapture.
+assertInlayIce();
 assertShotScenes();
 assertTrial8KnotRide();
 assertTourTetSignatures();
@@ -128,6 +135,298 @@ function assertTourTetSignatures() {
     stars: `${sum.starsTotal}/${sum.starsMax}`, signatures,
     particles: frameA.length,
   }));
+}
+
+/**
+ * v7-M4 lacquer inlay ice: mother-of-pearl patches carry the stone
+ * farther (less drag), eggshell patches bite harder (more curl).
+ * Tiles appear from end 3 on, never in end 2, and generation is
+ * deterministic per seed/end/wear. The explicit-tile physics and
+ * forecast gates clone the generator's own tile shape (kind field,
+ * radius/rect fields) and blanket the predicted path with one kind
+ * at a time, so the gate does not hard-code the tile record layout.
+ */
+function assertInlayIce() {
+  // Wear scale is the generator's business (0..1 fraction, stones
+  // thrown, ...): probe for a wear that satisfies the whole contract
+  // (end 2 empty, ends 3 and 8 carrying both kinds) and gate on it.
+  // No such wear = the feature is absent or broken; fail with counts.
+  const wearCandidates = [1, undefined, 0.85, 0.5, 8, 16, 128];
+  const probed = [];
+  let wear = null;
+  let end3 = null;
+  let end8 = null;
+  for (const candidate of wearCandidates) {
+    const e2 = asInlayTiles(generateInlayTiles(1, 2, candidate));
+    const e3 = asInlayTiles(generateInlayTiles(1, 3, candidate));
+    const e8 = asInlayTiles(generateInlayTiles(1, 8, candidate));
+    probed.push(`wear=${candidate} end2=${e2 && e2.length} end3=${e3 && e3.length} end8=${e8 && e8.length}`);
+    if (e2 && e3 && e8 && e2.length === 0 && hasBothInlayKinds(e3) && hasBothInlayKinds(e8)) {
+      wear = candidate;
+      end3 = e3;
+      end8 = e8;
+      break;
+    }
+  }
+  if (!end8) {
+    throw new Error(`inlay generation contract unmet (want end2 empty, end3+ both pearl+eggshell): ${probed.join('; ')}`);
+  }
+  // Deterministic: same seed/end/wear, byte-identical tiles.
+  const again = asInlayTiles(generateInlayTiles(1, 8, wear));
+  if (JSON.stringify(again) !== JSON.stringify(end8)) {
+    throw new Error('inlay tiles not deterministic for same seed/end/wear');
+  }
+  const again3 = asInlayTiles(generateInlayTiles(1, 3, wear));
+  if (JSON.stringify(again3) !== JSON.stringify(end3)) {
+    throw new Error('inlay tiles not deterministic at end 3');
+  }
+  for (const tile of end8) {
+    const x = Number.isFinite(tile.x) ? tile.x : tile.cx;
+    const y = Number.isFinite(tile.y) ? tile.y : tile.cy;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > SHEET.backBoard + 1 || Math.abs(y) > SHEET.halfWidth + 1) {
+      throw new Error(`inlay tile off sheet: ${JSON.stringify(tile)}`);
+    }
+    if (!inlayKindOf(tile)) throw new Error(`inlay tile kind unreadable: ${JSON.stringify(tile)}`);
+  }
+
+  // State derivation: end 2 clean, end 8 both kinds, deterministic.
+  const stateFor = (end) => ({
+    seed: 1, end, aimY: -0.6, weight: 0.36, spin: 1, sweep: 0,
+    thrower: 'hong', hammer: 'bach', stones: [], lanes: [],
+    stonesThrown: 15, stonesThrownTotal: end * 16 - 1, wear: 1,
+    hallId: 'cuu-long', rng: mulberry32(1),
+  });
+  const stateEnd2 = asInlayTiles(inlayTilesForState(stateFor(2)));
+  if (!stateEnd2 || stateEnd2.length !== 0) {
+    throw new Error(`inlayTilesForState end2 ${stateEnd2 && stateEnd2.length} tiles, want 0`);
+  }
+  const stateEnd8 = asInlayTiles(inlayTilesForState(stateFor(8)));
+  const stateEnd8Again = asInlayTiles(inlayTilesForState(stateFor(8)));
+  if (!stateEnd8 || !hasBothInlayKinds(stateEnd8)) {
+    throw new Error(`inlayTilesForState end8 kinds ${stateEnd8 && stateEnd8.map(inlayKindOf).join(',')}, want pearl+eggshell`);
+  }
+  if (JSON.stringify(stateEnd8) !== JSON.stringify(stateEnd8Again)) {
+    throw new Error('inlayTilesForState not deterministic at end 8');
+  }
+
+  // Physics effect: one draw, no inlay vs the path blanketed in
+  // pearl vs blanketed in eggshell. Baseline stops ~34.9 m, so pearl
+  // carry has headroom before the back board; eggshell curl is read
+  // as y at a fixed x both stones reach, so extra drag cannot mask it.
+  const shot = { x: SHEET.hackX, y: 0, aimY: -0.6, weight: 0.36, spin: 1, sweep: 0, lanes: [] };
+  const nonePath = predictShotTrajectory({ ...shot, inlayTiles: [] });
+  const noneStop = nonePath[nonePath.length - 1];
+  const pearlTemplate = end8.find((tile) => inlayKindOf(tile) === 'pearl');
+  const eggTemplate = end8.find((tile) => inlayKindOf(tile) === 'eggshell');
+  const pearlTiles = inlayTilesAlongPath(pearlTemplate, nonePath);
+  const eggTiles = inlayTilesAlongPath(eggTemplate, nonePath);
+  const pearlPath = predictShotTrajectory({ ...shot, inlayTiles: pearlTiles });
+  const eggPath = predictShotTrajectory({ ...shot, inlayTiles: eggTiles });
+  const pearlStop = pearlPath[pearlPath.length - 1];
+  const eggStop = eggPath[eggPath.length - 1];
+  if (!(pearlStop.x > noneStop.x + 0.05)) {
+    throw new Error(`inlay pearl carry stop x ${pearlStop.x.toFixed(2)} vs none ${noneStop.x.toFixed(2)}, want > +0.05 m farther`);
+  }
+  const readX = Math.min(32, noneStop.x - 1, eggStop.x - 0.5);
+  const noneY = yOnInlayPath(nonePath, readX);
+  const eggY = yOnInlayPath(eggPath, readX);
+  if (noneY == null || eggY == null || !(eggY > noneY + 0.03)) {
+    throw new Error(`inlay eggshell curl y@${readX.toFixed(1)} ${eggY && eggY.toFixed(2)} vs none ${noneY && noneY.toFixed(2)}, want > +0.03 m more curl (spin +1)`);
+  }
+
+  // Bias readout at a covered point: pearl drag below neutral,
+  // eggshell curl above neutral, whichever fields the bias carries.
+  const probe = nonePath.reduce((best, pt) => (Math.abs(pt.x - 20) < Math.abs(best.x - 20) ? pt : best), nonePath[0]);
+  const bias = readInlayBias(pearlTiles, eggTiles, probe.x, probe.y);
+
+  // Forecast accounts for inlay: end 8 on pearl-blanketed ice vs
+  // end 2 clean (explicit tiles in state and options, so either
+  // wiring is exercised), same seed; and the forecast stays
+  // deterministic on the inlaid ice.
+  const forecastFor = (end, tiles) => simulateLandingForecast(
+    { ...stateFor(end), inlayTiles: tiles },
+    { seed: 7, inlayTiles: tiles },
+  );
+  const fcNone = forecastFor(2, []);
+  const fcPearl = forecastFor(8, pearlTiles);
+  const fcPearlAgain = forecastFor(8, pearlTiles);
+  if (JSON.stringify(fcPearl.samples) !== JSON.stringify(fcPearlAgain.samples)) {
+    throw new Error('inlay forecast not deterministic on inlaid ice');
+  }
+  let maxDisp = 0;
+  for (let i = 0; i < Math.min(fcNone.samples.length, fcPearl.samples.length); i++) {
+    maxDisp = Math.max(maxDisp, Math.hypot(
+      fcPearl.samples[i].x - fcNone.samples[i].x,
+      fcPearl.samples[i].y - fcNone.samples[i].y,
+    ));
+  }
+  const meanShift = Math.hypot(fcPearl.mean.x - fcNone.mean.x, fcPearl.mean.y - fcNone.mean.y);
+  if (!(maxDisp > 0.01)) {
+    throw new Error(`inlay forecast ignores inlay: end8/pearl vs end2/clean max sample shift ${maxDisp.toFixed(4)} m, mean shift ${meanShift.toFixed(4)} m`);
+  }
+
+  const countKind = (tiles, kind) => tiles.filter((tile) => inlayKindOf(tile) === kind).length;
+  const round2 = (n) => Number(n.toFixed(2));
+  console.log('INLAY_OK', JSON.stringify({
+    wear: wear == null ? 'default' : wear,
+    end3: { pearl: countKind(end3, 'pearl'), eggshell: countKind(end3, 'eggshell') },
+    end8: { pearl: countKind(end8, 'pearl'), eggshell: countKind(end8, 'eggshell') },
+    stopNone: { x: round2(noneStop.x), y: round2(noneStop.y) },
+    stopPearl: { x: round2(pearlStop.x), y: round2(pearlStop.y) },
+    stopEggshell: { x: round2(eggStop.x), y: round2(eggStop.y) },
+    curlYatReadX: { x: round2(readX), none: round2(noneY), eggshell: round2(eggY) },
+    bias,
+    forecastMeanNone: { x: round2(fcNone.mean.x), y: round2(fcNone.mean.y) },
+    forecastMeanPearl: { x: round2(fcPearl.mean.x), y: round2(fcPearl.mean.y) },
+    forecastMaxShift: round2(maxDisp),
+  }));
+}
+
+function asInlayTiles(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && Array.isArray(raw.tiles)) return raw.tiles;
+  return null;
+}
+
+function inlayKindOf(tile) {
+  if (!tile || typeof tile !== 'object') return null;
+  const fields = ['kind', 'type', 'material', 'inlay', 'surface', 'name', 'id'];
+  const values = fields.map((field) => tile[field]).concat(Object.values(tile));
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const text = value.toLowerCase();
+    if (text.includes('pearl')) return 'pearl';
+    if (text.includes('egg')) return 'eggshell';
+  }
+  return null;
+}
+
+function hasBothInlayKinds(tiles) {
+  const kinds = new Set(tiles.map(inlayKindOf));
+  return kinds.has('pearl') && kinds.has('eggshell');
+}
+
+// Clone the generator's tile of the wanted kind onto centres spaced
+// ~0.8 m along the baseline path (plus a run-out past its stop, for
+// the pearl stone that carries beyond it), widening whatever size
+// fields the tile carries to ~0.8 m radii so coverage along the path
+// is continuous without stacking many tiles on one point (the bias
+// stacks multiplicatively where tiles overlap).
+function inlayTilesAlongPath(template, path) {
+  const tiles = [];
+  let last = null;
+  for (const pt of path) {
+    if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 0.8) continue;
+    tiles.push(inlayTileAt(template, pt.x, pt.y));
+    last = pt;
+  }
+  const stop = path[path.length - 1];
+  for (let x = stop.x + 0.7; x <= SHEET.backBoard; x += 0.7) {
+    tiles.push(inlayTileAt(template, x, stop.y));
+  }
+  return tiles;
+}
+
+function inlayTileAt(template, x, y) {
+  const tile = JSON.parse(JSON.stringify(template));
+  const R = 0.9;
+  tile.x = x;
+  tile.y = y;
+  if ('cx' in tile) tile.cx = x;
+  if ('cy' in tile) tile.cy = y;
+  if (tile.center && typeof tile.center === 'object') tile.center = { ...tile.center, x, y };
+  if (tile.centre && typeof tile.centre === 'object') tile.centre = { ...tile.centre, x, y };
+  if (['l', 't', 'r', 'b'].every((field) => Number.isFinite(tile[field]))) {
+    tile.l = x - R;
+    tile.t = y - R;
+    tile.r = x + R;
+    tile.b = y + R;
+  } else {
+    let sized = false;
+    for (const field of ['rx', 'ry']) {
+      if (Number.isFinite(tile[field])) {
+        tile[field] = Math.max(tile[field], 0.8);
+        sized = true;
+      }
+    }
+    for (const field of ['r', 'radius', 'rad', 'half', 'halfW', 'halfH', 'extent']) {
+      if (Number.isFinite(tile[field]) && tile[field] < 5) {
+        tile[field] = Math.max(tile[field], R);
+        sized = true;
+      }
+    }
+    for (const field of ['w', 'h', 'width', 'height']) {
+      if (Number.isFinite(tile[field])) {
+        tile[field] = Math.max(tile[field], 2 * R);
+        sized = true;
+      }
+    }
+    if (!sized) tile.radius = R;
+  }
+  return tile;
+}
+
+function yOnInlayPath(path, x) {
+  for (let i = 1; i < path.length; i++) {
+    if (path[i].x >= x && path[i - 1].x <= x) {
+      const span = path[i].x - path[i - 1].x || 1e-6;
+      const t = (x - path[i - 1].x) / span;
+      return path[i - 1].y + (path[i].y - path[i - 1].y) * t;
+    }
+  }
+  return null;
+}
+
+// inlayBiasAt signature is the inlay module's to choose; accept the
+// plausible shapes and gate on the numbers it returns. No shape
+// yielding drag/curl numbers fails closed naming the export.
+function readInlayBias(pearlTiles, eggTiles, x, y) {
+  const stone = { x, y, vx: 1, vy: 0, spin: 1, moving: true, r: SHEET.stoneR };
+  const attempts = [
+    (tiles) => inlayBiasAt(tiles, x, y),
+    (tiles) => inlayBiasAt(tiles, stone),
+    (tiles) => inlayBiasAt(x, y, tiles),
+    (tiles) => inlayBiasAt(stone, tiles),
+    (tiles) => inlayBiasAt({ seed: 1, end: 8, inlayTiles: tiles }, x, y),
+  ];
+  const numbers = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const pick = (...values) => values.find((value) => Number.isFinite(value));
+    const drag = pick(raw.drag, raw.dragMul, raw.friction, raw.frictionMul);
+    const curl = pick(raw.curl, raw.curlMul, raw.curlFactor);
+    return drag == null && curl == null ? null : { drag: drag ?? null, curl: curl ?? null };
+  };
+  for (const attempt of attempts) {
+    let pearl;
+    let egg;
+    let empty;
+    try {
+      pearl = numbers(attempt(pearlTiles));
+      egg = numbers(attempt(eggTiles));
+      empty = numbers(attempt([]));
+    } catch (err) {
+      void err;
+      continue;
+    }
+    if (!pearl || !egg) continue;
+    // Neutral is whatever empty ice reads; if empty reads null the
+    // bias may be absolute (friction ~0.1), so compare pearl against
+    // eggshell instead of assuming neutral multipliers of 1.
+    const neutral = empty ? { drag: empty.drag, curl: empty.curl } : null;
+    const dragRef = neutral && neutral.drag != null ? neutral.drag : egg.drag;
+    const curlRef = neutral && neutral.curl != null ? neutral.curl : pearl.curl;
+    const differs = (pearl.drag != null && dragRef != null && Math.abs(pearl.drag - dragRef) > 0.002)
+      || (egg.curl != null && curlRef != null && Math.abs(egg.curl - curlRef) > 0.005);
+    if (!differs) continue;
+    if (pearl.drag != null && dragRef != null && !(pearl.drag < dragRef - 0.002)) {
+      throw new Error(`inlay pearl bias drag ${pearl.drag} vs ${neutral ? 'neutral' : 'eggshell'} ${dragRef}, want lower (carries farther)`);
+    }
+    if (egg.curl != null && curlRef != null && !(egg.curl > curlRef + 0.005)) {
+      throw new Error(`inlay eggshell bias curl ${egg.curl} vs ${neutral ? 'neutral' : 'pearl'} ${curlRef}, want higher (more curl)`);
+    }
+    return { pearl, eggshell: egg, neutral };
+  }
+  throw new Error('inlayBiasAt yielded no drag/curl numbers at a covered point under any of (tiles,x,y), (tiles,stone), (x,y,tiles), (stone,tiles), (state,x,y)');
 }
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';

@@ -42,6 +42,7 @@ import { paintIceBed, paintLanes, paintSpray, paintVignette } from './render-she
 import { drawStone, paintBeforeGhosts, paintFlightArrows, paintFlights, paintMotion, paintPaths, paintReadout, paintStarbursts, paintStones, stoneScreenBoxes } from './render-stones.js';
 import { SANS, labelWidth, ribbon, roundRect, text } from './theme.js';
 import { beginLayout, finishLayout, noteBox, noteGame, noteLabel, notePath, noteSheet, noteStone, noteThrower } from './layout-log.js';
+import { INLAY_LEGEND, inlayTilesForState } from './lacquer-inlay-ice.js';
 
 export function renderFrame(ctx, state) {
   const kind = sceneKind(state);
@@ -95,6 +96,13 @@ export function renderFrame(ctx, state) {
   // Art rides as paintIceBed's optional 5th arg: iceTint tints the
   // bed, crowd recolours any crowd band, geometry unchanged.
   const markingBoxes = paintIceBed(ctx, cam, state, true, art || undefined) || [];
+  // v7-M4 lacquer inlay (xà cừ pearl / vỏ trứng eggshell) patches on
+  // the ice bed itself: under the markings, lanes, paths and stones
+  // painted from here on, on cover/aim/replay alike (tiles outside
+  // the zoomed view are skipped). `boxes` still holds only the stone
+  // screen boxes at this point, which the painter clips around so a
+  // patch never paints over a stone disc.
+  paintInlayPatches(ctx, cam, state, boxes);
   // Sheet = the MAIN VIEW rect (cover x 12..968, replay x 12..800);
   // visible ice (inside the decorative sideboards/board) and the
   // board strip itself are recorded as their own boxes, and figure
@@ -171,6 +179,14 @@ export function renderFrame(ctx, state) {
   // (label-*) so it never counts against the max-3 on-ice tags.
   const legend = (!aim && !replay) ? sweptDryLegendBox(cam) : null;
   if (legend) boxes.push({ ...legend, kind: 'label-swept-dry-legend' });
+  // v7-M4 inlay legend chip stacked directly above the SWEPT/DRY
+  // legend (same left edge, bottom-left ice corner, clear of the
+  // feature strip, stones, house and the max-3 on-ice tags).
+  // Reserved before placement like the SWEPT/DRY legend; recorded
+  // as kind 'inlay-legend' plus a label at the same coords, so the
+  // shots-check legend exclusion keeps it out of the tag count.
+  const inlayLegend = legend ? inlayLegendBox(ctx, cam, legend) : null;
+  if (inlayLegend) boxes.push({ ...inlayLegend, kind: 'inlay-legend' });
   // Hall badge, top-left corner of the play view over the ice
   // border: a frame/HUD element, not an on-ice tag, so it never
   // counts against the cover max-3 tags and the ice rect (the
@@ -264,6 +280,7 @@ export function renderFrame(ctx, state) {
   // so the pill never covers a house stone, the thrower or the HUD.
   if (aim && forecastFan) paintForecastLabel(ctx, cam, state, paths, boxes, forecastFan);
   if (!aim && !replay) {
+    if (inlayLegend) paintInlayLegend(ctx, inlayLegend);
     if (legend) paintSweptDryLegend(ctx, legend);
     paintStoryBanner(ctx, state, banner);
     // Cover tags, max 3: LACQUER LANE callout first (the signature
@@ -851,6 +868,303 @@ function paintSweptDryLegend(ctx, box) {
   ctx.restore();
   text(ctx, 'SWEPT', sx1 + 9, box.t + 6, 13, '#F2D16B', 'left');
   text(ctx, 'UNSWEPT', sx1 + 9, box.t + 26, 13, '#FFF8EC', 'left');
+}
+
+// ---------------------------------------------------------------------
+// v7-M4 lacquer inlay ice: mother-of-pearl (xà cừ, +GLIDE) and
+// eggshell (vỏ trứng, +CURL) patches inlaid in the sheet, from
+// lacquer-inlay-ice.js tiles { kind, x, y, rx, ry, angle, strength }
+// in sheet metres (x from the hack, y lateral, radii in metres,
+// angle in radians). Painted on the ice bed under lanes, paths and
+// stones; each patch is clipped to the visible ice and around every
+// stone disc, so it never covers a stone. Recorded as
+// 'inlay-patch-pearl' / 'inlay-patch-eggshell' boxes (not reserved
+// in `boxes`: patches are ice decoration, figures/tags paint over).
+// ---------------------------------------------------------------------
+
+const INLAY_LEGEND_TEXT = 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL';
+
+/** Inlay legend chip box: stacked 6px above the SWEPT/DRY legend,
+ * same left edge, 30px tall, sized to the exact legend text plus a
+ * pearl and an eggshell swatch. */
+function inlayLegendBox(ctx, cam, legend) {
+  ctx.font = `700 13px ${SANS}`;
+  const label = INLAY_LEGEND === INLAY_LEGEND_TEXT ? INLAY_LEGEND : INLAY_LEGEND_TEXT;
+  const w = Math.ceil(10 + 40 + ctx.measureText(label).width + 12);
+  return {
+    l: cam.rect.x + 8,
+    t: legend.t - 36,
+    r: cam.rect.x + 8 + w,
+    b: legend.t - 6,
+  };
+}
+
+/** Dark lacquer chip matching the SWEPT/DRY legend: pearl swatch,
+ * eggshell swatch, then the exact legend text in one text call. */
+function paintInlayLegend(ctx, box) {
+  noteBox('main', { ...box, kind: 'inlay-legend' });
+  noteLabel('main', box);
+  roundRect(ctx, box.l, box.t, box.r - box.l, box.b - box.t, 8);
+  ctx.fillStyle = 'rgba(42,14,10,0.86)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  const cy = (box.t + box.b) / 2;
+  // Pearl swatch: iridescent ellipse.
+  const pearl = ctx.createLinearGradient(box.l + 6, cy - 7, box.l + 26, cy + 7);
+  pearl.addColorStop(0, '#FFF4E6');
+  pearl.addColorStop(0.38, '#F8C4D6');
+  pearl.addColorStop(0.68, '#A8E6D6');
+  pearl.addColorStop(1, '#FAE096');
+  ctx.fillStyle = pearl;
+  ctx.beginPath();
+  ctx.ellipse(box.l + 16, cy, 10, 7, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(201,162,39,0.9)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  // Eggshell swatch: cream ellipse with crackle lines.
+  ctx.fillStyle = '#FFF6E2';
+  ctx.beginPath();
+  ctx.ellipse(box.l + 38, cy, 9, 7, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,132,92,0.95)';
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(146,118,82,0.75)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(box.l + 32, cy - 4);
+  ctx.lineTo(box.l + 37, cy);
+  ctx.lineTo(box.l + 34, cy + 5);
+  ctx.moveTo(box.l + 37, cy);
+  ctx.lineTo(box.l + 44, cy - 3);
+  ctx.stroke();
+  const label = INLAY_LEGEND === INLAY_LEGEND_TEXT ? INLAY_LEGEND : INLAY_LEGEND_TEXT;
+  text(ctx, label, box.l + 52, box.t + 8, 13, '#FFF8EC', 'left');
+}
+
+/** Deterministic per-tile RNG so crackle/shimmer never flickers
+ * between frames. */
+function inlayRng(tile) {
+  let seed = Math.floor(Math.abs(Math.sin(tile.x * 127.1 + tile.y * 311.7) * 43758.5453)) >>> 0;
+  if (tile.kind === 'eggshell') seed = (seed ^ 0x9e3779b9) >>> 0;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function paintInlayPatches(ctx, cam, state, stoneBoxes) {
+  let tiles = [];
+  try {
+    tiles = inlayTilesForState(state) || [];
+  } catch {
+    tiles = [];
+  }
+  if (!Array.isArray(tiles) || !tiles.length) return;
+  const vi = cam.visibleIce
+    || { l: cam.rect.x, t: cam.rect.y, r: cam.rect.x + cam.rect.w, b: cam.rect.y + cam.rect.h };
+  for (const tile of tiles) {
+    if (!tile || (tile.kind !== 'pearl' && tile.kind !== 'eggshell')) continue;
+    if (![tile.x, tile.y, tile.rx, tile.ry].every(Number.isFinite)) continue;
+    if (tile.rx <= 0 || tile.ry <= 0) continue;
+    // Sheet metres are the contract; values far outside the sheet
+    // (screen px) are taken at face value so a px tile still paints.
+    const screenTile = tile.x > 60 && tile.y > 60;
+    const [cx, cy] = screenTile ? [tile.x, tile.y] : cam.toScreen(tile.x, tile.y);
+    const rxPx = tile.rx > 4 ? tile.rx
+      : Math.abs(cam.toScreen(tile.x + tile.rx, tile.y)[0] - cx);
+    const ryPx = tile.ry > 4 ? tile.ry : tile.ry * (cam.ppmY || cam.ppm || 100);
+    if (rxPx < 6 || ryPx < 5) continue;
+    let angle = Number.isFinite(tile.angle) ? tile.angle : 0;
+    if (Math.abs(angle) > Math.PI * 2) angle = (angle * Math.PI) / 180;
+    const rot = screenTile ? angle : -angle;
+    // Rotated-ellipse bounding box, for the view test and the record.
+    const ex = Math.hypot(rxPx * Math.cos(rot), ryPx * Math.sin(rot));
+    const ey = Math.hypot(rxPx * Math.sin(rot), ryPx * Math.cos(rot));
+    if (cx + ex < vi.l || cx - ex > vi.r || cy + ey < vi.t || cy - ey > vi.b) continue;
+    const strength = Math.max(0, Math.min(1,
+      Number.isFinite(tile.strength) ? tile.strength : 0.7));
+    const rng = inlayRng(tile);
+    // Soft halo just outside the inlay edge, under everything else.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.fillStyle = tile.kind === 'pearl'
+      ? `rgba(190,230,214,${(0.10 + 0.10 * strength).toFixed(3)})`
+      : `rgba(250,236,200,${(0.12 + 0.10 * strength).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx * 1.07 + 3, ryPx * 1.07 + 3, rot, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Patch body, clipped to the ellipse minus every stone disc
+    // (even-odd), so the inlay reads around a resting stone and
+    // never paints over it; stones also paint over the patch later.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx, ryPx, rot, 0, Math.PI * 2);
+    for (const stone of stoneBoxes || []) {
+      const sx = (stone.l + stone.r) / 2;
+      const sy = (stone.t + stone.b) / 2;
+      const sr = (stone.r - stone.l) / 2;
+      if (Math.hypot(sx - cx, sy - cy) < ex + sr) {
+        ctx.moveTo(sx + sr, sy);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      }
+    }
+    ctx.clip('evenodd');
+    if (tile.kind === 'pearl') paintPearlInlay(ctx, cx, cy, rxPx, ryPx, rot, strength, rng);
+    else paintEggshellInlay(ctx, cx, cy, rxPx, ryPx, rot, strength, rng);
+    ctx.restore();
+    // Rim, with the same stone cut-outs.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx, ryPx, rot, 0, Math.PI * 2);
+    for (const stone of stoneBoxes || []) {
+      const sx = (stone.l + stone.r) / 2;
+      const sy = (stone.t + stone.b) / 2;
+      const sr = (stone.r - stone.l) / 2;
+      if (Math.hypot(sx - cx, sy - cy) < ex + sr) {
+        ctx.moveTo(sx + sr, sy);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      }
+    }
+    ctx.clip('evenodd');
+    ctx.strokeStyle = tile.kind === 'pearl'
+      ? `rgba(201,162,39,${(0.45 + 0.35 * strength).toFixed(3)})`
+      : `rgba(160,132,92,${(0.5 + 0.35 * strength).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rxPx - 1, ryPx - 1, rot, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(2, rxPx * 0.93), Math.max(2, ryPx * 0.9), rot, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    noteBox('main', {
+      l: Math.max(vi.l, cx - ex),
+      t: Math.max(vi.t, cy - ey),
+      r: Math.min(vi.r, cx + ex),
+      b: Math.min(vi.b, cy + ey),
+      kind: `inlay-patch-${tile.kind}`,
+    });
+  }
+}
+
+/** Xà cừ: iridescent mother-of-pearl sheen along the major axis,
+ * a soft top-left highlight and deterministic shimmer flecks. */
+function paintPearlInlay(ctx, cx, cy, rx, ry, rot, strength, rng) {
+  const a = 0.22 + 0.33 * strength;
+  const dx = Math.cos(rot) * rx;
+  const dy = Math.sin(rot) * rx;
+  const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  grad.addColorStop(0, `rgba(255,244,230,${a.toFixed(3)})`);
+  grad.addColorStop(0.30, `rgba(248,196,214,${a.toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(168,230,214,${a.toFixed(3)})`);
+  grad.addColorStop(0.78, `rgba(186,204,248,${a.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(250,224,150,${a.toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  // Glossy highlight, offset toward the top-left of the patch.
+  const sheen = ctx.createRadialGradient(
+    cx - rx * 0.32, cy - ry * 0.38, 2, cx - rx * 0.32, cy - ry * 0.38, rx * 0.85);
+  sheen.addColorStop(0, `rgba(255,255,255,${(0.28 + 0.25 * strength).toFixed(3)})`);
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  // Shimmer flecks in pearl tints, seeded per tile.
+  const tints = ['255,255,255', '248,196,214', '168,230,214', '250,224,150'];
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  for (let i = 0; i < 16; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.82;
+    const lx = Math.cos(t) * rx * rr;
+    const ly = Math.sin(t) * ry * rr;
+    const fx = cx + lx * cos - ly * sin;
+    const fy = cy + lx * sin + ly * cos;
+    ctx.fillStyle = `rgba(${tints[i % tints.length]},${(0.35 + rng() * 0.45).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 2 + rng() * 4, 1.2 + rng() * 2, rot + rng() * 0.9 - 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Vỏ trứng: warm cream shell with a fine deterministic crackle
+ * network and speckles, clipped to the patch ellipse by the caller. */
+function paintEggshellInlay(ctx, cx, cy, rx, ry, rot, strength, rng) {
+  const a = 0.30 + 0.35 * strength;
+  const grad = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
+  grad.addColorStop(0, `rgba(255,251,240,${a.toFixed(3)})`);
+  grad.addColorStop(0.6, `rgba(250,240,218,${a.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(238,226,200,${a.toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const place = (lx, ly) => [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
+  // Crackle nodes scattered in the ellipse (local, unrotated space).
+  const nodes = [];
+  const count = Math.max(9, Math.min(18, Math.round(rx / 9)));
+  for (let i = 0; i < count; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.86;
+    nodes.push([Math.cos(t) * rx * rr, Math.sin(t) * ry * rr]);
+  }
+  nodes.push([(rng() - 0.5) * rx * 0.3, (rng() - 0.5) * ry * 0.3]);
+  // Join each node to its two nearest neighbours with a bent line:
+  // the classic eggshell crackle web, no straight spokes.
+  ctx.strokeStyle = `rgba(146,118,82,${(0.35 + 0.35 * strength).toFixed(3)})`;
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
+  const joined = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const near = nodes
+      .map((node, j) => [Math.hypot(node[0] - nodes[i][0], node[1] - nodes[i][1]), j])
+      .filter((entry) => entry[1] !== i)
+      .sort((p, q) => p[0] - q[0])
+      .slice(0, 2);
+    for (const [, j] of near) {
+      const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+      if (joined.has(key)) continue;
+      joined.add(key);
+      const [x0, y0] = place(nodes[i][0], nodes[i][1]);
+      const [x1, y1] = place(nodes[j][0], nodes[j][1]);
+      const mx = (x0 + x1) / 2 + (rng() - 0.5) * 7;
+      const my = (y0 + y1) / 2 + (rng() - 0.5) * 7;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+  // Shell speckles.
+  for (let i = 0; i < 22; i++) {
+    const t = rng() * Math.PI * 2;
+    const rr = Math.sqrt(rng()) * 0.9;
+    const [fx, fy] = place(Math.cos(t) * rx * rr, Math.sin(t) * ry * rr);
+    ctx.fillStyle = `rgba(176,148,104,${(0.18 + rng() * 0.3).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 0.8 + rng() * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function replayBannerBox(ctx, state) {

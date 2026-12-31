@@ -154,6 +154,18 @@
  * inside the cam/panel/bottom-bar exempt from the on-ice tag,
  * sheet-crossing and stone-cover rules (they are chrome text, and
  * the cam/panel boxes themselves are gated against figures/house).
+ *
+ * v7-M4 gates (checkV7M4): lacquer inlay ice on the cover (end 8).
+ * Recording contract (noteBox kind, main.boxes; canonical first,
+ * near names with 'inlay' in the kind also gate): 'inlay-patch'
+ * for a pearl/eggshell patch painted on the ice (kind-specific
+ * 'inlay-patch-pearl' / 'inlay-patch-eggshell' must then both
+ * appear) and 'inlay-legend' for the legend explaining the two
+ * kinds (likewise both entries if kind-specific). Missing boxes
+ * fail closed naming the kind to record. The staged cover scene
+ * (end 8) must derive both tile kinds via inlayTilesForState and
+ * an end-2 state must derive none; the deterministic/physics/
+ * forecast halves live in tools/playthrough.mjs (INLAY_OK).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -162,6 +174,7 @@ import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
 import { RIVAL_SKIPS } from '../game/src/data-skips.js';
 import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
+import { inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -356,6 +369,7 @@ function checkLayout(shot, layout, fails) {
   checkV7M1(shot, layout, boxes, fails);
   checkV7M2(shot, layout, fails);
   checkV7M3(shot, layout, boxes, fails);
+  checkV7M4(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -1625,6 +1639,99 @@ function checkV7M3(shot, layout, boxes, fails) {
   }
 }
 
+// v7-M4 lacquer inlay ice: the cover (end 8) records an inlay patch
+// on the ice and the legend explaining pearl vs eggshell; the staged
+// cover scene derives both tile kinds and an end-2 state none. See
+// the header recording contract.
+function checkV7M4(shot, layout, boxes, fails) {
+  if (shot.kind !== 'cover') return;
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const kindOf = (box) => String((box && box.kind) || '').toLowerCase();
+  const patchRaw = mainBoxes.filter((box) => kindOf(box).includes('inlay')
+    && !/legend|key|label/.test(kindOf(box)));
+  const legendRaw = mainBoxes.filter((box) => kindOf(box).includes('inlay')
+    && /legend|key/.test(kindOf(box)));
+  const patches = patchRaw.map(normBox).filter(Boolean);
+  const legends = legendRaw.map(normBox).filter(Boolean);
+
+  if (!patches.length) {
+    fails.push(`${shot.id} v7m4 inlay-patch-missing no 'inlay-patch' box recorded in main.boxes (pearl/eggshell patch on the cover ice)`);
+  } else {
+    const ice = kindBoxAny(mainBoxes, V7_ICE_KINDS) || normBox(layout && layout.sheet);
+    const readable = patches.some((patch) => patch.r - patch.l >= 12 - 0.6 && patch.b - patch.t >= 8 - 0.6);
+    if (!readable) {
+      fails.push(`${shot.id} v7m4 inlay-patch-size ${patches.map(boxText).join(' ')} want a patch at least 12x8`);
+    }
+    for (const patch of patches) {
+      if (patch.l < -0.6 || patch.t < -0.6 || patch.r > FRAME_W + 0.6 || patch.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m4 inlay-patch-outside-frame ${boxText(patch)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+    }
+    if (ice && !patches.some((patch) => intersectsBox(patch, ice))) {
+      fails.push(`${shot.id} v7m4 inlay-patch-off-ice ${patches.map(boxText).join(' ')} none overlaps the ice ${boxText(ice)}`);
+    }
+    checkInlayKindPair(shot, patchRaw, 'inlay-patch', fails);
+  }
+
+  if (!legends.length) {
+    fails.push(`${shot.id} v7m4 inlay-legend-missing no 'inlay-legend' box recorded in main.boxes (pearl/eggshell legend on the cover)`);
+  } else {
+    const readable = legends.some((legend) => legend.r - legend.l >= 48 - 0.6 && legend.b - legend.t >= 14 - 0.6);
+    if (!readable) {
+      fails.push(`${shot.id} v7m4 inlay-legend-size ${legends.map(boxText).join(' ')} want a legend at least 48x14`);
+    }
+    for (const legend of legends) {
+      if (legend.l < -0.6 || legend.t < -0.6 || legend.r > FRAME_W + 0.6 || legend.b > FRAME_H + 0.6) {
+        fails.push(`${shot.id} v7m4 inlay-legend-outside-frame ${boxText(legend)} want inside ${FRAME_W}x${FRAME_H}`);
+      }
+    }
+    checkInlayKindPair(shot, legendRaw, 'inlay-legend', fails);
+  }
+
+  // Staged cover is end 8: its derived inlay carries both kinds,
+  // and the same scene rewound to end 2 derives none.
+  const scene = sceneFor('cover', fails);
+  if (!scene) return;
+  try {
+    const tilesOf = (raw) => (Array.isArray(raw) ? raw : raw && Array.isArray(raw.tiles) ? raw.tiles : null);
+    const kindName = (tile) => {
+      if (!tile || typeof tile !== 'object') return null;
+      for (const value of Object.values(tile)) {
+        if (typeof value !== 'string') continue;
+        const text = value.toLowerCase();
+        if (text.includes('pearl')) return 'pearl';
+        if (text.includes('egg')) return 'eggshell';
+      }
+      return null;
+    };
+    const coverTiles = tilesOf(inlayTilesForState(scene));
+    const coverKinds = new Set((coverTiles || []).map(kindName));
+    if (!coverTiles || !coverKinds.has('pearl') || !coverKinds.has('eggshell')) {
+      fails.push(`${shot.id} v7m4 inlay-scene-kinds cover end ${scene.end} derived ${coverTiles ? coverTiles.length : 'no'} tile(s) kinds ${[...coverKinds].join(',') || 'none'}, want pearl+eggshell`);
+    }
+    const { inlayTiles: stagedTiles, ...earlyScene } = scene;
+    void stagedTiles;
+    earlyScene.end = 2;
+    const earlyTiles = tilesOf(inlayTilesForState(earlyScene));
+    if (!earlyTiles || earlyTiles.length !== 0) {
+      fails.push(`${shot.id} v7m4 inlay-scene-end2 derived ${earlyTiles ? earlyTiles.length : 'no'} tile(s), want 0 before end 3`);
+    }
+  } catch (err) {
+    fails.push(`${shot.id} v7m4 inlay-scene-error ${err && err.message ? err.message : err}`);
+  }
+}
+
+// Generic 'inlay-patch'/'inlay-legend' boxes pass as-is; once the
+// painter records kind-specific boxes, both kinds must be present.
+function checkInlayKindPair(shot, rawBoxes, canonical, fails) {
+  const kinds = rawBoxes.map((box) => String((box && box.kind) || '').toLowerCase());
+  const mentions = (word) => kinds.some((kind) => kind.includes(word));
+  if ((mentions('pearl') || mentions('egg')) && !(mentions('pearl') && mentions('egg'))) {
+    fails.push(`${shot.id} v7m4 ${canonical}-kinds recorded [${kinds.join(', ')}] want both pearl and eggshell ${canonical} boxes`);
+  }
+}
+
 function checkFigureProportions(shot, layout, stones, boxes, fails) {
   const parts = figureParts(shot, boxes, []);
   const records = figureMetricRecords(layout);
@@ -1764,7 +1871,8 @@ function checkCoverChrome66(shot, layout, labels, boxes, paths, contractLive, fa
 
   // Legend: one generic legend record, or swept + dry pieces, or a
   // text record naming both SWEPT and DRY.
-  const legendKinds = kindHit(/legend/);
+  // The v7-M4 inlay legend is not the SWEPT/DRY legend.
+  const legendKinds = kindHit(/legend/).filter((kind) => !kind.includes('inlay'));
   const legendKeys = keyHit(/legend/i);
   const sweptPiece = legendKinds.some((kind) => /swept/.test(kind))
     || legendKeys.some((entry) => /swept/i.test(entry.key) && truthyRecorded(entry.value));
@@ -2407,6 +2515,9 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
         // paint under the stones by design.
         return !structural.includes(kind) && !kind.startsWith('figure-')
           && !kind.startsWith('lane-')
+          // v7-M4 inlay patches are ice decoration painted under the
+          // stones, like the lane ribbons, not house labels.
+          && !kind.startsWith('inlay-patch')
           // v6.6 chrome under the stones / in the HUD, not house labels.
           && !/legend|hint|memory/.test(kind);
       }).map((box) => ({ box, what: `overlay:${(box && box.kind) || 'untagged'}` })));
