@@ -31,12 +31,30 @@ export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
 /**
  * Rig definitions, metres, Y up (3D FIX2 A: four DIFFERENT shot cameras,
  * recorded by name in the layout so gates can fail on a shared rig).
- * - broadcast (cover, Da Lat): elevated broadcast, tilted just enough to
- *   reveal the hall facade + LED board behind the far boards; moving
- *   stone/knot near frame centre, house right.
+ * - broadcast (cover, Da Lat): high south-east broadcast rig (3D FIX3
+ *   item 1, round2 reframe). The round1 low rig put the house and
+ *   skip under the House Cam PiP and only delivered 51.1% ice after
+ *   UI exclusion. From south-east of the house looking north-west
+ *   down the sheet the house sits left/down of the PiP (bbox about
+ *   x 484..947, y 238..617), the skip stands fully visible below the
+ *   PiP, both sweepers are in frame at the left, the stands/LED band
+ *   is ~21% of frame (layout.standsFraction <= 0.22) and the main
+ *   ice is ~60% after UI exclusion (layout.iceFraction >= 0.55),
+ *   house diameter ~462 px (>= 360). Bottom UI sits mostly over the
+ *   near carpet, not the ice, which is what buys the ice margin.
+ *   Round3: target raised 0.5 -> 0.68 (slight tilt up) and the crowd
+ *   front row moved to just behind the far boards (arena-detail), so
+ *   front-row faces read in the top strip right of the banner tag;
+ *   camera-only searches showed faces + ice >= 56% + stands <= 22%
+ *   are jointly impossible with the crowd at z -3.95 (frontier:
+ *   stands ~29% at ice 56%), hence the front-row move, not more tilt.
  * - aim (Ha Noi): NEW low behind-the-thrower rig behind the hack looking
- *   down the sheet; delivery thrower >=220px tall in the foreground,
+ *   down the sheet; delivery thrower >=220px long in the foreground,
  *   hand on the hack stone, house + forecast cone at the far end.
+ *   Round3: pulled back/up a touch (-3.8,2.2,1.8 -> -4.4,2.35,1.95,
+ *   target y -1.0) so the whole delivery bbox (incl. broom shaft and
+ *   trailing toe AABB corners) sits inside 1280x800; it previously
+ *   ran to y 875 even though the visible figure was in frame.
  *   Live aiming keeps the interactive hack rig as `aim-live`.
  * - replay (Hue night): high near-top-down on the house, tilted
  *   ~24 degrees from vertical, before/after ghosts readable.
@@ -46,8 +64,8 @@ export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
  * house-cam-measures-cm-distances.js for its half-width.
  */
 export const CAMERA_RIGS = Object.freeze({
-  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [32.4, 6.0, 6.6], target: [34.3, 0.95, -0.45], fov: 42.5 }),
-  aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-3.8, 2.2, 1.8], target: [12, -0.7, -0.2], fov: 45 }),
+  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.5, 8.5, 6.0], target: [35.5, 0.68, 0.5], fov: 34 }),
+  aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-4.4, 2.35, 1.95], target: [12, -1.0, -0.2], fov: 45 }),
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
   replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [33.5, 11, 4.5], target: [35.4, 0, 0], fov: 38 }),
@@ -212,7 +230,8 @@ function clampFollowX(x) {
  * One live-follow step (3D FIX1 B): the camera keeps the broadcast rig's
  * exact offset from its target while the target X lerps (0.04/frame) toward
  * stone X + lead, clamped to [12, 34] so the house stays in frame at the end
- * of the delivery (house centre ~x 873 px at the clamp). Pass the previous
+ * of the delivery (house clear of the PiP at the clamp, FIX3 round2 rig).
+ * Pass the previous
  * rig (or its target X) to continue the lerp. Mouse picking raycasts through
  * rig.camera, which is re-aimed every update, so picking follows the pan.
  */
@@ -223,10 +242,10 @@ export function liveFollowCameraRig(stone, previous) {
   const rig = perspectiveRig('broadcast', previous && previous.camera);
   rig.id = 'live-follow';
   rig.name = 'live-follow';
-  rig.target = [prevTargetX, 0, CAMERA_RIGS.broadcast.target[2]];
+  rig.target = [prevTargetX, CAMERA_RIGS.broadcast.target[1], CAMERA_RIGS.broadcast.target[2]];
   rig.pos = [
     rig.target[0] + BROADCAST_OFFSET[0],
-    BROADCAST_OFFSET[1],
+    rig.target[1] + BROADCAST_OFFSET[1],
     rig.target[2] + BROADCAST_OFFSET[2],
   ];
   rig.update = (nextStone) => updateLiveFollowRig(rig, nextStone);
@@ -241,7 +260,7 @@ export function updateLiveFollowRig(rig, stone) {
   }
   rig.pos = [
     rig.target[0] + BROADCAST_OFFSET[0],
-    BROADCAST_OFFSET[1],
+    rig.target[1] + BROADCAST_OFFSET[1],
     rig.target[2] + BROADCAST_OFFSET[2],
   ];
   rig.camera.position.set(rig.pos[0], rig.pos[1], rig.pos[2]);

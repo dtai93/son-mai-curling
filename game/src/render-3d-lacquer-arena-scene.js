@@ -272,12 +272,18 @@ function pathData(s) {
     labelPaths: s.shotName === 'cover' };
 }
 /**
- * Honest actual-ice fraction (3D FIX1 B2/D): share of frame samples whose
- * camera ray hits the ice plane within X -2..42, Z -2.5..2.5, excluding
- * samples inside UI rectangles. Unlike the old uiFreeFraction this does not
- * count lacquer border, walkway, stands or second sheet as ice.
+ * Honest frame-area fractions (3D FIX1 B2/D + FIX3 item 1), ray-sampled
+ * over the whole 1280x800 frame:
+ * - ice: ray hits the ice plane within X -2..42, Z -2.5..2.5, excluding
+ *   samples inside UI rectangles (lacquer border, walkway, stands and
+ *   second sheet never count as ice).
+ * - stands: ray passes over the far board into the stands/backdrop zone
+ *   (ice-plane hit at Z < -2.5, or ray never descends). On the cover
+ *   this is the crowd/stands strip area; FIX3 gate: <= 0.22 while
+ *   ice >= 0.55. UI is not excluded here: the strip is backdrop
+ *   whether or not a chip sits on it.
  */
-function actualIceFraction(camera, uiRects) {
+function frameAreaFractions(camera, uiRects) {
   camera.updateMatrixWorld(true);
   const e = camera.matrixWorld.elements;
   const right = [e[0], e[1], e[2]];
@@ -289,24 +295,26 @@ function actualIceFraction(camera, uiRects) {
   const NX = 160;
   const NY = 100;
   let hit = 0;
+  let stands = 0;
   for (let iy = 0; iy < NY; iy++) {
     const py = ((iy + 0.5) / NY) * FRAME_H;
     const ndcy = 1 - 2 * ((iy + 0.5) / NY);
     for (let ix = 0; ix < NX; ix++) {
       const px = ((ix + 0.5) / NX) * FRAME_W;
-      if (uiRects.some((r) => r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h)) continue;
+      const inUi = uiRects.some((r) => r && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
       const ndcx = 2 * ((ix + 0.5) / NX) - 1;
       const dx = fwd[0] + right[0] * ndcx * tanHalf * aspect + up[0] * ndcy * tanHalf;
       const dy = fwd[1] + right[1] * ndcx * tanHalf * aspect + up[1] * ndcy * tanHalf;
       const dz = fwd[2] + right[2] * ndcx * tanHalf * aspect + up[2] * ndcy * tanHalf;
-      if (dy >= -1e-9) continue;
+      if (dy >= -1e-9) { stands++; continue; }
       const t = -pos.y / dy;
       const x = pos.x + t * dx;
       const z = pos.z + t * dz;
-      if (x >= -2 && x <= 42 && z >= -2.5 && z <= 2.5) hit++;
+      if (z < -2.5) stands++;
+      else if (!inUi && x >= -2 && x <= 42 && z <= 2.5) hit++;
     }
   }
-  return hit / (NX * NY);
+  return { ice: hit / (NX * NY), stands: stands / (NX * NY) };
 }
 
 function clampAimY(v) { return Math.max(-1.55, Math.min(1.55, v)); }
@@ -396,13 +404,23 @@ function renderFrame3D(canvas, hudCanvas, state) {
   }
   // FIX2 A: near-walkway Tet pots / bench coaches sit in the aim and
   // cup foregrounds covering thrower/trophy; hall Tet decor replaces
-  // them on those shots. Restored on cover/replay/live.
+  // them on those shots. FIX3 item 7: the pink peach-blossom pots also
+  // land as a stray balloon cluster at the replay bottom-right, so
+  // replay hides the flower pots and the hall peach trees too (proper
+  // decor stays on cover/cup, outside the sheet). Restored otherwise.
   if (ctx.arena) {
-    const foregroundClear = s.shotName === 'aim' || s.shotName === 'cup';
+    const foregroundClear = s.shotName === 'aim' || s.shotName === 'cup'
+      || s.shotName === 'replay';
     const flowers = ctx.arena.getObjectByName('tet-flowers');
     if (flowers) flowers.visible = !foregroundClear;
     const bench = ctx.arena.getObjectByName('team-bench');
     if (bench) bench.visible = s.shotName !== 'cup';
+  }
+  if (ctx.hallGroup) {
+    const hidePeach = s.shotName === 'replay';
+    ctx.hallGroup.traverse((obj) => {
+      if (obj.name === 'peach-blossom-tree') obj.visible = !hidePeach;
+    });
   }
   updateArenaSheet(ctx.arena, bobT);
   if (ctx.hallGroup) {
@@ -516,7 +534,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
       cam: { toWorld: (px) => [SHEET.hackX, clampAimY((px - 640) / 350)] },
     };
   }
-  const actualIce = actualIceFraction(rig.camera, allUi);
+  const areaFractions = frameAreaFractions(rig.camera, allUi);
+  const actualIce = areaFractions.ice;
   s.layout = {
     camera: { name: rig.name, id: rig.id, pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
     ice: sheet.ice,
@@ -541,6 +560,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     staging: ctx.stagingInfo,
     throwerPip: showThrowerPip ? { ...THROWER_PIP_RECT } : null,
     houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
+    // FIX3 item 1 cover gates: house diameter, stands strip area and
+    // ice area (iceFraction below) recorded from the same ray sample.
+    houseDiameterPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
+    standsFraction: areaFractions.stands,
     ui: allUi,
     // Honest gates (spec D): uiFreeFraction is the old UI-free area
     // (weighted union of every UI rect subtracted, matching the
@@ -553,6 +576,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
     texts: (hud.texts || []).concat(stagingHud.texts || []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
+    vietnamMap: stagingHud.vietnamMap || null,
     weightMeter: hud.weightMeter || null,
     shotWheel: hud.shotWheel || null,
     weightBands: bandsInfo,

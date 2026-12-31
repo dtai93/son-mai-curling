@@ -1,4 +1,4 @@
-/** House Cam measures: centimetre distance from each stone's edge to the button, plus the PiP frame, measure lines and labels drawn over the top-down house view. */
+/** House Cam measures: centimetre distance from each stone's edge to the button, plus the PiP frame, measure lines and rank chips drawn over the top-down house view. FIX3 item 3: no ENDS row and no duplicate cm chip; the PiP is the house view plus one caption line (the cm summary pill). */
 
 import { SHEET, PALETTE } from './config.js';
 
@@ -150,7 +150,7 @@ function clamp(v, lo, hi) {
  * Draw the House Cam HUD overlay on a 2D canvas context: rounded lacquer
  * frame with gold border, "HOUSE CAM" title, measure lines from the button
  * to the two nearest stones with team-coloured rings, rank chips, and the
- * cm summary pill (whole line, shrink-to-fit). The PiP scene itself is rendered underneath (WebGL
+ * one cm caption line (summary pill, whole line, shrink-to-fit). The PiP scene itself is rendered underneath (WebGL
  * viewport or render target); this only draws on top and never clears.
  * Returns layout data for the sidecar: rect, summary and per-stone measures
  * with pixel endpoints. All text is bold 16px or larger.
@@ -222,7 +222,9 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     const label = `#${m.rank}`;
     const w = g.measureText(label).width + 12;
     const cx = clamp(m.to.x + stoneRPx + w / 2 + 2, rect.x + w / 2 + 4, rect.x + rect.w - w / 2 - 4);
-    const cy = clamp(m.to.y - stoneRPx - 8, rect.y + 34, rect.y + rect.h - 40);
+    // Clear of the title pill (bottom rect.y+34) and the caption
+    // pill (top rect.y+rect.h-34) by >= 4 px of chip edge.
+    const cy = clamp(m.to.y - stoneRPx - 8, rect.y + 49, rect.y + rect.h - 49);
     roundedRectPath(g, cx - w / 2, cy - 11, w, 22, 11);
     g.fillStyle = 'rgba(122,23,18,0.9)';
     g.fill();
@@ -230,26 +232,9 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.fillText(label, cx, cy + 1);
   }
 
-  // Cm label chip at the midpoint of the shot-rock measure line, so
-  // the measurement reads on the line itself, not only in the footer.
-  if (measures.length) {
-    const m = measures[0];
-    const label = `${m.cm} cm`;
-    g.font = 'bold 15px system-ui, sans-serif';
-    const w = g.measureText(label).width + 16;
-    const cx = clamp((m.from.x + m.to.x) / 2, rect.x + w / 2 + 4, rect.x + rect.w - w / 2 - 4);
-    const cy = clamp((m.from.y + m.to.y) / 2 - 14, rect.y + 40, rect.y + rect.h - 72);
-    roundedRectPath(g, cx - w / 2, cy - 11, w, 22, 11);
-    g.fillStyle = 'rgba(255,248,236,0.95)';
-    g.fill();
-    g.lineWidth = 2;
-    g.strokeStyle = TEAM_COLOURS[nearest[0].team] || PALETTE.gold;
-    g.stroke();
-    g.fillStyle = '#2B1B12';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(label, cx, cy + 1);
-  }
+  // FIX3 item 3: no cm chip on the measure line and no ENDS row:
+  // the summary pill below is the PiP's one caption line, so the
+  // house view itself stays uncramped and readable.
 
   // Title pill, top-left inside the frame.
   if (title) {

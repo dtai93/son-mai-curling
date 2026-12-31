@@ -371,6 +371,61 @@ function buildWalkways() {
   return g;
 }
 
+
+/** Simple broom: angled shaft + brush head flat on the ice. */
+function simpleBroom(x, z, yaw, brushColour) {
+  const g = new THREE.Group();
+  g.name = 'practice-broom';
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.35, 8), std('#3A2616', 0.8));
+  shaft.position.set(0, 0.52, 0.28);
+  shaft.rotation.x = 0.72;
+  shaft.castShadow = true;
+  const brush = box(0.26, 0.05, 0.1, brushColour, 0, 0.035, 0.72, 0.8);
+  g.add(shaft, brush);
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+  return g;
+}
+
+/** Elongated practice delivery slide (local forward +Z): sliding foot
+ * tucked under the low torso, trailing leg straight back, throwing
+ * arm reaching to a stone ahead, broom stabilizer in the other hand. */
+function practiceSlider(x, z, yaw, shirt) {
+  const g = new THREE.Group();
+  g.name = 'practice-slider';
+  const pants = '#22242A';
+  const limb = (r, len, colour, px, py, pz, rx, rz = 0) => {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 3, 8), std(colour, 0.7));
+    m.position.set(px, py, pz);
+    m.rotation.x = rx;
+    m.rotation.z = rz;
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  // Torso low and pitched far forward over the sliding foot.
+  limb(0.17, 0.34, shirt, 0, 0.48, 0.18, 1.15);
+  g.add(ball(0.125, '#E9B98F', 0, 0.60, 0.52));
+  const hair = ball(0.132, '#241610', 0, 0.66, 0.48);
+  hair.scale.set(1, 0.72, 1);
+  g.add(hair);
+  // Sliding leg: knee forward, foot flat under the body.
+  limb(0.062, 0.26, pants, -0.1, 0.26, 0.16, 1.25);
+  limb(0.062, 0.22, pants, -0.1, 0.14, 0.30, -0.7);
+  g.add(box(0.1, 0.06, 0.26, '#111111', -0.1, 0.035, 0.12, 0.8));
+  // Trailing leg extended straight back, toe on the ice.
+  limb(0.062, 0.62, pants, 0.1, 0.20, -0.42, 1.42);
+  g.add(box(0.1, 0.06, 0.26, '#111111', 0.1, 0.05, -0.86, 0.8));
+  // Throwing arm extended ahead to the stone; other arm to the broom.
+  limb(0.05, 0.4, shirt, 0.16, 0.34, 0.62, 1.35, -0.15);
+  g.add(ball(0.055, '#E9B98F', 0.2, 0.18, 0.92));
+  limb(0.05, 0.34, shirt, -0.24, 0.40, 0.34, 0.8, 0.45);
+  g.add(ball(0.055, '#E9B98F', -0.38, 0.30, 0.52));
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+  return g;
+}
+
 /** Adjacent second sheet on the near side, with its own house, stones and players. */
 function buildSecondSheet() {
   const g = new THREE.Group();
@@ -419,6 +474,29 @@ function buildSecondSheet() {
   g.add(personFigure(25.6, cz + 0.7, -Math.PI / 2, '#1FA88B', '#22242A', 'sweep'));
   g.add(personFigure(39.6, cz - 0.8, Math.PI / 1.6, '#1FA88B', '#22242A', 'point'));
   g.add(personFigure(4.2, cz + 0.4, Math.PI / 2, '#D7263D', '#22242A', 'stand'));
+  // Practice cluster at the hack end (3D FIX3 item 6): this is the
+  // stretch of the neighbouring sheet the aim camera actually sees,
+  // and it was empty. A slider delivering toward +x with the stone
+  // under the throwing hand, two sweepers with brooms beside a stone
+  // further down, spare stones by the near house, and a coach in a
+  // gold top pointing the line from the side.
+  const practice = new THREE.Group();
+  practice.name = 'second-sheet-practice';
+  practice.add(practiceSlider(5.6, cz - 0.5, Math.PI / 2, '#1FA88B'));
+  practice.add(simpleStone(6.55, cz - 0.72, '#1FA88B'));
+  practice.add(simpleBroom(5.75, cz - 0.35, Math.PI / 2, '#F2C14E'));
+  practice.add(personFigure(8.3, cz - 1.15, -Math.PI / 2.4, '#D7263D', '#22242A', 'sweep'));
+  practice.add(simpleBroom(8.3, cz - 1.15, -Math.PI / 2.4, '#D7263D'));
+  practice.add(personFigure(8.9, cz + 0.35, -Math.PI / 1.8, '#1FA88B', '#22242A', 'sweep'));
+  practice.add(simpleBroom(8.9, cz + 0.35, -Math.PI / 1.8, '#1FA88B'));
+  practice.add(simpleStone(9.35, cz - 0.45, '#D7263D'));
+  practice.add(simpleStone(3.3, cz + 0.85, '#D7263D'));
+  practice.add(simpleStone(3.75, cz + 1.15, '#1FA88B'));
+  practice.add(simpleStone(2.9, cz - 1.0, '#F2C14E'));
+  const coach = personFigure(10.6, cz + 1.25, Math.PI / 1.35, '#F2C14E', '#3A2616', 'point');
+  coach.name = 'practice-coach';
+  practice.add(coach);
+  g.add(practice);
   return g;
 }
 
@@ -579,9 +657,13 @@ function buildCameraOperator() {
 
 // ---------------------------------------------------------------- stands + crowd
 
-const ROWS = 6;
-const ROW_DEPTH = 0.8;
-const ROW_RISE = 0.45;
+// Compressed to match the arena-detail crowd strip (3D FIX3 item 1
+// support): 4 rows at 0.27 m rise / 0.62 m depth (was 6 x 0.45/0.8,
+// top 2.7 m) so the stands read as a low strip, top platform 1.08 m,
+// behind the crowd tiers instead of filling the top of the frame.
+const ROWS = 4;
+const ROW_DEPTH = 0.62;
+const ROW_RISE = 0.27;
 const STAND_Z0 = -3.6; // front edge of row 0, behind the far boards
 
 function rowTopY(row) {
@@ -612,8 +694,8 @@ function buildStands() {
     bench.position.set(21, top + 0.035, rowCentreZ(row) + 0.08);
     bench.castShadow = true;
     bench.receiveShadow = true;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(42, 0.34, 0.06), seatMat);
-    back.position.set(21, top + 0.24, rowCentreZ(row) - 0.16);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(42, 0.26, 0.06), seatMat);
+    back.position.set(21, top + 0.17, rowCentreZ(row) - 0.14);
     back.castShadow = true;
     g.add(bench, back);
   }

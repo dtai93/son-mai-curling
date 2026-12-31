@@ -108,13 +108,25 @@ const HAIRS = ['#1C1410', '#2E1D12', '#4A2E1B', '#6B4423', '#9A9A9A', '#D9B36A',
 // 7 grey bun+glasses, 8 mohawk, 9 twin buns (10 hairstyles/hats, 3D FIX2 D)
 // pose: 0 clap, 1 wave, 2 both up, 3 hold flag, 4 hold sign, 5 fist pump, 6 phone up
 function crowdPeople() {
-  // Low, compressed rows so even the top row's heads clear the score
-  // bug (top-row head centre ~y2.1, was ~2.55 and cropped by the bar).
+  // Compressed strip (3D FIX3 item 1 support): row rise cut
+  // 0.36 -> 0.27 m and row depth 0.75 -> 0.62 m so the whole crowd
+  // band is about 0.83 m of tier rise instead of 1.10 m, letting the
+  // cover camera hold the stands to a <= 22% frame strip with the
+  // ice >= 55%. Head scale is kept (back rows even slightly larger
+  // than before, 0.88 -> 0.94) so faces stay readable in the strip;
+  // the x stagger between rows keeps heads clear of the row in front.
+  // Top-row head centre is now ~y1.79 (was ~2.0).
+  // Round3: the front row sits immediately behind the far boards
+  // (board outer face z -2.62, walkway to -3.61), in front of the LED
+  // board at z -3.62. At z -3.95 every head projected above the cover
+  // frame (y -25 at x36) and no camera tilt could show faces while
+  // holding ice >= 56% and stands <= 22%; at z -2.88 the x35..38
+  // segment's faces land in the cover top strip (y ~45..90).
   const rows = [
-    { z: -3.95, y: 0.02, s: 1.00, step: 0.62 },
-    { z: -4.70, y: 0.38, s: 0.96, step: 0.60 },
-    { z: -5.45, y: 0.74, s: 0.92, step: 0.58 },
-    { z: -6.20, y: 1.10, s: 0.88, step: 0.56 },
+    { z: -2.88, y: 0.02, s: 1.00, step: 0.62 },
+    { z: -4.57, y: 0.29, s: 0.98, step: 0.60 },
+    { z: -5.19, y: 0.56, s: 0.96, step: 0.58 },
+    { z: -5.81, y: 0.83, s: 0.94, step: 0.56 },
   ];
   const people = [];
   rows.forEach((row, ri) => {
@@ -148,9 +160,9 @@ function buildCrowd() {
   const N = people.length;
   // Tier platforms + seat backs, bright lacquer red / teal alternating.
   const tierMats = [std('#B03A2E', 0.7), std('#148F77', 0.7)];
-  [[-4.15, 0.02], [-4.90, 0.38], [-5.65, 0.74], [-6.40, 1.10]].forEach(([z, y], i) => {
-    g.add(box(29, y + 0.25, 0.95, tierMats[i % 2], 31, (y - 0.25) / 2 + 0.0, z, 'stand-tier'));
-    g.add(box(29, 0.09, 0.98, std('#F2C14E', 0.5), 31, y + 0.02, z, 'stand-trim'));
+  [[-3.02, 0.02], [-4.77, 0.29], [-5.39, 0.56], [-6.01, 0.83]].forEach(([z, y], i) => {
+    g.add(box(29, y + 0.25, 0.80, tierMats[i % 2], 31, (y - 0.25) / 2 + 0.0, z, 'stand-tier'));
+    g.add(box(29, 0.09, 0.83, std('#F2C14E', 0.5), 31, y + 0.02, z, 'stand-trim'));
   });
 
   const white = std('#FFFFFF', 0.6);
@@ -241,12 +253,12 @@ const HIDE = [0, -50, 0, 0.0001, 0.0001, 0.0001];
 function handTargets(pose, sway) {
   switch (pose) {
     case 0: return [[-0.07, 0.78, 0.30], [0.07, 0.78, 0.30]];            // clapping
-    case 1: return [[-0.30, 0.42, 0.10], [0.34 + sway, 1.42, 0.08]];      // waving
-    case 2: return [[-0.36, 1.40, 0.06], [0.36, 1.40, 0.06]];             // both up
-    case 3: return [[-0.30, 0.42, 0.10], [0.30, 1.18, 0.14]];             // flag
-    case 4: return [[-0.34, 1.22, 0.16], [0.34, 1.22, 0.16]];             // sign
-    case 5: return [[-0.30, 0.42, 0.10], [0.32, 1.30 + sway * 0.5, 0.12]]; // fist pump
-    default: return [[-0.30, 0.42, 0.10], [0.16, 1.24, 0.26]];            // phone up
+    case 1: return [[-0.30, 0.42, 0.10], [0.34 + sway, 1.30, 0.08]];      // waving
+    case 2: return [[-0.36, 1.28, 0.06], [0.36, 1.28, 0.06]];             // both up
+    case 3: return [[-0.30, 0.42, 0.10], [0.30, 1.10, 0.14]];             // flag
+    case 4: return [[-0.34, 1.14, 0.16], [0.34, 1.14, 0.16]];             // sign
+    case 5: return [[-0.30, 0.42, 0.10], [0.32, 1.20 + sway * 0.5, 0.12]]; // fist pump
+    default: return [[-0.30, 0.42, 0.10], [0.16, 1.16, 0.26]];            // phone up
   }
 }
 
@@ -325,16 +337,16 @@ function layoutCrowd(g, t) {
     if (p.pose === 4) {
       const mesh = p.signTeam ? parts.signBach : parts.signHong;
       const other = p.signTeam ? parts.signHong : parts.signBach;
-      setInst(mesh, i, ...L(0, 1.38, 0.20), 0.78 * s, 0.78 * s, 1, 0, 0, Math.sin(t * 2.3 + p.phase) * 0.05);
+      setInst(mesh, i, ...L(0, 1.26, 0.20), 0.78 * s, 0.78 * s, 1, 0, 0, Math.sin(t * 2.3 + p.phase) * 0.05);
       setInst(other, i, ...HIDE);
     } else {
       setInst(parts.signHong, i, ...HIDE);
       setInst(parts.signBach, i, ...HIDE);
     }
     if (p.pose === 3) {
-      setInst(parts.flags, i, ...L(0.46, 1.34, 0.16), 0.42 * s, 0.42 * s, 1, 0, 0.25, sway * 0.8);
+      setInst(parts.flags, i, ...L(0.46, 1.24, 0.16), 0.42 * s, 0.42 * s, 1, 0, 0.25, sway * 0.8);
     } else setInst(parts.flags, i, ...HIDE);
-    if (p.pose === 6) setInst(parts.phones, i, ...L(0.16, 1.30, 0.28), 0.09 * s, 0.16 * s, 0.02 * s, -0.25, 0, 0);
+    if (p.pose === 6) setInst(parts.phones, i, ...L(0.16, 1.22, 0.28), 0.09 * s, 0.16 * s, 0.02 * s, -0.25, 0, 0);
     else setInst(parts.phones, i, ...HIDE);
   });
   for (const m of Object.values(parts)) m.instanceMatrix.needsUpdate = true;

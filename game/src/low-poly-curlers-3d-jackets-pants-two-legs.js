@@ -295,23 +295,35 @@ function createCurler3D(team, role, broomStyleId) {
 // 0.40 m shoulder line and 1.63 m standing head centre.
 function skeleton(pose, phaseAngle) {
   if (pose === 'delivery') {
-    // Low slide, total height about 0.75 m: torso pitched 70 degrees,
-    // sliding (left) leg folded with the knee near the ice, trailing
-    // (right) leg extended straight back, throwing (right) hand
-    // forward at handle height, other arm out to the side for balance.
-    // The hand lands at local (0.95, 0.17, -0.02); placement puts that
-    // hand on the hack stone's handle.
+    // Real delivery slide (3D FIX3 item 5), NOT a crouch/squat: hip
+    // dropped to 0.34 m and torso pitched 78 degrees low over the
+    // sliding foot. Sliding (left) foot is flat UNDER the body
+    // (ankle x 0.10, below the hip/chest) with the knee driven
+    // forward (x 0.38) so thigh and shin form the classic tucked
+    // slide; trailing (right) leg is one near-straight line from hip
+    // through a low knee (y 0.17) to an ankle at x -0.90 with the toe
+    // dragging on the ice. Throwing (right) arm is extended almost
+    // straight to the stone handle at local (1.08, 0.17, -0.02);
+    // placement puts that hand on the hack stone's handle. The other
+    // (left) hand grips a broom used as a stabilizer: brush head flat
+    // on the ice beside the sliding foot, shaft angled low back over
+    // the trailing leg, grip exactly on the shaft line. Overall
+    // toe-to-hand length is about 2.16 m at only about 0.62 m tall,
+    // so the silhouette reads as an elongated slide (and clears the
+    // >= 220 px aim gate) instead of a squat.
+    const brush = v(0.59, 0.037, 0.62);
+    const dir = v(-0.80, 0.52, -0.30).normalize();
     return {
-      hip: v(0, 0.36, 0), pitch: 70, twist: 8, headTwist: 0,
+      hip: v(0, 0.34, 0), pitch: 78, twist: 6, headTwist: 0,
       legs: {
-        left: { hip: v(0, 0.34, 0.087), knee: v(0.3, 0.1, 0.1), ankle: v(0.52, 0.08, 0.1), footAngle: 0, footPitch: 0, slider: true },
-        right: { hip: v(0, 0.34, -0.087), knee: v(-0.32, 0.2, -0.09), ankle: v(-0.64, 0.09, -0.09), footAngle: Math.PI, footPitch: 0.5, slider: false },
+        left: { hip: v(0, 0.32, 0.09), knee: v(0.38, 0.24, 0.11), ankle: v(0.10, 0.07, 0.11), footAngle: 0, footPitch: 0, slider: true },
+        right: { hip: v(0, 0.32, -0.09), knee: v(-0.45, 0.17, -0.10), ankle: v(-0.90, 0.06, -0.10), footAngle: Math.PI, footPitch: 0.65, slider: false },
       },
       arms: {
-        left: { elbow: v(0.3, 0.38, 0.42), hand: v(0.08, 0.32, 0.58) },
-        right: { elbow: v(0.72, 0.36, -0.1), hand: v(0.95, 0.17, -0.02) },
+        left: { elbow: v(0.34, 0.40, 0.35), hand: brush.clone().addScaledVector(dir, 0.52) },
+        right: { elbow: v(0.78, 0.30, -0.12), hand: v(1.08, 0.17, -0.02) },
       },
-      broom: null,
+      broom: { brush, dir },
     };
   }
   if (pose === 'sweeping') {
@@ -350,7 +362,7 @@ function skeleton(pose, phaseAngle) {
     return {
       hip: v(0, 0.92, 0), pitch: 4, twist: -6, headTwist: 0,
       legs: {
-        left: { hip: v(0, 0.93, 0.087), knee: v(0.01, 0.5, 0.087), ankle: v(0, 0.07, 0.087), footAngle: 0, footPitch: 0, slider: false },
+        left: { hip: v(0, 0.93, 0.087), knee: v(-0.02, 0.5, 0.087), ankle: v(-0.10, 0.07, 0.087), footAngle: 0.1, footPitch: 0, slider: false },
         right: { hip: v(0, 0.93, -0.087), knee: v(-0.04, 0.52, -0.1), ankle: v(-0.14, 0.07, -0.11), footAngle: 0.25, footPitch: 0, slider: false },
       },
       arms: {
@@ -570,12 +582,12 @@ function desiredCast(state) {
     const hackStone = (state.aimThrower && state.aimThrower.stone)
       || stones.find((s) => s.atHack)
       || { x: HACK_X, y: 0 };
-    // Throwing hand sits at local (0.95, -0.02) in sheet x/y, so the
+    // Throwing hand sits at local (1.08, -0.02) in sheet x/y, so the
     // root goes that far behind the hack stone and the hand lands on
-    // its handle; no broom for the thrower.
+    // its handle; the other hand holds the broom as a stabilizer.
     cast.push({
       key: 'thrower:' + throwerTeam + ':0', role: 'thrower', team: throwerTeam, pose: 'delivery',
-      x: hackStone.x - 0.95, z: hackStone.y + 0.02, yaw: 0, phaseAngle: 0,
+      x: hackStone.x - 1.08, z: hackStone.y + 0.02, yaw: 0, phaseAngle: 0,
     });
     addSkip(0);
     return cast;
@@ -686,6 +698,11 @@ function syncCurlers3D(group, state) {
       z: Math.round(spec.z * 10000) / 10000,
       yaw: Math.round(spec.yaw * 10000) / 10000,
       heightM: Math.round((whole.max.y - whole.min.y) * 10000) / 10000,
+      // Whole-figure extents (3D FIX3 item 5): the delivery slide is
+      // elongated along sheet x, so lengthM is the toe-to-hand span
+      // the aim >= 220 px gate projects; depthM is the z span.
+      lengthM: Math.round((whole.max.x - whole.min.x) * 10000) / 10000,
+      depthM: Math.round((whole.max.z - whole.min.z) * 10000) / 10000,
       shoulderM: 0.4,
       headDiameterM: 0.21,
       parts: partBoxes,

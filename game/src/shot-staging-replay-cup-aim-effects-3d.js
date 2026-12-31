@@ -108,7 +108,8 @@ function ghostStone(pose, tint) {
   );
   handle.position.y = 0.16;
   handle.rotation.y = -(pose.handle || 0);
-  group.add(body, handle, flatRing(0.46, 0.03, basic(CREAM, 0.95), 0, 0.02, 0));
+  // FIX3 item 7: no ring around the ghost; 35% body+handle only.
+  group.add(body, handle);
   group.position.set(pose.x, 0, pose.y);
   return group;
 }
@@ -118,19 +119,21 @@ function buildReplay(state) {
   group.name = 'shot-staging-replay';
   const analysis = state.analysis || {};
   const ghosts = analysis.beforeGhosts || [];
-  const marks = (state.marks && state.marks.length ? state.marks : ghosts).slice(0, 2);
-  const info = { ghosts: 0, flakes: 0, streaks: 0, marks: marks.length };
+  // FIX3 item 7: ONE impact point only, however many marks the state
+  // carries; the burst below is the single collision read.
+  const marks = (state.marks && state.marks.length ? state.marks : ghosts).slice(0, 1);
+  const info = { ghosts: 0, flakes: 0, streaks: 0, marks: marks.length,
+    arrows: 0, rings: 0, impactPoints: marks.length, ghostAlpha: 0.35 };
 
-  // Before ghosts at exact pre-impact spots; after ghosts ring the
-  // displaced stones where they came to rest.
+  // Before ghosts (35% alpha) at exact pre-impact spots; ONE dotted
+  // travel arrow per moved stone to where it came to rest. No rings
+  // around ghosts or after positions (FIX3 item 7).
   for (const pose of ghosts) {
     group.add(ghostStone(pose, JADE));
     info.ghosts += 1;
     const now = (state.stones || []).find((s) => s.id === pose.id);
     if (now && Math.hypot(now.x - pose.x, now.y - pose.y) > 0.4) {
-      group.add(flatRing(0.52, 0.028, basic(GOLD, 0.95), now.x, 0.025, now.y));
-      group.add(flatRing(0.62, 0.014, basic(CREAM, 0.8), now.x, 0.02, now.y));
-      // FIX2 A replay: dotted travel arrow ghost -> solid after position.
+      // Dotted travel arrow ghost -> solid after position.
       const steps = 26;
       const arrowPts = Array.from({ length: steps + 1 }, (_, i) => {
         const t = i / steps;
@@ -152,21 +155,15 @@ function buildReplay(state) {
       headGeo.setIndex([0, 1, 2]);
       headGeo.computeVertexNormals();
       group.add(new THREE.Mesh(headGeo, basic(GOLD, 0.98)));
-      info.arrows = (info.arrows || 0) + 1;
-      info.ghosts += 1;
+      info.arrows += 1;
     }
   }
-
-  // Frozen impact bursts: concentric gold rings at each collision mark.
-  for (const mark of marks) {
-    for (const [r, tube, op] of [[0.5, 0.035, 0.95], [0.82, 0.022, 0.75], [1.15, 0.013, 0.5]]) {
-      group.add(flatRing(r, tube, basic(GOLD, op), mark.x, 0.03, mark.y));
-    }
-  }
+  // FIX3 item 7: extra gold circle rings removed entirely; the flake
+  // burst at the single impact point carries the collision.
 
   // Gold-leaf flake particles: seeded quads frozen mid-burst at the marks.
   const rand = rng(0xC1EA4);
-  const perMark = 32; // FIX2 A: halved, impact only
+  const perMark = 44; // FIX3: single impact point, slightly denser burst
   const flakes = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(0.11, 0.07),
     std(GOLD, 0.25, 0.75, { emissive: GOLD_DEEP, emissiveIntensity: 0.85, side: THREE.DoubleSide }),
@@ -194,31 +191,8 @@ function buildReplay(state) {
   info.flakes = idx;
   group.add(flakes);
 
-  // Motion streak: tapered gold/white ribbons trailing the delivery stone
-  // back along its recorded trail, plus speed lines at handle height.
-  const trail = (state.activeTrail && state.activeTrail.points) || [];
-  const delivery = state.delivery || (state.stones || []).find((s) => s.id === 99);
-  if (trail.length > 3) {
-    const tail = trail.slice(-46);
-    group.add(ribbon(tail, 0.26, 0.035, basic(GOLD, 0.3)));
-    group.add(ribbon(tail.slice(-30), 0.13, 0.05, basic(CREAM, 0.5)));
-    info.streaks += 2;
-  }
-  if (delivery) {
-    const back = Math.atan2(-(delivery.vy || 0), -(delivery.vx || 1));
-    for (let i = 0; i < 7; i++) {
-      const off = (i - 3) * 0.13;
-      const len = 1.5 - Math.abs(i - 3) * 0.22;
-      const line = box(len, 0.025, 0.045, basic(i % 2 ? GOLD : CREAM, 0.85),
-        delivery.x + Math.cos(back) * (0.55 + len / 2) - Math.sin(back) * off,
-        0.16 + (i % 3) * 0.07,
-        delivery.y + Math.sin(back) * (0.55 + len / 2) + Math.cos(back) * off);
-      line.rotation.y = -back;
-      line.castShadow = false;
-      group.add(line);
-      info.streaks += 1;
-    }
-  }
+  // FIX3 item 7 / FIX2 G anti-clutter: motion-streak ribbons and speed
+  // lines removed; ghosts + dotted arrows + one burst tell the story.
   return { group, info };
 }
 
@@ -348,16 +322,120 @@ function buildCup(state) {
   confetti.name = 'cup-confetti-li-xi';
   group.add(confetti);
   info.confetti = 140;
+
+  // FIX3 item 9: the big red foreground board (near board of the
+  // neighbouring sheet, z 4.54, filling the cup foreground) is no
+  // longer empty: TẾT CUP 2027 emblem plate centred on it, peach
+  // blossom sprigs at both ends and a lì xì unlock row along its
+  // face. All below the trophy sightline, clear of the podium.
+  const board = new THREE.Group();
+  board.name = 'cup-foreground-board-dressing';
+  const emblem = plate(['TẾT CUP 2027', '★ LACQUER CUP ★'], 3.4, 0.72, 33.1, 0.46, 4.72, -0.32);
+  board.add(emblem);
+  let blossoms = 0;
+  const bRand = rng(0xB10550);
+  for (const cx of [30.9, 35.3]) {
+    // Peach sprig: short branch + pink blossom cluster in a small pot
+    // standing on the board line.
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.24, 12), std('#A51F16', 0.55));
+    pot.position.set(cx, 0.12, 4.78);
+    board.add(pot);
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.85, 8), std('#4A2E1B', 0.9));
+    branch.position.set(cx, 0.6, 4.78);
+    branch.rotation.z = cx < 33 ? -0.22 : 0.22;
+    board.add(branch);
+    for (let i = 0; i < 14; i++) {
+      const a = bRand() * Math.PI * 2;
+      const rr = 0.08 + bRand() * 0.3;
+      const bloom = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07 + bRand() * 0.055, 10, 8),
+        std(bRand() < 0.4 ? '#E84393' : '#F7A8C4', 0.8));
+      bloom.position.set(cx + Math.cos(a) * rr, 0.78 + bRand() * 0.5, 4.78 + Math.sin(a) * rr * 0.6);
+      board.add(bloom);
+      blossoms += 1;
+    }
+  }
+  // Lì xì unlock row: six red envelopes with gold seals under emblem.
+  let liXi = 0;
+  for (let i = 0; i < 6; i++) {
+    const ex = 31.55 + i * 0.62;
+    const env = box(0.34, 0.46, 0.035, std('#C81E3A', 0.45), ex, 0.24, 4.8, -0.1);
+    env.castShadow = false;
+    board.add(env);
+    const seal = new THREE.Mesh(new THREE.CircleGeometry(0.075, 20), basic('#FFD95E', 0.98));
+    seal.position.set(ex + 0.02, 0.3, 4.83);
+    seal.rotation.y = -0.1;
+    board.add(seal);
+    liXi += 1;
+  }
+  group.add(board);
+  info.cupBoard = { emblem: 'TẾT CUP 2027', peachBlossoms: blossoms, liXi };
   return { group, info };
 }
 
 /* -------------------------------- aim --------------------------------- */
 
+/** Simple practice figure for the neighbouring sheet (FIX3 item 6):
+ * legs, torso, head+hairs, broom; pose 'sweep'|'stand'|'point'. */
+function practiceFigure(x, z, yaw, shirt, pose) {
+  const g = new THREE.Group();
+  const pants = std('#22242A', 0.7);
+  const skin = std('#E9B98F', 0.6);
+  for (const side of [-1, 1]) {
+    const leg = box(0.13, 0.78, 0.15, pants, side * 0.11, 0.39, 0);
+    if (pose === 'sweep') leg.rotation.x = side * 0.18;
+    g.add(leg);
+  }
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 12), std(shirt, 0.55));
+  torso.position.y = pose === 'sweep' ? 1.02 : 1.12;
+  torso.rotation.x = pose === 'sweep' ? 0.42 : 0.06;
+  torso.castShadow = true;
+  g.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), skin);
+  head.position.set(0, pose === 'sweep' ? 1.38 : 1.56, pose === 'sweep' ? 0.2 : 0.03);
+  head.castShadow = true;
+  g.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.152, 16, 10), std('#2E1D12', 0.85));
+  hair.scale.set(1, 0.72, 1);
+  hair.position.copy(head.position); hair.position.y += 0.055;
+  g.add(hair);
+  // Broom: shaft from hands to ice ahead, brush head flat on the ice.
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.45, 8), std('#8A5A2B', 0.6));
+  shaft.position.set(0.24, 0.72, 0.42);
+  shaft.rotation.x = 0.62;
+  g.add(shaft);
+  g.add(box(0.3, 0.07, 0.12, std(GOLD_DEEP, 0.5), 0.24, 0.05, 0.82));
+  if (pose === 'point') {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 3, 8), std(shirt, 0.55));
+    arm.position.set(-0.3, 1.32, 0.28);
+    arm.rotation.x = 1.25;
+    g.add(arm);
+  }
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+  return g;
+}
+
+function practiceStone(x, z, colour) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.12, 28), std('#8A8F96', 0.35, 0.15));
+  body.position.y = 0.06;
+  body.castShadow = true;
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 10, 24, Math.PI), std(colour, 0.4));
+  handle.position.y = 0.15;
+  g.add(body, handle);
+  g.position.set(x, 0, z);
+  return g;
+}
+
 function buildAim(state) {
-  // FIX2 A aim: ONE clean gradient forecast cone (no scattered dots)
-  // from the hack stone along the unswept trajectory, widening to an
-  // oval landing zone at the Monte Carlo mean. Swept/unswept ribbons
-  // are drawn by swept-vs-unswept-paths from render pathData.
+  // FIX3 item 4: BOLD smooth gradient forecast cone on the ice from
+  // the hack stone to an oval landing zone at the far house. It sits
+  // ABOVE the F1 weight bands (renderOrder 6 vs bands 1-3, y 0.055)
+  // and below the swept/unswept ribbons (renderOrder 8), alpha 0.92
+  // gold -> red-orange, with a bright edge so it can never read as
+  // missing. Swept (solid gold) / unswept (dashed white) ribbons are
+  // drawn by swept-vs-unswept-paths from render pathData.
   const group = new THREE.Group();
   group.name = 'shot-staging-aim-cone';
   const fc = state.landingForecast || {};
@@ -369,26 +447,41 @@ function buildAim(state) {
       weight: state.weight == null ? 0.39 : state.weight,
       spin: state.spin == null ? 1 : state.spin, sweep: 0 }) || [];
   } catch (e) { pts = []; }
-  const sampled = pts.filter((_, i) => i % 12 === 0);
+  // Dense sampling for a smooth cone; always start at the hack stone
+  // and finish exactly at the oval centre even if the raw trajectory
+  // stops short of the forecast mean.
+  let sampled = pts.filter((_, i) => i % 4 === 0);
   if (pts.length && sampled[sampled.length - 1] !== pts[pts.length - 1]) {
     sampled.push(pts[pts.length - 1]);
+  }
+  if (!sampled.length || Math.hypot(sampled[0].x - SHEET.hackX, sampled[0].y) > 0.4) {
+    sampled.unshift({ x: SHEET.hackX, y: 0 });
+  }
+  const lastPt = sampled[sampled.length - 1];
+  if (Math.hypot(lastPt.x - mean.x, lastPt.y - mean.y) > 0.35) {
+    sampled.push({ x: mean.x, y: mean.y });
   }
   if (sampled.length > 2) {
     const positions = [];
     const colors = [];
     const indices = [];
-    const cNear = new THREE.Color('#FFD95E');
-    const cFar = new THREE.Color('#F2762E');
+    const cNear = new THREE.Color('#FF9E00'); // saturated gold-orange at the stone (round2: pale gold vanished on ice)
+    const cFar = new THREE.Color('#E83A1E'); // red at the landing oval
+    const edgeL = [];
+    const edgeR = [];
     sampled.forEach((pt, i) => {
       const t = i / (sampled.length - 1);
       const next = sampled[Math.min(sampled.length - 1, i + 1)];
       const prev = sampled[Math.max(0, i - 1)];
       let dx = next.x - prev.x; let dz = next.y - prev.y;
       const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
-      const half = 0.12 + Math.pow(t, 1.5) * 1.7;
-      positions.push(pt.x - dz * half, 0.03, pt.y + dx * half,
-        pt.x + dz * half, 0.03, pt.y - dx * half);
-      const c = cNear.clone().lerp(cFar, t);
+      const half = 0.24 + Math.pow(t, 1.1) * 1.78; // round2: wider cone, reads at distance
+      const lx = pt.x - dz * half; const lz = pt.y + dx * half;
+      const rx = pt.x + dz * half; const rz = pt.y - dx * half;
+      positions.push(lx, 0.055, lz, rx, 0.055, rz);
+      edgeL.push({ x: lx, y: lz });
+      edgeR.push({ x: rx, y: rz });
+      const c = cNear.clone().lerp(cFar, Math.pow(t, 0.65)); // red arrives sooner down-sheet
       colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
       if (i > 0) {
         const a = (i - 1) * 2;
@@ -400,27 +493,54 @@ function buildAim(state) {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices);
     const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.68,
+      vertexColors: true, transparent: true, opacity: 0.92,
       depthWrite: false, side: THREE.DoubleSide,
     }));
     cone.name = 'forecast-cone';
-    cone.renderOrder = 2;
+    cone.renderOrder = 6; // above weight bands (1-3), below paths (8)
     group.add(cone);
+    // Bright cone edges so the fan outline reads at 0.6 scale too.
+    for (const edge of [edgeL, edgeR]) {
+      const rim = ribbon(edge, 0.1, 0.066, basic('#FFF3CF', 0.98));
+      rim.traverse((o) => { o.renderOrder = 7; });
+      group.add(rim);
+    }
   }
-  // Oval landing zone at the forecast mean.
+  // Oval landing zone at the forecast mean, same layer as the cone.
   const oval = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
-    basic('#F2762E', 0.4));
+    basic('#E83A1E', 0.78));
   oval.rotation.x = -Math.PI / 2;
   oval.scale.set(1.6, 0.9, 1);
-  oval.position.set(mean.x, 0.035, mean.y);
+  oval.position.set(mean.x, 0.06, mean.y);
   oval.name = 'forecast-oval';
+  oval.renderOrder = 6;
   group.add(oval);
-  const ovalRing = flatRing(1, 0.035, basic('#FFF3CF', 0.95), mean.x, 0.04, mean.y);
+  const ovalRing = flatRing(1, 0.04, basic('#FFF3CF', 0.98), mean.x, 0.065, mean.y);
   ovalRing.scale.set(1.6, 0.9, 1);
+  ovalRing.renderOrder = 7;
   group.add(ovalRing);
+
+  // FIX3 item 6: neighbouring sheet (right of frame, centre z 7.1) is
+  // in use: two sweepers practising a draw, a skip calling it, their
+  // stones, and a coach with the group. All clear of the main sheet
+  // (z >= 5.8) and below the House Cam PiP in the aim framing.
+  const neighbour = new THREE.Group();
+  neighbour.name = 'neighbour-sheet-practice';
+  neighbour.add(practiceFigure(11.2, 6.3, -Math.PI / 2.3, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(12.6, 7.9, -Math.PI / 1.8, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(16.8, 6.6, Math.PI, '#1FA88B', 'point'));
+  neighbour.add(practiceFigure(14.6, 8.6, -Math.PI / 2, '#2B2F36', 'stand')); // coach
+  neighbour.add(practiceStone(11.9, 7.05, '#D7263D'));
+  neighbour.add(practiceStone(15.9, 7.3, '#1FA88B'));
+  neighbour.add(practiceStone(17.6, 7.6, '#D7263D'));
+  neighbour.add(practiceStone(13.4, 6.1, '#1FA88B'));
+  group.add(neighbour);
+
   return { group, info: {
     forecastPoints: sampled.length, arrowheads: 0,
-    forecast: { kind: 'gradient-cone', mean,
+    neighbourSheet: { players: 3, coach: 1, stones: 4 },
+    forecast: { kind: 'gradient-cone', mean, alpha: 0.92,
+      coneFrom: { x: SHEET.hackX, y: 0 }, oval: { x: mean.x, y: mean.y },
       inHousePct: fc.inHousePct != null ? fc.inHousePct : null,
       label: fc.inHousePct != null ? `${fc.inHousePct}% IN HOUSE` : 'IN HOUSE' },
   } };
@@ -454,33 +574,51 @@ function text(g, value, x, y, size, color = '#F2D16B', align = 'center', weight 
 }
 
 /**
- * Compact Vietnam tour map for the cup shot: recognizable S-shaped
- * country (wide north, long thin central coast, wider Mekong delta
- * foot), gold outline on deep red lacquer, dashed route and markers
- * north to south (Hà Nội, Huế, Hội An, Đà Lạt, Cửu Long) with leader
- * lines to labels that never overlap.
+ * Compact Vietnam tour map for the cup shot (FIX3 item 8):
+ * recognizable S-shaped country from a real-ish outline polygon
+ * (Red River delta bulge, Quảng Bình waist, Đà Nẵng/Nha Trang east
+ * bulge, Mekong widening, Cà Mau tip southwest), country box
+ * w/h ~0.38, gold outline on deep red lacquer, dashed route and
+ * markers north to south with leader lines to non-overlapping labels.
  */
 function drawVietnamTourMap(g, addRect, out) {
-  const x = 12; const y = 64; const w = 196; const h = 452; // FIX2 A: >=300px tall
+  // FIX3 item 8: panel widened so the country box itself is w/h ~0.38
+  // (140x368) like the real map, labels in the right column.
+  const x = 12; const y = 64; const w = 244; const h = 452;
   panel(g, x, y, w, h, 0.97);
   text(g, 'VIETNAM TOUR', x + w / 2, y + 18, 17);
-  // Country box inside the panel; labels live in the right column.
-  const box = { x: x + 10, y: y + 34, w: 92, h: 376 };
+  const box = { x: x + 12, y: y + 36, w: 140, h: 368 };
   const px = (nx) => box.x + nx * box.w;
   const py = (ny) => box.y + ny * box.h;
-  // S-curve outline, normalized 0..1 (x east, y south): broad
-  // northern bulge, pinched central coast, delta foot flaring west.
+  // Recognizable S outline, normalized 0..1 (x east, y south), traced
+  // clockwise from the northwest: wide north with the Red River delta
+  // bulge at Hải Phòng, coast pinching to the narrow Quảng Bình
+  // waist, bulging east again past Đà Nẵng / Nha Trang, then the
+  // Mekong delta widening to the Cà Mau tip pointing southwest, and
+  // the western border back up through the Central Highlands.
   const outline = [
-    [0.02, 0.04], [0.34, 0.00], [0.70, 0.01], [0.98, 0.07], [0.94, 0.16],
-    [0.72, 0.24], [0.60, 0.33], [0.64, 0.43], [0.76, 0.53], [0.80, 0.62],
-    [0.68, 0.72], [0.60, 0.80], [0.78, 0.89], [0.62, 0.98], [0.32, 1.00],
-    [0.06, 0.95], [0.08, 0.87], [0.30, 0.80], [0.44, 0.71], [0.46, 0.60],
-    [0.44, 0.50], [0.46, 0.40], [0.36, 0.30], [0.18, 0.21], [0.04, 0.12],
+    [0.08, 0.03], [0.30, 0.00], [0.52, 0.02], [0.72, 0.06], [0.88, 0.12],
+    [0.84, 0.18], [0.70, 0.22], [0.62, 0.27], [0.58, 0.32], [0.55, 0.37],
+    [0.52, 0.42], [0.56, 0.47], [0.68, 0.52], [0.78, 0.57], [0.82, 0.63],
+    [0.86, 0.69], [0.78, 0.75], [0.72, 0.80], [0.62, 0.84], [0.48, 0.88],
+    [0.30, 0.92], [0.12, 0.97], [0.16, 0.90], [0.22, 0.84], [0.30, 0.78],
+    [0.38, 0.72], [0.42, 0.65], [0.44, 0.58], [0.42, 0.51], [0.38, 0.45],
+    [0.34, 0.38], [0.30, 0.32], [0.28, 0.26], [0.24, 0.20], [0.16, 0.14],
+    [0.06, 0.08],
   ];
+  // Smooth the polygon (midpoint quadratics) so the coast curves
+  // instead of faceting; the Cà Mau tip stays the southernmost point.
+  const pts = outline.map(([nx, ny]) => [px(nx), py(ny)]);
   g.beginPath();
-  outline.forEach(([nx, ny], i) => {
-    if (i) g.lineTo(px(nx), py(ny)); else g.moveTo(px(nx), py(ny));
-  });
+  const firstMid = [(pts[pts.length - 1][0] + pts[0][0]) / 2,
+    (pts[pts.length - 1][1] + pts[0][1]) / 2];
+  g.moveTo(firstMid[0], firstMid[1]);
+  for (let i = 0; i < pts.length; i++) {
+    const cur = pts[i];
+    const next = pts[(i + 1) % pts.length];
+    g.quadraticCurveTo(cur[0], cur[1],
+      (cur[0] + next[0]) / 2, (cur[1] + next[1]) / 2);
+  }
   g.closePath();
   g.fillStyle = '#A52A1B';
   g.fill();
@@ -490,11 +628,11 @@ function drawVietnamTourMap(g, addRect, out) {
   g.stroke();
   // Markers north to south at each city's real relative spot.
   const stops = [
-    { name: 'HÀ NỘI', nx: 0.66, ny: 0.10, colour: '#D7263D' },
-    { name: 'HUẾ', nx: 0.60, ny: 0.42, colour: '#6C4AB0' },
+    { name: 'HÀ NỘI', nx: 0.68, ny: 0.17, colour: '#D7263D' },
+    { name: 'HUẾ', nx: 0.58, ny: 0.48, colour: '#6C4AB0' },
     { name: 'HỘI AN', nx: 0.70, ny: 0.54, final: true, colour: '#E8B33C' },
-    { name: 'ĐÀ LẠT', nx: 0.50, ny: 0.74, colour: '#2E6B4F' },
-    { name: 'CỬU LONG', nx: 0.36, ny: 0.92, colour: '#1F5FBF' },
+    { name: 'ĐÀ LẠT', nx: 0.62, ny: 0.72, colour: '#2E6B4F' },
+    { name: 'CỬU LONG', nx: 0.38, ny: 0.88, colour: '#1F5FBF' },
   ];
   // Dashed gold route through the markers in north-to-south order.
   g.save();
@@ -507,7 +645,7 @@ function drawVietnamTourMap(g, addRect, out) {
   });
   g.stroke();
   g.restore();
-  const labelX = x + 118;
+  const labelX = x + 166;
   stops.forEach((stop) => {
     const cx = px(stop.nx);
     const cy = py(stop.ny);
@@ -527,11 +665,14 @@ function drawVietnamTourMap(g, addRect, out) {
     g.strokeStyle = '#F2D16B';
     g.stroke();
     text(g, '★', cx, cy + 1, stop.final ? 15 : 13, '#FFF8EC');
-    text(g, stop.name, labelX, cy, 14, stop.final ? '#F2D16B' : CREAM, 'left');
+    text(g, stop.name, labelX, cy, 13, stop.final ? '#F2D16B' : CREAM, 'left');
   });
   text(g, 'HỘI AN · FINAL', x + w / 2, y + h - 16, 14);
   addRect('vietnam-tour-map', x, y, w, h);
   out.tags.push({ text: 'VIETNAM TOUR', x, y, w, h });
+  out.vietnamMap = { x: box.x, y: box.y, w: box.w, h: box.h,
+    ratio: box.w / box.h, outlinePoints: outline.length,
+    markers: stops.map((stop) => stop.name) };
 }
 
 /**
@@ -575,13 +716,13 @@ function drawShotStagingHud(g, state, project) {
     // FIX2 A cup: compact final score card at the right side, clear
     // of the trophy (foreground centre) and the celebrating team.
     panel(g, 958, 448, 310, 176, 0.97);
-    text(g, 'FINAL SCORE · TẾT CUP 2027', 1113, 472, 17);
-    text(g, `HỒNG ${totals.hong} – ${totals.bach} BẠCH`, 1113, 506, 30, CREAM);
+    text(g, 'FINAL SCORE · TẾT CUP 2027', 1113, 464, 17);
+    text(g, `HỒNG ${totals.hong} – ${totals.bach} BẠCH`, 1113, 500, 30, CREAM);
     (state.endScores || []).slice(0, 8).forEach((end, i) => {
       const cx = 1000 + (i % 4) * 76;
-      const cy = i < 4 ? 548 : 592;
-      text(g, `E${i + 1}`, cx, cy - 14, 14, CREAM);
-      text(g, `${end.hong}–${end.bach}`, cx, cy + 10, 20, '#F2D16B');
+      const cy = i < 4 ? 543 : 593; // FIX3 round2: 50px row pitch, >=6px glyph gap between score row and next E row
+      text(g, `E${i + 1}`, cx, cy - 15, 14, CREAM);
+      text(g, `${end.hong}–${end.bach}`, cx, cy + 11, 20, '#F2D16B');
     });
     addRect('final-scoreboard', 958, 448, 310, 176);
 
@@ -618,11 +759,14 @@ function drawShotStagingHud(g, state, project) {
     const label = `${pct}% IN HOUSE`;
     const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
     const anchor = project ? project(mean.x, 0.05, mean.y) : { x: 720, y: 280 };
-    const lx = Math.max(430, Math.min(900, anchor.x + 36));
-    const ly = Math.max(120, anchor.y - 74);
+    // Tag sits left of and just above the oval (FIX3 item 4, round3:
+    // was on the right, away from the landing zone it labels), clear
+    // of the cone spine/sheet centre, leader to the oval centre.
+    const lx = Math.max(430, Math.min(760, anchor.x - 222));
+    const ly = Math.max(110, anchor.y - 64);
     g.strokeStyle = 'rgba(255,243,207,0.95)';
     g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(lx + 20, ly + 22); g.lineTo(anchor.x, anchor.y); g.stroke();
+    g.beginPath(); g.moveTo(lx + 188, ly + 40); g.lineTo(anchor.x, anchor.y); g.stroke();
     panel(g, lx, ly, 196, 44, 0.95);
     text(g, label, lx + 98, ly + 23, 24);
     addRect('forecast-tag', lx, ly, 196, 44);

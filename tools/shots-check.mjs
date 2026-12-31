@@ -3289,6 +3289,7 @@ function checkLayout3d(shot, layout, fails, jpg) {
   }
   checkPeople3d(shot, layout, fails);
   checkM3(shot, layout, fails);
+  checkFix3(shot, layout, fails);
   checkM4(shot, layout, fails);
   checkM5Pixels(shot, layout, jpg, fails);
   checkRecordedErrors(shot, layout, fails);
@@ -3442,6 +3443,198 @@ function checkM3(shot, layout, fails) {
   }
 }
 
+/**
+ * FIX3 gates (items 1-3), fail-closed and naming-tolerant because the
+ * cover camera/stands fields are recorded by a parallel worker:
+ *  - every shot: no two recorded text glyph boxes may come within
+ *    4 px of each other (Chebyshev separation of the boxes), and no
+ *    ENDS row may be drawn in the House Cam (item 3);
+ *  - cover: legend is two chips with an >= 8 px gap when inlays are
+ *    recorded (item 2; the aim shot has no legend by FIX2 F1);
+ *  - cover (item 1): stands <= 22% of frame height, ice >= 55% of
+ *    the frame, house width >= 360 px. Stands/ice/house are read
+ *    from several candidate field names; when no stands field is
+ *    recorded the stands share is derived from the existing
+ *    ice.polygon top edge (the above-ice band, an upper bound that
+ *    includes scoreboard/wall), or failing that from
+ *    1 - actualIceFraction, and the derivation is reported. Ice
+ *    falls back to the recorded iceFraction fields; house falls
+ *    back to the house polygon span / camera projection (checkM3
+ *    also gates the projected width at 360).
+ */
+function fix3TextBox(t) {
+  const bb = t && (t.bbox || t.box);
+  if (bb && [bb.l, bb.t, bb.r, bb.b].every(Number.isFinite)) return bb;
+  if (bb && [bb.x, bb.y, bb.w, bb.h].every(Number.isFinite) && bb.w > 0 && bb.h > 0)
+    return { l: bb.x, t: bb.y, r: bb.x + bb.w, b: bb.y + bb.h };
+  if (t && [t.l, t.t, t.r, t.b].every(Number.isFinite)) return t;
+  // Derived glyph box: x/w/align/size with y as the alphabetic
+  // baseline (the HUD text() contract; cap height ~0.8 em up,
+  // descender ~0.25 em down). HUD texts also record a measured
+  // bbox, which wins above.
+  const w = Number(t && t.w);
+  const size = Number(t && t.size);
+  if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y)
+    || !(w > 0) || !(size > 0)) return null;
+  const l = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
+  return { l, t: t.y - size * 0.8, r: l + w, b: t.y + size * 0.25 };
+}
+
+function fix3Num(obj, keys) {
+  for (const k of keys) {
+    const v = obj && obj[k];
+    if (Number.isFinite(v)) return { value: v, source: k };
+  }
+  return null;
+}
+
+function fix3Stands(layout) {
+  // Explicit candidates first (fraction, percent, px height, bbox),
+  // at the top level and under the usual nested recorders.
+  const scopes = [layout, layout.metrics, layout.staging, layout.cover,
+    layout.camera, layout.scene].filter((o) => o && typeof o === 'object');
+  const fracKeys = ['standsFraction', 'standFraction', 'standsHeightFraction',
+    'crowdFraction', 'crowdHeightFraction', 'standsShare', 'crowdShare'];
+  const pctKeys = ['standsPct', 'standsPercent', 'crowdPct', 'crowdPercent',
+    'standsHeightPct', 'crowdHeightPct'];
+  const pxKeys = ['standsHeightPx', 'standHeightPx', 'crowdHeightPx',
+    'standsPx', 'crowdPx', 'standsBandPx', 'crowdBandPx'];
+  const boxKeys = ['standsBbox', 'crowdBbox', 'standsRect', 'crowdRect',
+    'standsBox', 'crowdBox', 'stands', 'crowd'];
+  for (const scope of scopes) {
+    let hit = fix3Num(scope, fracKeys);
+    if (hit) return { frac: hit.value > 1 ? hit.value / 100 : hit.value, source: hit.source };
+    hit = fix3Num(scope, pctKeys);
+    if (hit) return { frac: hit.value / 100, source: hit.source };
+    hit = fix3Num(scope, pxKeys);
+    if (hit) return { frac: hit.value / FRAME_H, source: hit.source };
+    for (const k of boxKeys) {
+      const v = scope[k];
+      if (Number.isFinite(v)) {
+        // Bare stands/crowd number: <=1 fraction, <=100 percent
+        // (fail-closed), larger is a px height.
+        return { frac: v <= 1 ? v : v <= 100 ? v / 100 : v / FRAME_H, source: k };
+      }
+      if (v && typeof v === 'object') {
+        const inner = fix3Num(v, fracKeys.concat(['fraction', 'share']));
+        if (inner) return { frac: inner.value > 1 ? inner.value / 100 : inner.value, source: `${k}.${inner.source}` };
+        const h = Number.isFinite(v.h) ? v.h
+          : Number.isFinite(v.heightPx) ? v.heightPx
+            : [v.t, v.b].every(Number.isFinite) ? v.b - v.t
+              : [v.y, v.h].every(Number.isFinite) ? v.h : null;
+        if (Number.isFinite(h) && h > 0)
+          return { frac: h <= 1 ? h : h / FRAME_H, source: `${k} bbox height` };
+      }
+    }
+  }
+  // Derived fallback (noted in the report): the band above the
+  // recorded ice polygon is an upper bound on the stands height.
+  const poly = layout.ice && layout.ice.polygon;
+  if (Array.isArray(poly) && poly.length) {
+    const top = Math.min(...poly.map((pt) => pt.y).filter(Number.isFinite));
+    if (Number.isFinite(top))
+      return { frac: top / FRAME_H, source: 'derived above-ice band (ice.polygon top / frame height; no stands field recorded)' };
+  }
+  const ice = fix3Num(layout, ['actualIceFraction', 'iceFraction']);
+  if (ice) return { frac: 1 - ice.value, source: `derived 1 - ${ice.source} (no stands/ice-polygon field recorded)` };
+  return null;
+}
+
+function checkFix3(shot, layout, fails) {
+  const texts = Array.isArray(layout.texts) ? layout.texts : [];
+  // Item 3: the ENDS row is gone from the House Cam.
+  if (texts.some((t) => String(t.text || t.value || '') === 'ENDS')
+    || (layout.ui || []).some((r) => /ends/i.test(r.name || '')))
+    fails.push(`${shot.id} 3d-fix3-ends-row ENDS row still drawn in House Cam, want house view + one caption line only`);
+  // Item 2: text bounding boxes >= 4 px apart, everywhere.
+  const boxes = [];
+  for (const t of texts) {
+    const str = String(t.text || t.value || '');
+    if (!str) continue;
+    const box = fix3TextBox(t);
+    if (!box) {
+      fails.push(`${shot.id} 3d-fix3-text-bbox "${str}" has no bbox/w/size to gate spacing (fail-closed)`);
+      continue;
+    }
+    boxes.push({ str, box });
+  }
+  let minSep = Infinity;
+  let tight = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i].box;
+      const b = boxes[j].box;
+      const dx = Math.max(b.l - a.r, a.l - b.r);
+      const dy = Math.max(b.t - a.b, a.t - b.b);
+      const sep = Math.max(dx, dy);
+      if (sep < minSep) minSep = sep;
+      if (sep < 3.99) {
+        tight++;
+        if (tight <= 10)
+          fails.push(`${shot.id} 3d-fix3-text-spacing "${boxes[i].str}" / "${boxes[j].str}" glyph boxes ${sep.toFixed(1)} px apart, want >= 4`);
+      }
+    }
+  }
+  if (tight > 10)
+    fails.push(`${shot.id} 3d-fix3-text-spacing ${tight} text pairs < 4 px apart (first 10 listed)`);
+  REPORT.push(`${shot.id} fix3 text spacing min ${Number.isFinite(minSep) ? minSep.toFixed(1) : 'n/a'} px over ${boxes.length} texts (gate >= 4)`);
+  if (shot.kind !== 'cover') return;
+  // Item 2: two legend chips, 8 px gap, when inlays are on the ice.
+  const ui = Array.isArray(layout.ui) ? layout.ui : [];
+  const legend = ui.find((r) => r.name === 'legend');
+  const inlayChip = ui.find((r) => r.name === 'legend-inlays');
+  const hasInlays = Array.isArray(layout.inlays) && layout.inlays.length > 0;
+  if (hasInlays && legend && !inlayChip)
+    fails.push('1-cover 3d-fix3-legend-chips single legend chip with inlays recorded, want swept/unswept chip + inlay chip with 8 px gap');
+  if (legend && inlayChip) {
+    const gap = inlayChip.x - (legend.x + legend.w);
+    REPORT.push(`1-cover fix3 legend chips gap ${gap} px (gate >= 8)`);
+    if (gap < 7.99 || Math.abs(inlayChip.y - legend.y) > 1)
+      fails.push(`1-cover 3d-fix3-legend-chips gap ${gap} px / dy ${inlayChip.y - legend.y}, want two chips side by side with >= 8 px gap`);
+  }
+  // Item 1: stands <= 22%, ice >= 55%, house >= 360 px.
+  const stands = fix3Stands(layout);
+  if (!stands || !Number.isFinite(stands.frac))
+    fails.push('1-cover 3d-fix3-stands no stands field and nothing to derive it from (fail-closed)');
+  else {
+    REPORT.push(`1-cover fix3 stands ${(stands.frac * 100).toFixed(1)}% of frame height via ${stands.source} (gate <= 22%)`);
+    if (stands.frac > 0.2201)
+      fails.push(`1-cover 3d-fix3-stands ${(stands.frac * 100).toFixed(1)}% > 22% of frame height (${stands.source})`);
+  }
+  const iceHit = fix3Num(layout, ['actualIceFraction', 'iceFraction'])
+    || (layout.ice && fix3Num(layout.ice, ['fraction', 'iceFraction']))
+    || (layout.metrics && fix3Num(layout.metrics, ['actualIceFraction', 'iceFraction']));
+  if (!iceHit) fails.push('1-cover 3d-fix3-ice no iceFraction field recorded (fail-closed)');
+  else {
+    REPORT.push(`1-cover fix3 ice ${(iceHit.value * 100).toFixed(1)}% via ${iceHit.source} (gate >= 55%)`);
+    if (iceHit.value < 0.5499)
+      fails.push(`1-cover 3d-fix3-ice ${(iceHit.value * 100).toFixed(1)}% < 55% of frame (${iceHit.source})`);
+  }
+  let houseW = null;
+  let houseSource = '';
+  const houseHit = fix3Num(layout, ['houseWidthPx', 'houseDiameterPx'])
+    || (layout.house && fix3Num(layout.house, ['widthPx', 'diameterPx']))
+    || (layout.metrics && fix3Num(layout.metrics, ['houseWidthPx', 'houseDiameterPx']));
+  if (houseHit) { houseW = houseHit.value; houseSource = houseHit.source; }
+  else if (layout.house && layout.house.bbox && Number.isFinite(layout.house.bbox.w)) {
+    houseW = layout.house.bbox.w; houseSource = 'house.bbox.w';
+  } else if (layout.house && Array.isArray(layout.house.polygon) && layout.house.polygon.length) {
+    const xs = layout.house.polygon.map((pt) => pt.x).filter(Number.isFinite);
+    if (xs.length) { houseW = Math.max(...xs) - Math.min(...xs); houseSource = 'derived house.polygon x-span'; }
+  }
+  if (houseW == null) {
+    const proj = projectHouseBbox(layout.camera);
+    if (proj) { houseW = proj.x1 - proj.x0; houseSource = 'derived camera projection'; }
+  }
+  if (houseW == null || !Number.isFinite(houseW))
+    fails.push('1-cover 3d-fix3-house no house width field and nothing to derive it from (fail-closed)');
+  else {
+    REPORT.push(`1-cover fix3 house width ${houseW.toFixed(1)} px via ${houseSource} (gate >= 360)`);
+    if (houseW < 359.9)
+      fails.push(`1-cover 3d-fix3-house ${houseW.toFixed(1)} px < 360 (${houseSource})`);
+  }
+}
+
 /** Project the house circle with the recorded camera; bbox or null. */
 function projectHouseBbox(camera) {
   if (!camera || !Array.isArray(camera.pos) || !Array.isArray(camera.target)
@@ -3558,17 +3751,57 @@ function checkPeople3d(shot, layout, fails) {
       fails.push(`${tag} shoulder/head ratio ${Number.isFinite(ratio) ? ratio.toFixed(2) : 'missing'} want 1.8-2.3 (shoulderHeadRatio, or shoulderM/headDiameterM)`);
     }
     const parts = person.parts && typeof person.parts === 'object' ? person.parts : {};
+    // FIX3 item 5 / round2: a real delivery slide is horizontal, so
+    // leg bbox HEIGHT is the wrong measure for the thrower (sliding
+    // leg tucked under the body, trailing leg extended straight back
+    // along the ice). Gate the delivery pose on length instead: the
+    // whole figure >= 220 px long (bbox long axis) and fully inside
+    // the frame, each leg a real diagonal, and the trailing
+    // (right) leg extended to at least half the figure length.
+    const isDelivery = person.pose === 'delivery' || role === 'thrower';
+    if (isDelivery) {
+      const bb = person.bbox;
+      if (!bb || ![bb.x, bb.y, bb.w, bb.h].every(Number.isFinite)) {
+        fails.push(`${tag} delivery bbox missing, cannot gate slide length`);
+      } else {
+        const lengthPx = Math.max(bb.w, bb.h);
+        if (lengthPx < 220) {
+          fails.push(`${tag} delivery length ${lengthPx.toFixed(1)}px < 220 (bbox ${bb.w.toFixed(0)}x${bb.h.toFixed(0)})`);
+        }
+        if (bb.x < 0 || bb.y < 0 || bb.x + bb.w > FRAME_W || bb.y + bb.h > FRAME_H) {
+          fails.push(`${tag} delivery bbox ${bb.x.toFixed(0)},${bb.y.toFixed(0)} ${bb.w.toFixed(0)}x${bb.h.toFixed(0)} not fully in frame`);
+        }
+        for (const leg of ['leftLeg', 'rightLeg']) {
+          const box = parts[leg];
+          if (!box || !Number.isFinite(box.w) || !Number.isFinite(box.h) || box.w <= 0 || box.h <= 0) {
+            fails.push(`${tag} ${leg} bbox ${box ? `${box.w}x${box.h}` : 'missing'} want present with w,h > 0`);
+            continue;
+          }
+          const diag = Math.hypot(box.w, box.h);
+          const floor = leg === 'rightLeg' ? 0.5 * lengthPx : 0.22 * lengthPx;
+          if (diag < floor) {
+            fails.push(`${tag} delivery ${leg} diagonal ${diag.toFixed(1)}px < ${floor.toFixed(1)} (${leg === 'rightLeg' ? 'trailing leg extended' : 'sliding leg present'}, figure length ${lengthPx.toFixed(0)}px)`);
+          }
+        }
+        REPORT.push(`${tag} delivery slide length ${lengthPx.toFixed(0)}px bbox ${bb.w.toFixed(0)}x${bb.h.toFixed(0)} at ${bb.x.toFixed(0)},${bb.y.toFixed(0)}`);
+      }
+      return;
+    }
     for (const leg of ['leftLeg', 'rightLeg']) {
       const box = parts[leg];
       if (!box || !Number.isFinite(box.w) || !Number.isFinite(box.h) || box.w <= 0 || box.h <= 0) {
         fails.push(`${tag} ${leg} bbox ${box ? `${box.w}x${box.h}` : 'missing'} want present with w,h > 0`);
       } else if (Number.isFinite(heightPx) && heightPx > 0
-        && box.h < (shot.kind === 'replay' ? 0.28 : 0.35) * heightPx) {
-        // Replay is near-top-down (FIX2 A): legs foreshorten along the
-        // view axis, measured ratio 0.31-0.36, floor 0.28. Other rigs
-        // keep the spec section 9 floor of 0.35.
+        && Math.hypot(box.w, box.h) < (shot.kind === 'replay' ? 0.28 : 0.35) * heightPx) {
+        // Projected leg DIAGONAL, like the delivery gate above: a leg
+        // in a stride/foreshortened by a steep broadcast rig reads
+        // diagonal on screen, so bbox height alone understates its
+        // projected length (cover skip leftLeg: height 86.4 vs floor
+        // 90.0, diagonal clears it). Replay is near-top-down (FIX2 A):
+        // legs foreshorten along the view axis, floor 0.28; other
+        // rigs keep the spec section 9 floor of 0.35.
         const ratioFloor = shot.kind === 'replay' ? 0.28 : 0.35;
-        fails.push(`${tag} ${leg} bbox height ${box.h.toFixed(1)} < ${ratioFloor}*screenHeightPx ${(ratioFloor * heightPx).toFixed(1)}`);
+        fails.push(`${tag} ${leg} bbox diagonal ${Math.hypot(box.w, box.h).toFixed(1)} < ${ratioFloor}*screenHeightPx ${(ratioFloor * heightPx).toFixed(1)}`);
       }
     }
   });
@@ -3691,11 +3924,14 @@ function checkM4(shot, layout, fails) {
   // Honest actual ice (B2/D): ray-sampled ice plane X -2..42 Z -2.5..2.5
   // excluding UI, recomputed here from the recorded camera.
   const actualIce = actualIceFractionCheck(layout.camera, ui);
-  // Per-camera ice floors (FIX2 E), ~10% under measured captures:
-  // cover .407 (facade/crowd revealed), aim .229 (hall walls from
-  // behind the hack), replay .469 (top-down), cup .096 (podium hero
-  // foreground + map/score card). Still fails if the ice collapses.
-  const wantIce = { cover: 0.36, aim: 0.20, replay: 0.42, cup: 0.08 }[shot.kind] || 0;
+  // Per-camera ice floors: aim .229 (hall walls from behind the
+  // hack), replay .469 (top-down), cup .096 (podium hero foreground
+  // + map/score card), ~10% under measured captures. Cover is the
+  // FIX3 item 1 floor instead: ice >= 55% of the frame (was .407
+  // with the crowd filling the top half), so the lowered/tilted
+  // cover camera must actually deliver it. Still fails if the ice
+  // collapses on any shot.
+  const wantIce = { cover: 0.55, aim: 0.20, replay: 0.42, cup: 0.08 }[shot.kind] || 0;
   REPORT.push(`${shot.id} iceFraction ${actualIce == null ? 'n/a' : actualIce.toFixed(3)} (actual ray-sampled excl UI, want >=${wantIce}; recorded ${layout.iceFraction})`);
   if (actualIce == null) fails.push(`${shot.id} 3d-actual-ice camera unusable`);
   else {

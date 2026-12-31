@@ -1,4 +1,4 @@
-/** Clean 3D HUD overlay (3D FIX2 C): broadcast score bug (two team colour blocks, big score digits, end + hammer) in a slim top bar, cover story banner, ONE-row call strip (three plans name + big %, KHÓI read, small win graph) above the hint bar, one-row swept/inlay or replay legend, replay commentator bubble and one-row hint bar. Top bar 48 + call strip 52 + hint bar 44 = 144 px = 18% of the 800 px frame. The per-end row lives inside the House Cam PiP, not on the cover. Minimum text 14 px. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
+/** Clean 3D HUD overlay (3D FIX2 C): broadcast score bug (two team colour blocks, big score digits, end + hammer) in a slim top bar, cover story banner, ONE-row call strip (three plans name + big %, KHÓI read, small win graph) above the hint bar, two-chip swept/inlay legend (8 px gap, icon swatches) or one-row replay legend, replay commentator bubble and one-row hint bar. Top bar 48 + call strip 52 + hint bar 44 = 144 px = 18% of the 800 px frame. FIX3: no per-end ENDS row in the House Cam (the score bug already shows the score); the PiP keeps the house view plus its one cm caption line. Minimum text 14 px. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
 import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
@@ -14,7 +14,7 @@ export const HUD_LAYOUT = Object.freeze({
   // One-row strip just above the hint bar: x 8..1272, height 52.
   // 48 (top) + 52 (call) + 44 (hint) = 144 px = 18% of frame height.
   callCard: Object.freeze({ x: 8, y: 700, w: 1264, h: 52, alpha: 0.94 }),
-  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, bottomGap: 8 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, bottomGap: 8, chipGap: 8 }),
   bubble: Object.freeze({ x: 12, y: 64, w: 284, h: 88 }),
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
@@ -79,8 +79,20 @@ function text(g, s, x, y, size, color, align = 'left', weight = 700, maxW = Infi
   g.fillStyle = color;
   g.textAlign = align;
   g.textBaseline = 'alphabetic';
-  const w = g.measureText(str).width;
-  drawnTexts.push({ text: str, x, y, size: fitted, w, align,
+  const m = g.measureText(str);
+  const w = m.width;
+  // Measured glyph bbox (FIX3 text-spacing gate): actualBoundingBox*
+  // are distances from the alignment point / alphabetic baseline.
+  // Fallback is the cap-height box derived from align + width.
+  const hasBox = [m.actualBoundingBoxLeft, m.actualBoundingBoxRight,
+    m.actualBoundingBoxAscent, m.actualBoundingBoxDescent]
+    .every(Number.isFinite);
+  const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  const bbox = hasBox
+    ? { l: x - m.actualBoundingBoxLeft, t: y - m.actualBoundingBoxAscent,
+        r: x + m.actualBoundingBoxRight, b: y + m.actualBoundingBoxDescent }
+    : { l: x0, t: y - fitted * 0.8, r: x0 + w, b: y + fitted * 0.25 };
+  drawnTexts.push({ text: str, x, y, size: fitted, w, align, bbox,
     ...(maxW === Infinity ? {} : { maxW }) });
   g.fillText(str, x, y);
   return w;
@@ -431,23 +443,64 @@ function drawHud3D(g, state = {}, opts = {}) {
 
   const stripTop = callRect ? callRect.y : HUD_LAYOUT.hintBar.y;
   let legendRect = null;
+  let legendChips = null;
   if (showLegend) {
+    // FIX3 item 2: the swept/unswept chip and the inlay chip are two
+    // separate chips with an 8 px gap, sized from measured text so
+    // no label can touch the next chip's swatch or text. Chip A:
+    // pad 12 + 30 line + 8 + SWEPT + 16 + 30 dashed + 8 + UNSWEPT
+    // + pad 12. Chip B: pad 12 + 24 pearl + 8 + +GLIDE + 16
+    // + 24 crackle + 8 + +CURL + pad 12.
+    let chipA = HUD_LAYOUT.legend.w;
+    let chipB = 0;
+    if (!isReplay && g) {
+      setFont(g, 20, 800);
+      chipA = Math.ceil(116 + g.measureText('SWEPT').width
+        + g.measureText('UNSWEPT').width);
+      if (hasInlays) {
+        setFont(g, 18, 800);
+        chipB = Math.ceil(104 + g.measureText('+GLIDE').width
+          + g.measureText('+CURL').width);
+      }
+    } else if (!isReplay && hasInlays) {
+      chipB = HUD_LAYOUT.legend.wInlays - HUD_LAYOUT.legend.w
+        - HUD_LAYOUT.legend.chipGap;
+    }
     const w = isReplay ? HUD_LAYOUT.legend.wReplay
-      : hasInlays ? HUD_LAYOUT.legend.wInlays : HUD_LAYOUT.legend.w;
+      : chipA + (chipB ? HUD_LAYOUT.legend.chipGap + chipB : 0);
     const h = !isReplay && hasInlays ? HUD_LAYOUT.legend.hInlays : HUD_LAYOUT.legend.h;
     const y = stripTop - HUD_LAYOUT.legend.bottomGap - h;
     // Prefer the stands/LED band at the top (non-ice) so the legend does
     // not eat actual ice; fall back to above the call strip.
     const topY = isCover ? 100 : isReplay ? 160 : 112;
     const topX = shot === 'aim' ? 444 : HUD_LAYOUT.legend.x;
-    const placed = placeClear([
+    // FIX3 round2: on cover the chips sit centre-bottom above the call
+    // strip (never the right column below the House Cam, which the
+    // right-column gate forbids); left-bottom is the fallback. The
+    // whole-person avoid bboxes include brooms, so a leg-corner touch
+    // must not push the chips back to the right: placeClear falls back
+    // to the first (centre) candidate when none is fully clear.
+    const placed = placeClear(isCover ? [
+      { x: Math.round((1280 - w) / 2), y, w, h },
+      { x: HUD_LAYOUT.legend.x, y, w, h },
+      { x: topX, y: topY, w, h },
+    ] : [
       { x: topX, y: topY, w, h },
       { x: HUD_LAYOUT.legend.x, y, w, h },
-      { x: 1280 - 12 - w, y, w, h },
       { x: Math.round((1280 - w) / 2), y, w, h },
     ], avoid.concat(uiRects.filter((r) => r.name === 'house-cam-pip' || r.name === 'banner')));
     legendRect = { name: isReplay ? 'replay-legend' : 'legend', ...placed, opaque: 1 };
-    uiRects.push(legendRect);
+    if (isReplay || !chipB) {
+      uiRects.push(legendRect);
+    } else {
+      // Two opaque chips; the 8 px gap between them is not UI.
+      legendChips = [
+        { name: 'legend', x: placed.x, y: placed.y, w: chipA, h, opaque: 1 },
+        { name: 'legend-inlays', x: placed.x + chipA + HUD_LAYOUT.legend.chipGap,
+          y: placed.y, w: chipB, h, opaque: 1 },
+      ];
+      uiRects.push(...legendChips);
+    }
   }
 
   let bubbleRect = null;
@@ -524,18 +577,18 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.fillStyle = C.gold;
     g.fillRect(0, 46, 1280, 2);
 
-    text(g, 'SƠN MÀI CURLING', 16, 21, 20, C.goldBright, 'left', 800, 250);
+    text(g, 'SƠN MÀI CURLING', 16, 19, 19, C.goldBright, 'left', 800, 250);
     if (hall.name) {
       const label = hall.name.toUpperCase();
       setFont(g, 16, 800);
       const bw = Math.min(300, g.measureText(label).width + 20);
-      roundRectPath(g, 16, 26, bw, 18, 9);
+      roundRectPath(g, 16, 27, bw, 18, 9);
       g.fillStyle = 'rgba(201,162,39,0.22)';
       g.fill();
       g.lineWidth = 1;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, label, 26, 40, 16, C.goldBright, 'left', 800, bw - 16);
+      text(g, label, 26, 41, 15, C.goldBright, 'left', 800, bw - 16);
     }
 
     const hammerBach = String(state.hammer || 'hong').toLowerCase().startsWith('b');
@@ -573,33 +626,13 @@ function drawHud3D(g, state = {}, opts = {}) {
     text(g, `END ${end}`, 940, 30, 20, C.goldBright, 'center', 800, 88);
 
     const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
-    text(g, `HAMMER: ${hammerName}`, 1264, 21, 19, C.goldBright, 'right', 800);
-    text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 41, 16, C.goldBright, 'right', 700);
+    text(g, `HAMMER: ${hammerName}`, 1264, 19, 19, C.goldBright, 'right', 800);
+    text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
 
-    // --- Per-end row inside the House Cam PiP (not on the cover) ---
-    if (pipRect && rows) {
-      const ex = pipRect.x + 8;
-      const ey = pipRect.y + pipRect.h - 60;
-      const ew = pipRect.w - 16;
-      roundRectPath(g, ex, ey, ew, 22, 8);
-      g.fillStyle = 'rgba(58,16,12,0.88)';
-      g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = C.gold;
-      g.stroke();
-      text(g, 'ENDS', ex + 8, ey + 16, 14, C.goldBright, 'left', 800, 40);
-      const cellW = (ew - 48) / 8;
-      for (let i = 0; i < 8; i++) {
-        const cx = ex + 48 + i * cellW + cellW / 2;
-        const r = rows[i];
-        text(g, r ? `${r.hong}–${r.bach}` : '·', cx, ey + 16, 14,
-          i + 1 === end ? C.goldBright : 'rgba(255,248,236,0.85)', 'center', 700, cellW);
-        if (i + 1 === end) {
-          g.fillStyle = C.gold;
-          g.fillRect(cx - 10, ey + 19, 20, 2);
-        }
-      }
-    }
+    // FIX3 item 3: no ENDS row inside the House Cam PiP. The score
+    // bug above already shows the score; the PiP (drawn by
+    // house-cam-measures-cm-distances.js) keeps the house view plus
+    // its single cm caption line, uncramped.
 
     // --- Cover story banner ---
     if (bannerRect) {
@@ -651,8 +684,8 @@ function drawHud3D(g, state = {}, opts = {}) {
       divider(x + 1016);
 
       const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-      text(g, `${rivalName} READS YOU`, x + 768, y + 23, 17, C.goldBright, 'left', 800, 236);
-      text(g, rivalLineOf(state), x + 768, y + 44, 16, C.ivory, 'left', 600, 236);
+      text(g, `${rivalName} READS YOU`, x + 768, y + 21, 17, C.goldBright, 'left', 800, 236);
+      text(g, rivalLineOf(state), x + 768, y + 45, 16, C.ivory, 'left', 600, 236);
 
       text(g, 'WIN % BY END', x + 1028, y + 21, 16, C.goldBright, 'left', 800, 150);
       text(g, `${winPct}%`, x + w - 12, y + 22, 20, C.goldBright, 'right', 800);
@@ -684,16 +717,23 @@ function drawHud3D(g, state = {}, opts = {}) {
       });
     }
 
-    // --- Legend above the strip: swept/inlay, or the single replay legend ---
+    // --- Legend: two chips with an 8 px gap (FIX3 item 2), or the
+    // single replay legend. Icons, not sentences: gold line = SWEPT,
+    // dashed white = UNSWEPT, pearl tile = +GLIDE, crackle tile =
+    // +CURL. Every label is measured into its chip width above, so
+    // text never touches the next swatch, chip or label.
     if (legendRect) {
+      const chipPath = (r) => {
+        roundRectPath(g, r.x, r.y, r.w, r.h, 8);
+        g.fillStyle = 'rgba(58,16,12,0.94)';
+        g.fill();
+        g.lineWidth = 1;
+        g.strokeStyle = C.gold;
+        g.stroke();
+      };
       const { x, y, w, h } = legendRect;
-      roundRectPath(g, x, y, w, h, 8);
-      g.fillStyle = 'rgba(58,16,12,0.94)';
-      g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = C.gold;
-      g.stroke();
       if (isReplay) {
+        chipPath(legendRect);
         // Faded ghost stone, then solid stone, then the one legend line.
         g.beginPath();
         g.arc(x + 22, y + h / 2, 11, 0, Math.PI * 2);
@@ -709,41 +749,66 @@ function drawHud3D(g, state = {}, opts = {}) {
         text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 70, y + 24, 18,
           C.ivory, 'left', 700, w - 82);
       } else {
-        // One row: swept / unswept samples, then pearl / eggshell
-        // inlay swatches with their legend chip text.
+        const chipA = legendChips ? legendChips[0] : legendRect;
+        const chipB = legendChips ? legendChips[1] : null;
+        chipPath(chipA);
         const ly = y + 24;
+        // Gold solid line = SWEPT.
         g.strokeStyle = C.goldBright;
         g.lineWidth = 4;
+        g.lineCap = 'round';
         g.beginPath();
-        g.moveTo(x + 12, ly - 6);
-        g.lineTo(x + 42, ly - 6);
+        g.moveTo(chipA.x + 12, ly - 6);
+        g.lineTo(chipA.x + 42, ly - 6);
         g.stroke();
-        text(g, 'SWEPT', x + 50, ly, 20, C.ivory, 'left', 800);
+        const sweptW = text(g, 'SWEPT', chipA.x + 50, ly, 20, C.ivory, 'left', 800);
+        // Dashed white line = UNSWEPT, 16 px clear of the SWEPT text.
+        const dashX = chipA.x + 50 + sweptW + 16;
         g.strokeStyle = C.ivory;
         g.lineWidth = 3;
         g.setLineDash([6, 5]);
         g.beginPath();
-        g.moveTo(x + 132, ly - 6);
-        g.lineTo(x + 162, ly - 6);
+        g.moveTo(dashX, ly - 6);
+        g.lineTo(dashX + 30, ly - 6);
         g.stroke();
         g.setLineDash([]);
-        text(g, 'UNSWEPT', x + 170, ly, 20, C.ivory, 'left', 800);
-        if (hasInlays) {
+        text(g, 'UNSWEPT', dashX + 38, ly, 20, C.ivory, 'left', 800);
+        if (chipB) {
+          chipPath(chipB);
+          // Pearl tile (iridescent ellipse) = +GLIDE.
+          const pearlCx = chipB.x + 24;
+          const pearl = g.createLinearGradient(pearlCx - 12, y + 8, pearlCx + 12, y + 28);
+          pearl.addColorStop(0, '#FFF3FA');
+          pearl.addColorStop(0.55, '#F2A9C8');
+          pearl.addColorStop(1, '#BFE3FF');
           g.beginPath();
-          g.ellipse(x + 282, y + 18, 12, 7, -0.4, 0, Math.PI * 2);
-          g.fillStyle = '#F2A9C8';
+          g.ellipse(pearlCx, y + 18, 12, 8, -0.35, 0, Math.PI * 2);
+          g.fillStyle = pearl;
           g.fill();
           g.lineWidth = 2;
           g.strokeStyle = C.gold;
           g.stroke();
+          const glideW = text(g, '+GLIDE', chipB.x + 44, ly, 18,
+            C.goldBright, 'left', 800);
+          // Eggshell crackle tile = +CURL, 16 px clear of +GLIDE.
+          const crackCx = chipB.x + 44 + glideW + 16 + 12;
           g.beginPath();
-          g.ellipse(x + 310, y + 18, 12, 7, 0.4, 0, Math.PI * 2);
+          g.ellipse(crackCx, y + 18, 12, 8, 0.35, 0, Math.PI * 2);
           g.fillStyle = '#F7E3B0';
           g.fill();
+          g.lineWidth = 2;
           g.strokeStyle = '#B3261E';
           g.stroke();
-          text(g, 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL', x + 330, ly, 18,
-            C.goldBright, 'left', 700, w - 332);
+          g.lineWidth = 1.25;
+          g.beginPath();
+          g.moveTo(crackCx - 8, y + 13);
+          g.lineTo(crackCx - 2, y + 18);
+          g.lineTo(crackCx - 6, y + 23);
+          g.moveTo(crackCx - 2, y + 18);
+          g.lineTo(crackCx + 5, y + 15);
+          g.lineTo(crackCx + 8, y + 21);
+          g.stroke();
+          text(g, '+CURL', crackCx + 20, ly, 18, C.goldBright, 'left', 800);
         }
       }
     }
@@ -779,9 +844,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.ellipse(ax, ay + 16, 13, 8, 0, 0, Math.PI * 2);
       g.fillStyle = '#B3261E';
       g.fill();
-      text(g, 'BLV · CASTER', x + 60, y + 22, 14, '#B3261E', 'left', 800);
-      wrapLines(g, bubbleRect.label, 16, 700, w - 72, 3).forEach((line, li) => {
-        text(g, line, x + 60, y + 44 + li * 19, 16, '#2B1B12', 'left', 700, w - 72);
+      text(g, 'BLV · CASTER', x + 60, y + 19, 14, '#B3261E', 'left', 800);
+      wrapLines(g, bubbleRect.label, 15, 700, w - 72, 3).forEach((line, li) => {
+        text(g, line, x + 60, y + 41 + li * 21, 15, '#2B1B12', 'left', 700, w - 72);
       });
     }
 
