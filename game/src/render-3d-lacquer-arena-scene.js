@@ -388,13 +388,19 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const { renderer, scene, stonesGroup, peopleGroup, lanesGroup, pathsGroup } = ctx;
   // Aim screenshot uses the close house rig ('aim'); live aiming (cameraId
   // 'aim' with no shot staging) keeps the interactive hack rig ('aim-live').
+  // FIX2 F5: live multicam replay drives the rig from the camera
+  // state machine (CAM 1 broadcast / CAM 2 house top-down / CAM 3
+  // stone-follow); the staged replay shot is frozen on CAM 2.
+  const multicamRig = s.phase === 'replay' && s.replayMulticam
+    ? s.replayMulticam.rig : null;
   const shotId = s.shotName
     ? ({ cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[s.shotName] || s.cameraId || 'broadcast')
-    : (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast'));
-  if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: s.delivery });
+    : (multicamRig || (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast')));
+  const followStone = s.delivery || s.replayFollowStone || null;
+  if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: followStone });
   const rig = ctx.rigs[shotId];
   if (rig.camera && rig.camera.layers) rig.camera.layers.enable(1);
-  if (rig.update && s.delivery) rig.update(s.delivery);
+  if (rig.update && followStone) rig.update(followStone);
   ctx.rig = rig;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
@@ -713,6 +719,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
     // FIX2 F4: momentum bar (cover/live, inside score bug) + crowd
     // reaction as drawn (standing fraction counted in the stands).
     momentum: hud.momentum || null,
+    // FIX2 F5: multicam chip + three-camera plan as drawn (replay).
+    replayMulticam: hud.replayMulticam || null,
     crowd: {
       value: crowdDrawn.value, leader: crowdDrawn.leader,
       excitement: crowdDrawn.excitement, standing: crowdDrawn.standing,

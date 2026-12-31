@@ -41,6 +41,12 @@ import {
   createMomentumState, crowdReactionFor, drawMomentumBar,
   momentumPressureFor, playCrowdRoar, shotQuality, tickMomentum,
 } from '../game/src/momentum-crowd-roar.js';
+import {
+  MULTICAM_CHIP_RECT, advanceMulticam, arrivalFrame, beginMulticamRecording,
+  finalizeMulticam, multicamInfoForState, multicamLabel, multicamPlan,
+  multicamSegmentAt, noteMulticamImpact, setMulticamCursor,
+} from '../game/src/replay-multicam-slowmo.js';
+import { startShotReplay, stepShotReplay, stopShotReplay } from '../game/src/replay.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
@@ -51,6 +57,7 @@ assertWeightMeterShotWheel();
 assertSkipAbilityCards();
 assertIceReportHallWeather();
 assertMomentumCrowdRoar();
+assertReplayMulticamSlowmo();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
@@ -420,6 +427,138 @@ function assertMomentumCrowdRoar() {
     replayStanding: rcReplay.standing, coverStanding: rcCover.standing,
     excitement: rcReplay.excitement, roarPeak: peak,
     aiWeight: plan.weight, sweepBoostHot: pHot.sweepBoost,
+  }));
+}
+
+/**
+ * FIX2 F5: multi-angle slow-mo replay. Three cameras over the
+ * recorded last throw, 0.25x through the real impact window, one
+ * 40 px chip with the exact switch label on the replay shot.
+ */
+function assertReplayMulticamSlowmo() {
+  // Staged replay: plan built from the simulated double's own marks.
+  const staged = buildShotScene('replay', 1);
+  const info = multicamInfoForState(staged);
+  if (!info || info.label !== 'CAM 2 \u00b7 HOUSE \u00b7 0.25\u00d7'
+    || info.cam !== 2 || info.speed !== 0.25 || !info.slowmo
+    || !info.hasImpact || info.impacts < 2 || !(info.impactPower > 1))
+    throw new Error(`staged multicam ${JSON.stringify(info)}`);
+  const plan = info.plan;
+  const labels = plan.map((seg) => seg.label);
+  const wantLabels = ['CAM 1 \u00b7 BROADCAST \u00b7 2.00\u00d7',
+    'CAM 2 \u00b7 HOUSE \u00b7 0.25\u00d7', 'CAM 3 \u00b7 STONE \u00b7 0.50\u00d7'];
+  if (JSON.stringify(labels) !== JSON.stringify(wantLabels))
+    throw new Error(`multicam labels ${JSON.stringify(labels)}`);
+  for (let i = 1; i < plan.length; i++) {
+    if (plan[i].from !== plan[i - 1].to)
+      throw new Error(`multicam plan not contiguous ${JSON.stringify(plan)}`);
+  }
+  const slow = plan[1];
+  if (!(slow.from <= info.impactFrame && info.impactFrame < slow.to
+    && slow.speed === 0.25 && slow.seconds > 2.5 && slow.seconds < 4))
+    throw new Error(`slow window ${JSON.stringify(slow)} impact ${info.impactFrame}`);
+  const totalSeconds = plan.reduce((sum, seg) => sum + seg.seconds, 0);
+  if (!(totalSeconds > 6 && totalSeconds < 12))
+    throw new Error(`multicam edit ${totalSeconds}s want broadcast-length replay`);
+  if (MULTICAM_CHIP_RECT.h !== 40 || MULTICAM_CHIP_RECT.w > 280)
+    throw new Error(`multicam chip ${JSON.stringify(MULTICAM_CHIP_RECT)} want one 40px chip`);
+  if (multicamLabel('house') !== wantLabels[1])
+    throw new Error('multicamLabel house drifted');
+  // Off-replay shots carry no chip info (G budget).
+  for (const shot of ['cover', 'aim', 'cup']) {
+    if (multicamInfoForState(buildShotScene(shot, 1)) !== null)
+      throw new Error(`multicam chip leaked onto ${shot}`);
+  }
+  // Speeds really drive the cursor: 1 screen-second at CAM 2 moves
+  // 15 recorded frames, at CAM 1 it moves 120.
+  const rec = beginMulticamRecording({}, { deliveryId: 7, team: 'hong' });
+  const holder = { replay: { frames: [], multicam: rec }, replayMulticam: rec };
+  noteMulticamImpact(holder, { x: 35.5, y: 0.1, power: 1.8 }, 400);
+  finalizeMulticam(holder, { totalFrames: 700 });
+  setMulticamCursor(rec, 400);
+  if (rec.cam !== 'house' || rec.speed !== 0.25) throw new Error('cursor at impact not CAM 2');
+  advanceMulticam(rec, 1);
+  if (Math.abs(rec.cursor - 415) > 0.01)
+    throw new Error(`slow-mo advance cursor ${rec.cursor} want 415 after 1s at 0.25x`);
+  setMulticamCursor(rec, rec.plan[0].from);
+  const cam1From = rec.cursor;
+  advanceMulticam(rec, 1);
+  if (rec.cam !== 'broadcast' || Math.abs(rec.cursor - cam1From - 120) > 0.01)
+    throw new Error(`broadcast advance ${rec.cursor - cam1From} want 120 frames in 1s at 2x`);
+  // No-contact draw: slow window centres on house arrival instead.
+  const drawFrames = [];
+  for (let i = 0; i < 500; i++) {
+    const x = Math.min(36.0, i * 0.09);
+    drawFrames.push({ stones: [{ id: 3, team: 'hong', x, y: 0.2, alive: true }] });
+  }
+  const arrival = arrivalFrame(drawFrames, 3);
+  if (!(arrival > 350 && arrival < 450))
+    throw new Error(`draw arrival frame ${arrival}`);
+  const drawPlan = multicamPlan(500, arrival);
+  if (multicamSegmentAt(drawPlan, arrival).camId !== 'house'
+    || drawPlan[1].speed !== 0.25)
+    throw new Error(`draw plan ${JSON.stringify(drawPlan)}`);
+  // Real playback state machine over recorded frames: camera rigs
+  // switch broadcast -> house -> stone-follow, poses interpolate,
+  // and stopping restores the live stones/phase/camera.
+  const frames = [];
+  for (let i = 0; i < 700; i++) {
+    frames.push({
+      stones: [{ id: 7, team: 'hong', x: i * 0.05, y: 0, vx: 3, vy: 0, spin: 1, handle: -0.7, r: 0.145, alive: true, moving: i < 650 }],
+      sweeping: false, heat: 0, trailLength: 0,
+    });
+  }
+  const liveStones = [{ id: 7, team: 'hong', x: 35.9, y: 0.1, alive: true }];
+  const state = {
+    phase: 'aim', cameraId: 'broadcast', stones: liveStones,
+    trails: [], sweepHeat: 0, sweeping: false, particles: [], impacts: [],
+    replay: { frames, cursor: 0, playing: false, trail: null },
+  };
+  beginMulticamRecording(state, { deliveryId: 7, team: 'hong', callId: 'double' });
+  noteMulticamImpact(state, { x: 20, y: 0, power: 2.1 }, 400);
+  finalizeMulticam(state, { totalFrames: frames.length });
+  if (!startShotReplay(state) || state.phase !== 'replay'
+    || state.cameraId !== 'broadcast' || state.replayMulticam.cam !== 'broadcast')
+    throw new Error('replay did not start on CAM 1 broadcast');
+  const seen = ['broadcast'];
+  let interpolated = false;
+  let guard = 0;
+  while (state.phase === 'replay' && guard < 2000) {
+    const beforeX = state.stones[0].x;
+    stepShotReplay(state, 0.05);
+    guard += 1;
+    const cam = state.replayMulticam.cam;
+    if (cam && seen[seen.length - 1] !== cam) seen.push(cam);
+    if (state.phase === 'replay' && state.replayMulticam.cam === 'house') {
+      // 0.05s at 0.25x = 0.75 frames: pose lands between recordings.
+      const frac = state.replay.cursor % 1;
+      if (frac > 0.05 && frac < 0.95
+        && Math.abs(state.stones[0].x - state.replay.cursor * 0.05) < 0.001
+        && state.stones[0].x > beforeX) interpolated = true;
+      if (state.cameraId !== 'replay' || state.replay.speed !== 0.25)
+        throw new Error(`CAM 2 rig/speed ${state.cameraId}/${state.replay.speed}`);
+    }
+    if (state.phase === 'replay' && state.replayMulticam.cam === 'stone'
+      && state.cameraId !== 'live-follow')
+      throw new Error(`CAM 3 rig ${state.cameraId} want live-follow`);
+  }
+  if (JSON.stringify(seen) !== JSON.stringify(['broadcast', 'house', 'stone']))
+    throw new Error(`camera switches ${JSON.stringify(seen)}`);
+  if (!interpolated) throw new Error('slow-mo poses did not interpolate between frames');
+  if (state.phase !== 'aim' || state.cameraId !== 'broadcast'
+    || state.stones !== liveStones || state.replayMulticam.switches < 2)
+    throw new Error(`replay restore phase=${state.phase} cam=${state.cameraId} switches=${state.replayMulticam.switches}`);
+  // Early stop also restores.
+  startShotReplay(state);
+  stepShotReplay(state, 0.05);
+  stopShotReplay(state);
+  if (state.phase !== 'aim' || state.stones !== liveStones)
+    throw new Error('early replay stop did not restore live state');
+  console.log('REPLAY_MULTICAM_SLOWMO_OK', JSON.stringify({
+    label: info.label, impacts: info.impacts, impactFrame: info.impactFrame,
+    plan: plan.map((seg) => `${seg.label} ${seg.from}-${seg.to} ${seg.seconds}s`),
+    totalSeconds: Number(totalSeconds.toFixed(2)),
+    switches: seen.join('>'), drawArrival: arrival,
   }));
 }
 

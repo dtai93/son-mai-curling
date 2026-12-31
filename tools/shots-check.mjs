@@ -4053,6 +4053,30 @@ function checkM4(shot, layout, fails) {
       else REPORT.push(`${shot.id} crowd standing ${crowd.standingCount}/${crowd.people} flags ${crowd.flagCount} phones ${crowd.phoneCount} excitement ${crowd.excitement}`);
     }
   }
+  // FIX2 F5/G/H: replay multicam is ONE 40 px chip with the exact
+  // camera-switch label, frozen at impact on CAM 2 HOUSE 0.25x; the
+  // recorded plan really has 3 cameras (broadcast/house/stone) with
+  // the slow window over the impact frame. No chip off-replay.
+  {
+    const chips = ui.filter((r) => r.name === 'replay-multicam-chip');
+    const mc = layout.replayMulticam || null;
+    if (shot.kind === 'replay') {
+      const chip = chips[0];
+      const plan = (mc && mc.plan) || [];
+      const wantLabels = ['CAM 1 \u00b7 BROADCAST \u00b7 2.00\u00d7',
+        'CAM 2 \u00b7 HOUSE \u00b7 0.25\u00d7', 'CAM 3 \u00b7 STONE \u00b7 0.50\u00d7'];
+      if (chips.length !== 1 || !chip || chip.h !== 40 || chip.w > 280
+        || chip.label !== wantLabels[1] || chip.cam !== 2 || chip.speed !== 0.25
+        || !mc || mc.label !== wantLabels[1] || !mc.slowmo || !mc.hasImpact
+        || JSON.stringify(plan.map((seg) => seg.label)) !== JSON.stringify(wantLabels)
+        || !(plan[1] && plan[1].from <= mc.impactFrame && mc.impactFrame < plan[1].to)
+        || !(layout.texts || []).some((t) => t.text === wantLabels[1]))
+        fails.push(`${shot.id} 3d-replay-multicam ${JSON.stringify({ chips, mc })} want one 40px CAM 2 HOUSE 0.25x chip, 3-cam plan over impact`);
+      else REPORT.push(`${shot.id} multicam ${mc.label} chip ${chip.w}x${chip.h} plan ${plan.map((seg) => seg.label).join(' | ')} impact frame ${mc.impactFrame}/${mc.totalFrames}`);
+    } else if (chips.length || mc) {
+      fails.push(`${shot.id} 3d-replay-multicam present off-replay, want replay only (G budget)`);
+    }
+  }
   if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {

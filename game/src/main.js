@@ -6,6 +6,7 @@
 import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
 import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
 import { applyMomentumToAiPlan, applyShotToMomentum, crowdReactionFor, ensureMomentum, momentumPressureFor, playCrowdRoar, tickMomentum } from './momentum-crowd-roar.js';
+import { MULTICAM_CAMS, beginMulticamRecording, finalizeMulticam, multicamInfoForState, multicamLabel, multicamPlan, noteMulticamImpact } from './replay-multicam-slowmo.js';
 import { tickWeightMeter, syncWeightNeedle } from './weight-meter-guard-draw-takeout-zones.js';
 import { applyShotWheelCall } from './shot-wheel-eight-calls.js';
 import { SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, armAbility, consumeArmedAbility, createAbilityState, disarmAbility } from './skip-ability-cards-once-per-match.js';
@@ -37,7 +38,7 @@ import './stones-3d-granite-with-team-handles.js';
 import './shot-staging-replay-cup-aim-effects-3d.js';
 import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
-import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
+import { recordReplayFrame, startShotReplay, stepShotReplay, stopShotReplay } from './replay.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
@@ -70,6 +71,10 @@ export const SON_MAI_SYSTEMS = {
   crowdReactionFor,
   momentumPressureFor,
   playCrowdRoar,
+  multicamCams: MULTICAM_CAMS,
+  multicamPlan,
+  multicamLabel,
+  multicamInfoForState,
 };
 
 export function bootSonMai(canvas) {
@@ -122,7 +127,9 @@ export function bootSonMai(canvas) {
       }
     },
     replay: () => {
-      if (!state.frozen && state.phase !== 'slide') startShotReplay(state);
+      // F5 multicam replay: press again to leave the replay early.
+      if (state.phase === 'replay') stopShotReplay(state);
+      else if (!state.frozen && state.phase !== 'slide') startShotReplay(state);
     },
     measure: () => {
       if (!state.frozen) state.measure = !state.measure;
@@ -293,6 +300,12 @@ export function stepMatch(state, dt) {
     stepWorld(state, step);
     if (state.impacts.length > before) {
       state.shotHits = (state.shotHits || 0) + (state.impacts.length - before);
+      // F5: mark each real contact on the recording timeline; the
+      // frame recorded below is the first showing the impact, and
+      // the 0.25x CAM 2 window centres on it.
+      for (let i = before; i < state.impacts.length; i++) {
+        noteMulticamImpact(state, state.impacts[i], state.replay.frames.length);
+      }
       playSafe(() => playGraniteClack(state.impacts[state.impacts.length - 1].power));
     }
     if (state.gameMode === 'trial' && rock) {
@@ -424,6 +437,17 @@ export function finishDelivery(state) {
     state.stats.crowdRoars = (state.stats.crowdRoars || 0) + (result.quality >= 0.62 ? 1 : 0);
     if (result.quality >= 0.62) playSafe(() => playCrowdRoar(result.roar));
   }
+  // F5: close the multicam recording of this throw (frames + impact
+  // marks -> three-camera plan) so replay can switch angles on it.
+  finalizeMulticam(state, {
+    totalFrames: state.replay.frames.length,
+    deliveryId: delivery ? delivery.id : null,
+    team,
+    callId: state.shotCallId || state.callId,
+    grade: state.lastGrade,
+    teeX: SHEET.teeX,
+    houseR: SHEET.houseR,
+  });
   updateShotStats(state, delivery, team);
   if (state.activeTrail && state.activeTrail.points.length) {
     state.replay.trail = {
@@ -758,6 +782,11 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.replay.playing = false;
   state.replay.trail = null;
   state.replay.hold = null;
+  // F5: fresh multicam ledger for this delivery (impact marks and
+  // the camera plan are filled in as the throw plays out).
+  beginMulticamRecording(state, {
+    deliveryId: stone.id, team: stone.team, callId: state.shotCallId,
+  });
   state.sweeping = false;
   state.sweepHeat = 0;
   state.sweepClock = 0;

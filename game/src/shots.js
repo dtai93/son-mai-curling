@@ -13,6 +13,7 @@ import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.j
 import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
 import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.js';
+import { beginMulticamRecording, finalizeMulticam, setMulticamCursor } from './replay-multicam-slowmo.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -483,6 +484,21 @@ function buildTakeout(state) {
   const ticks = state.marks.map((mark) => mark.step / total);
   const head = ((sim.stopStep == null ? total : sim.stopStep) + 1) / total;
   state.replayBar = { head, ticks: ticks.length ? ticks : [0.42, 0.58], speed: 0.25 };
+  // F5: the staged replay is the multicam slow-mo of this simulated
+  // double, frozen at first contact: CAM 1 broadcast run-in, CAM 2
+  // house top-down at 0.25x through the impact window, CAM 3
+  // stone-follow run-out. Marks/steps/power are the sim's own.
+  beginMulticamRecording(state, { deliveryId: 99, team: 'hong', callId: 'double' });
+  finalizeMulticam(state, {
+    totalFrames: total,
+    centreFrame: state.marks.length ? state.marks[0].step : Math.round(total * 0.6),
+    hasImpact: state.marks.length > 0,
+    impacts: state.marks.map((mark) => ({
+      frame: mark.step, x: mark.x, y: mark.y, power: state.hitSpeed || 0,
+    })),
+    grade: 'S',
+  });
+  setMulticamCursor(state.replayMulticam, state.replayMulticam.centreFrame);
   state.banner = `TRIAL 5/12 · DOUBLE TROUBLE · ${state.hitSpeed.toFixed(2)} m/s`;
   state.headline = state.banner;
   state.shotLog = [

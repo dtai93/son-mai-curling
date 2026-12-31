@@ -5,6 +5,7 @@ import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
 import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
 import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
+import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
 
 export { drawHud3D, coveredArea };
 
@@ -31,6 +32,9 @@ export const HUD_LAYOUT = Object.freeze({
   // FIX2 F4/G/H: momentum is ONLY this thin bar inside the top score
   // bug (cover + live), no panel, no HUD words.
   momentumBar: MOMENTUM_BAR_RECT,
+  // FIX2 F5/G/H: replay multicam is ONLY this one 40 px chip
+  // (slow-mo badge + camera-switch label), top-left under the legend.
+  multicamChip: MULTICAM_CHIP_RECT,
   hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
@@ -747,6 +751,24 @@ function drawHud3D(g, state = {}, opts = {}) {
   const momentumInfo = (isCover || !shot)
     ? drawMomentumBar(null, momentum) : null;
 
+  // FIX2 F5/G: one 40 px multicam chip on the replay only (staged
+  // shot frozen at impact = CAM 2 HOUSE 0.25x; live replay label
+  // follows the camera-switch state machine). Nothing on other shots.
+  const multicamInfo = (isReplay || state.phase === 'replay')
+    ? multicamInfoForState(state) : null;
+  let multicamRect = null;
+  if (multicamInfo) {
+    multicamRect = {
+      name: 'replay-multicam-chip', kind: 'replay-multicam',
+      ...MULTICAM_CHIP_RECT, opaque: 0.94,
+      label: multicamInfo.label,
+      cam: multicamInfo.cam, camId: multicamInfo.camId,
+      speed: multicamInfo.speed, slowmo: multicamInfo.slowmo,
+    };
+    uiRects.push(multicamRect);
+    noteBox('main', { ...multicamRect });
+  }
+
   let callRect = null;
   if (showCall) {
     callRect = {
@@ -915,7 +937,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       ...(r.label ? { label: r.label } : {}),
       ...(r.kind === 'ability-card'
         ? { kind: r.kind, team: r.team, skipId: r.skipId, used: r.used, armed: r.armed, color: r.color }
-        : r.kind ? { kind: r.kind, hallId: r.hallId, tempC: r.tempC, friction: r.friction, curl: r.curl } : {}),
+        : r.kind === 'replay-multicam'
+          ? { kind: r.kind, cam: r.cam, camId: r.camId, speed: r.speed, slowmo: r.slowmo }
+          : r.kind ? { kind: r.kind, hallId: r.hallId, tempC: r.tempC, friction: r.friction, curl: r.curl } : {}),
     })),
     uiFreeFraction,
     texts: drawnTexts,
@@ -925,6 +949,8 @@ function drawHud3D(g, state = {}, opts = {}) {
     shotWheel: null,
     iceReport: iceRect ? { ...iceReport, rect: { x: iceRect.x, y: iceRect.y, w: iceRect.w, h: iceRect.h } } : null,
     momentum: momentumInfo,
+    replayMulticam: multicamInfo
+      ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
     abilityCards: abilityRects.map((r) => ({
       name: r.name, kind: r.kind, team: r.team, skipId: r.skipId,
       ability: r.label, color: r.color, used: r.used, armed: r.armed,
@@ -1019,6 +1045,17 @@ function drawHud3D(g, state = {}, opts = {}) {
           bbox: { l: x - w / 2, t: y - size * 0.5, r: x + w / 2, b: y + size * 0.5 },
         });
       });
+    }
+
+    // --- FIX2 F5 multicam chip (badge + CAM label, replay only) ---
+    if (multicamRect && multicamInfo) {
+      drawMulticamChip(g, multicamInfo, multicamRect,
+        (label, x, y, size, maxW, w) => {
+          drawnTexts.push({
+            text: label, x, y: y + size * 0.35, size, w, align: 'left', maxW,
+            bbox: { l: x, t: y - size * 0.5, r: x + w, b: y + size * 0.5 },
+          });
+        });
     }
 
     // --- Horizontal call strip: three plans, KHÓI read, win graph ---
