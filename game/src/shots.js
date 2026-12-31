@@ -3,7 +3,7 @@
 import { winSeries } from './commentary.js';
 import { SHEET } from './config.js';
 import { hallById } from './data-skips.js';
-import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { seedLane } from './lacquer-lanes-remember-every-path.js';
 import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics-sim.js';
 import { mulberry32 } from './random.js';
@@ -203,6 +203,10 @@ function buildAim(state) {
     },
   ];
   state.selectedPlanId = state.callId;
+  // v7-M1 landing forecast: 48-sample Monte Carlo of this exact
+  // aim/weight/spin on this house, fixed seed so the aim shot's
+  // heat fan, contours, label and plan-card % are deterministic.
+  state.landingForecast = simulateLandingForecast(state, { seed: 7 });
   state.broomStyleId = 'gold-leaf';
   // v6.2 F2: DRY -> GUARD tag lives on aim (render.js paintDryTag).
   state.dryTag = true;

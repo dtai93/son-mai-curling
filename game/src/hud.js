@@ -574,6 +574,23 @@ export function paintAimPlanDeck(ctx, state) {
   }
 }
 
+/** v7-M1 forecast % for plan card 1, from the Monte Carlo landing
+ * forecast buildAim stamped on the state (inHousePct / shotRockPct,
+ * each 0-100 or 0-1). Empty when the scene carries no forecast. */
+function forecastCardText(state) {
+  const fc = state && state.landingForecast;
+  if (!fc) return '';
+  const pct = (value) => (value == null || !Number.isFinite(value)
+    ? null
+    : Math.round(value <= 1 ? value * 100 : value));
+  const inHouse = pct(fc.inHousePct);
+  const shot = pct(fc.shotRockPct);
+  const parts = [];
+  if (inHouse != null) parts.push(`In house ${inHouse}%`);
+  if (shot != null) parts.push(`Shot ${shot}%`);
+  return parts.join(' · ');
+}
+
 function planCards(state) {
   const rival = state.rivalRead || state.habits || {};
   const rivalName = (state.rivalName || 'KHÓI').toUpperCase();
@@ -584,17 +601,24 @@ function planCards(state) {
     confidence: rival.confidence == null ? 0.75 : rival.confidence,
   };
   const supplied = state.planOutcomes || state.plans;
+  const forecast = forecastCardText(state);
   if (supplied && supplied.length >= 3) {
-    return [...supplied.slice(0, 3).map((plan, i) => ({
-      title: `${i + 1} · ${String(plan.name || plan.id || '').toUpperCase()}`,
-      line1: plan.summary || planLine(plan),
-      line2: plan.id === 'freeze' && plan.stealPct != null
+    return [...supplied.slice(0, 3).map((plan, i) => {
+      const line2 = plan.id === 'freeze' && plan.stealPct != null
         ? `Steal ${plan.stealPct}%`
         : plan.winPct != null ? `Win ${plan.winPct}%`
           : plan.stealPct != null ? `Steal ${plan.stealPct}%`
-            : plan.grade ? `grade ${plan.grade}` : '',
-      callId: plan.id,
-    })), readCard];
+            : plan.grade ? `grade ${plan.grade}` : '';
+      return {
+        title: `${i + 1} · ${String(plan.name || plan.id || '').toUpperCase()}`,
+        line1: plan.summary || planLine(plan),
+        // Card 1 carries the landing-forecast % beside its win %.
+        line2: i === 0 && forecast
+          ? (line2 ? `${line2} · ${forecast}` : forecast)
+          : line2,
+        callId: plan.id,
+      };
+    }), readCard];
   }
   const wet = shotPaths(state).wet;
   const end = wet[wet.length - 1] || { x: SHEET.teeX, y: 0 };
@@ -607,7 +631,7 @@ function planCards(state) {
   const shot = (state.stones || []).filter((stone) => stone.alive && stone.team !== (state.thrower || 'hong')
     && Math.hypot(stone.x - SHEET.teeX, stone.y) <= SHEET.houseR).length;
   return [
-    { title: '1 · DRAW TO BUTTON', line1: `${stopCm} cm from tee · lying ${lying}`, line2: `Win ${drawOdds.win}%`, callId: 'draw' },
+    { title: '1 · DRAW TO BUTTON', line1: `${stopCm} cm from tee · lying ${lying}`, line2: forecast ? `Win ${drawOdds.win}% · ${forecast}` : `Win ${drawOdds.win}%`, callId: 'draw' },
     { title: '2 · TAKEOUT SHOT', line1: `removes ${Math.max(1, shot)} Bạch`, line2: `Win ${takeOdds.win}%`, callId: 'takeout' },
     { title: '3 · FREEZE ON SHOT', line1: '16 cm bite', line2: `Steal ${freezeOdds.steal == null ? 24 : freezeOdds.steal}%`, callId: 'freeze' },
     readCard,

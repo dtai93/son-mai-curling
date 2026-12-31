@@ -167,7 +167,12 @@ export function renderFrame(ctx, state) {
     if (aim) paintLanes(ctx, cam, state, boxes, []);
     else paintCoverLanes(ctx, cam, state, boxes);
   }
+  let forecastFan = null;
   if (aim) {
+    // v7-M1 landing forecast heat fan under the aim/dry lines and
+    // the stones (stones paint over it, so it never covers a house
+    // stone); its label pill paints after the cast below.
+    forecastFan = paintForecastFan(ctx, cam, state);
     paintDryLine(ctx, cam, state, paths, false);
     paintHackStone(ctx, cam, state);
     // Cast boxes are already reserved by placePlayers, so STOPS
@@ -215,6 +220,10 @@ export function renderFrame(ctx, state) {
   // Cast over the stones: on aim this puts the thrower's grip
   // hand visibly on the hack stone handle (see above).
   drawCast(ctx, cam, state, kind, cast, boxes);
+  // Forecast label last on the ice: placement reserves every stone,
+  // figure (thrower/skip), marking and path box already in `boxes`,
+  // so the pill never covers a house stone, the thrower or the HUD.
+  if (aim && forecastFan) paintForecastLabel(ctx, cam, state, paths, boxes, forecastFan);
   if (!aim && !replay) {
     if (legend) paintSweptDryLegend(ctx, legend);
     paintStoryBanner(ctx, state, banner);
@@ -1882,6 +1891,229 @@ function dryScreenPts(cam, state, paths, toGuard) {
   pts = smoothLine(pts);
   if (guard) pts = trimLineEnd(pts, SHEET.stoneR * cam.ppm * (cam.stoneDraw || 1));
   return pts;
+}
+
+/** v7-M1 landing forecast (aim only): smooth probability heat fan
+ * from state.landingForecast (Worker A contract:
+ * { samples:[{x,y}], n:48, inHousePct, shotRockPct, mean,
+ *   contours:[{level,points}], label }). One gaussian radial-
+ * gradient splat per sample, red core -> orange -> yellow edge,
+ * accumulated offscreen and composited at alpha ~0.55 so the rings
+ * read through it, clipped to the visible ice. 50/80% contours and
+ * a mean marker ride on top; stones paint over the fan. Records
+ * the 'forecast-fan' layout box; returns { box, fc } or null. */
+function paintForecastFan(ctx, cam, state) {
+  const fc = state && state.landingForecast;
+  if (!fc || !Array.isArray(fc.samples) || !fc.samples.length) return null;
+  const pts = [];
+  for (const sample of fc.samples) {
+    const wx = Array.isArray(sample) ? sample[0] : sample && sample.x;
+    const wy = Array.isArray(sample) ? sample[1] : sample && sample.y;
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) continue;
+    pts.push(cam.toScreen(wx, wy));
+  }
+  if (pts.length < 3) return null;
+  const cx = pts.reduce((sum, pt) => sum + pt[0], 0) / pts.length;
+  const cy = pts.reduce((sum, pt) => sum + pt[1], 0) / pts.length;
+  const spread = Math.sqrt(
+    pts.reduce((sum, pt) => sum + (pt[0] - cx) ** 2 + (pt[1] - cy) ** 2, 0) / pts.length,
+  );
+  // Splat radius tracks the sample spread (tight forecast = tight
+  // fan), floored near a stone radius so single samples stay smooth.
+  const radius = Math.max(30, Math.min(68, spread * 0.6, SHEET.stoneR * cam.ppm * 2.2));
+  const vi = cam.visibleIce;
+  const box = {
+    l: Math.max(vi.l, Math.min(...pts.map((pt) => pt[0])) - radius),
+    t: Math.max(vi.t, Math.min(...pts.map((pt) => pt[1])) - radius),
+    r: Math.min(vi.r, Math.max(...pts.map((pt) => pt[0])) + radius),
+    b: Math.min(vi.b, Math.max(...pts.map((pt) => pt[1])) + radius),
+  };
+  if (box.r - box.l < 8 || box.b - box.t < 8) return null;
+  const splat = (g, x, y) => {
+    const grad = g.createRadialGradient(x, y, 0, x, y, radius);
+    grad.addColorStop(0, 'rgba(198,26,18,0.62)');
+    grad.addColorStop(0.38, 'rgba(238,102,20,0.42)');
+    grad.addColorStop(0.68, 'rgba(249,183,38,0.22)');
+    grad.addColorStop(1, 'rgba(252,214,80,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(x, y, radius, 0, Math.PI * 2);
+    g.fill();
+  };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vi.l, vi.t, vi.r - vi.l, vi.b - vi.t);
+  ctx.clip();
+  // Accumulate offscreen so 48 overlapping splats composite onto
+  // the ice at one controlled alpha (~0.55) instead of saturating
+  // to opaque red where samples cluster.
+  let layer = null;
+  try {
+    const doc = (ctx.canvas && ctx.canvas.ownerDocument)
+      || (typeof document !== 'undefined' ? document : null);
+    if (doc && doc.createElement) layer = doc.createElement('canvas');
+    else if (typeof OffscreenCanvas !== 'undefined') {
+      layer = new OffscreenCanvas(Math.ceil(box.r - box.l), Math.ceil(box.b - box.t));
+    }
+  } catch (err) { layer = null; }
+  if (layer) {
+    layer.width = Math.ceil(box.r - box.l);
+    layer.height = Math.ceil(box.b - box.t);
+    const g = layer.getContext('2d');
+    for (const pt of pts) splat(g, pt[0] - box.l, pt[1] - box.t);
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(layer, box.l, box.t);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.globalAlpha = 0.2;
+    for (const pt of pts) splat(ctx, pt[0], pt[1]);
+    ctx.globalAlpha = 1;
+  }
+  // Contours: 50% dashed amber under 80% solid lacquer, each with a
+  // pale underlay so the line reads over rings and heat alike.
+  const contours = (Array.isArray(fc.contours) ? fc.contours : [])
+    .map((contour) => ({
+      level: contour && contour.level <= 1 ? contour.level * 100 : contour && contour.level,
+      pts: ((contour && contour.points) || [])
+        .map((pt) => {
+          const wx = Array.isArray(pt) ? pt[0] : pt && pt.x;
+          const wy = Array.isArray(pt) ? pt[1] : pt && pt.y;
+          return Number.isFinite(wx) && Number.isFinite(wy) ? cam.toScreen(wx, wy) : null;
+        })
+        .filter(Boolean),
+    }))
+    .filter((contour) => contour.pts.length >= 3)
+    .sort((a, b) => a.level - b.level);
+  for (const contour of contours) {
+    const inner = contour.level >= 80;
+    for (const [width, style, dash] of [
+      [inner ? 5 : 4.5, 'rgba(255,248,236,0.6)', []],
+      [inner ? 2.6 : 2.2, inner ? 'rgba(179,38,30,0.95)' : 'rgba(201,106,18,0.95)',
+        inner ? [] : [7, 5]],
+    ]) {
+      ctx.beginPath();
+      const ring = contour.pts;
+      let mx = (ring[ring.length - 1][0] + ring[0][0]) / 2;
+      let my = (ring[ring.length - 1][1] + ring[0][1]) / 2;
+      ctx.moveTo(mx, my);
+      for (let i = 0; i < ring.length; i++) {
+        const next = ring[(i + 1) % ring.length];
+        mx = (ring[i][0] + next[0]) / 2;
+        my = (ring[i][1] + next[1]) / 2;
+        ctx.quadraticCurveTo(ring[i][0], ring[i][1], mx, my);
+      }
+      ctx.closePath();
+      ctx.setLineDash(dash);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  // Mean marker: pale ring + lacquer centre dot.
+  const mean = fc.mean;
+  const meanWx = Array.isArray(mean) ? mean[0] : mean && mean.x;
+  const meanWy = Array.isArray(mean) ? mean[1] : mean && mean.y;
+  const [meanX, meanY] = Number.isFinite(meanWx) && Number.isFinite(meanWy)
+    ? cam.toScreen(meanWx, meanWy) : [cx, cy];
+  ctx.beginPath();
+  ctx.arc(meanX, meanY, 7, 0, Math.PI * 2);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255,248,236,0.95)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(meanX, meanY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#B3261E';
+  ctx.fill();
+  ctx.restore();
+  noteBox('main', { ...box, kind: 'forecast-fan' });
+  return { box, fc };
+}
+
+/** Forecast label pill: forecast.label (fallback built from the %),
+ * placed by search so it clears the house circle, every stone disc,
+ * every reserved box (figures incl. thrower/skip, markings, board,
+ * dry tag, ghost), the fan itself and both aim paths, inside the
+ * visible ice. Records 'forecast-label' box + label. */
+function paintForecastLabel(ctx, cam, state, paths, boxes, fan) {
+  const fc = fan.fc;
+  const pct = (value) => (value == null || !Number.isFinite(value)
+    ? null
+    : Math.round(value <= 1 ? value * 100 : value));
+  let label = typeof fc.label === 'string' && fc.label.trim() ? fc.label.trim() : '';
+  if (!label) {
+    const parts = ['FORECAST'];
+    if (pct(fc.inHousePct) != null) parts.push(`IN HOUSE ${pct(fc.inHousePct)}%`);
+    if (pct(fc.shotRockPct) != null) parts.push(`SHOT ${pct(fc.shotRockPct)}%`);
+    label = parts.join(' · ');
+  }
+  let size = 15;
+  while (size > 12 && labelWidth(size, label) + 36 > 430) size -= 1;
+  const w = labelWidth(size, label) + 36;
+  const h = size + 12;
+  const vi = cam.visibleIce;
+  const [teeSx, teeSy] = cam.toScreen(SHEET.teeX, 0);
+  const houseR = SHEET.houseR * cam.ppm;
+  const discs = stoneDiscs(cam, state);
+  const pathPts = [
+    ...(paths.wet || []).map((pt) => cam.toScreen(pt.x, pt.y)),
+    ...dryScreenPts(cam, state, paths, false),
+  ];
+  const fanCx = (fan.box.l + fan.box.r) / 2;
+  const valid = (box, relaxHouse, relaxPath) => {
+    if (box.l < vi.l + 6 || box.t < vi.t + 6 || box.r > vi.r - 6 || box.b > vi.b - 6) return false;
+    if (!relaxHouse) {
+      const nx = Math.max(box.l, Math.min(teeSx, box.r));
+      const ny = Math.max(box.t, Math.min(teeSy, box.b));
+      if (Math.hypot(nx - teeSx, ny - teeSy) < houseR + 4) return false;
+    }
+    if (discs.some((disc) => boxDiscGap(box, disc) < 4)) return false;
+    if (boxesOverlap(box, fan.box)) return false;
+    if (boxes.some((other) => other && boxesOverlap(box, other))) return false;
+    if (pathPts.length && boxPathGap(box, pathPts) < (relaxPath ? 0 : 6)) return false;
+    return true;
+  };
+  // Grid search nearest the fan, above the house preferred, centred
+  // on the fan; relax house/path clearance only if nothing fits.
+  let chosen = null;
+  for (const [relaxHouse, relaxPath] of [[false, false], [true, false], [true, true]]) {
+    let bestScore = Infinity;
+    for (let y = vi.t + 6; y + h <= vi.b - 6; y += 8) {
+      for (let x = vi.l + 6; x + w <= vi.r - 6; x += 8) {
+        const box = { l: x, t: y, r: x + w, b: y + h };
+        if (!valid(box, relaxHouse, relaxPath)) continue;
+        const dx = Math.max(fan.box.l - box.r, box.l - fan.box.r, 0);
+        const dy = Math.max(fan.box.t - box.b, box.t - fan.box.b, 0);
+        const score = Math.hypot(dx, dy)
+          + Math.abs((box.l + box.r) / 2 - fanCx) * 0.35
+          + (box.b <= teeSy ? 0 : 40);
+        if (score < bestScore) { bestScore = score; chosen = box; }
+      }
+    }
+    if (chosen) break;
+  }
+  if (!chosen) return;
+  roundRect(ctx, chosen.l, chosen.t, w, h, h / 2);
+  ctx.fillStyle = 'rgba(42,10,8,0.92)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#C9A227';
+  ctx.stroke();
+  // Heat dot: red core, yellow rim, echoing the fan.
+  const dotX = chosen.l + 16;
+  const dotY = chosen.t + h / 2;
+  const dot = ctx.createRadialGradient(dotX, dotY, 0, dotX, dotY, 7);
+  dot.addColorStop(0, '#E03428');
+  dot.addColorStop(0.6, '#F06E14');
+  dot.addColorStop(1, '#F9B726');
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+  ctx.fillStyle = dot;
+  ctx.fill();
+  text(ctx, label, chosen.l + 29, chosen.t + (h - size) / 2, size, '#FFF8EC', 'left');
+  boxes.push({ ...chosen, kind: 'forecast-label' });
+  noteBox('main', { ...chosen, kind: 'forecast-label' });
+  noteLabel('main', chosen);
 }
 
 function paintDryLine(ctx, cam, state, paths, toGuard) {

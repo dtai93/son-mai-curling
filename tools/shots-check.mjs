@@ -351,6 +351,7 @@ function checkLayout(shot, layout, fails) {
   checkV65(shot, layout, sheet, house, stones, boxes, paths, fails);
   checkV66(shot, layout, stones, labels, boxes, paths, fails);
   checkV7M0(shot, layout, sheet, labels, boxes, fails);
+  checkV7M1(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -1530,6 +1531,32 @@ function checkV7M0(shot, layout, sheet, labels, boxes, fails) {
         fails.push(`${shot.id} v7m0 house-cam-not-top ${boxText(cam)} want the PiP in the top half of the ice (G3 top-right)`);
       }
     }
+  }
+}
+
+// v7-M1 F1: aim shot must record the Monte-Carlo landing forecast fan
+// and its % label; the staged forecast must be deterministic, n=48.
+function checkV7M1(shot, layout, boxes, fails) {
+  if (shot.kind !== 'aim') return;
+  const fan = kindBoxAny(boxes, ['forecast-fan']);
+  if (!fan) fails.push(`${shot.id} v7m1 forecast-fan-missing no 'forecast-fan' box recorded (F1 heat fan)`);
+  const label = kindBoxAny(boxes, ['forecast-label']);
+  if (!label) fails.push(`${shot.id} v7m1 forecast-label-missing no 'forecast-label' box recorded (F1 % IN HOUSE label)`);
+  const scene = buildShotScene('aim', 1);
+  const fc = scene.landingForecast;
+  if (!fc || fc.n !== 48 || !fc.samples || fc.samples.length !== 48) {
+    fails.push(`${shot.id} v7m1 forecast-samples n=${fc && fc.n} want 48 Monte-Carlo samples (F1)`);
+    return;
+  }
+  const again = buildShotScene('aim', 1).landingForecast;
+  if (JSON.stringify(fc.samples) !== JSON.stringify(again.samples)) {
+    fails.push(`${shot.id} v7m1 forecast-not-deterministic same seed gave different samples (F1)`);
+  }
+  if (!(fc.inHousePct >= 50)) {
+    fails.push(`${shot.id} v7m1 forecast-in-house ${fc.inHousePct}% want >= 50 for the staged draw (fan must centre on the house)`);
+  }
+  if (!/IN HOUSE/.test(fc.label || '') || !/SHOT ROCK/.test(fc.label || '')) {
+    fails.push(`${shot.id} v7m1 forecast-label-text "${fc.label}" want "% IN HOUSE \u00b7 % SHOT ROCK"`);
   }
 }
 
