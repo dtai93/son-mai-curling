@@ -1,9 +1,9 @@
 /** Tết Cup 2027: 5-stage bracket, lì xì envelope unlocks (3 brooms x 3 jackets), firecracker/fireworks celebration, trống drum on hammer change. */
 
 import { RIVAL_SKIPS } from './data-skips.js';
-import { noteBox } from './layout-log.js';
 import { mulberry32 } from './random.js';
 import { SANS, roundRect, text } from './theme.js';
+import { noteBox } from './layout-log.js';
 
 // Five stages along the tour route; each stage is one match against
 // the named skip at that stop (Hội An final vs Sơn, on Huế ice).

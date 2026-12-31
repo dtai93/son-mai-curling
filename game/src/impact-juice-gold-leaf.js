@@ -1,9 +1,9 @@
 /** Impact juice: gold-leaf flake bursts, radial rings, sparks, motion streaks, camera micro-shake and the S/A/B/C shot-grade toast. */
 
 import { PALETTE } from './config.js';
-import { noteBox } from './layout-log.js';
 import { mulberry32, seedFrom } from './random.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
+import { noteBox } from './layout-log.js';
 
 const GOLD_SHADES = ['#F2D16B', '#C9A227', '#FFE9A8', '#E8B84B', '#FFF3C4'];
 

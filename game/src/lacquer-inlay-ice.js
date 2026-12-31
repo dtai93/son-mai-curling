@@ -1,8 +1,4 @@
-/** Lacquer inlay ice: mother-of-pearl (xà cừ) and eggshell (vỏ trứng) tiles
- * set into the sheet, revealed as the pebble wears from End 3 on. Pearl
- * glides (+8%, drag 0.92); eggshell grips the turn (+25% curl, curl 1.25).
- * The layout is fixed by the match seed — the same inlay all match — while
- * wear (defaulted from the end) exposes more tiles and widens them. */
+/** Lacquer inlay ice: mother-of-pearl (xà cừ, +8% glide) and eggshell (vỏ trứng, +25% curl) tiles revealed by wear from End 3, fixed by match seed. */
 
 import { mulberry32, seedFrom } from './random.js';
 

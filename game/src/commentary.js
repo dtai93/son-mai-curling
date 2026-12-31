@@ -1,11 +1,11 @@
 /** Bilingual commentator: 48 context lines called from real shot events, plus the panel readouts. */
 
-import { SHEET } from './config.js';
 import { activeCall, callOdds } from './landing-forecast-monte-carlo.js';
-import { noteBox } from './layout-log.js';
 import { measureIceTelemetry, predictShotTrajectory } from './physics-sim.js';
+import { SHEET } from './config.js';
 import { seedFrom } from './random.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
+import { noteBox } from './layout-log.js';
 
 /**
  * The caster's line bank: every line is bilingual (Vietnamese call,

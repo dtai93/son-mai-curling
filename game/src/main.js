@@ -1,25 +1,45 @@
-/** Match loop: 8 skips, 4 lacquer halls, 12 trials, living 5-end lacquer memory, adaptive rival reads. */
+/** Match loop: lacquer lanes + inlay ice, Monte-Carlo landing forecast, KHÓI reads your habits, Vietnam tour + Tết Cup, 12 trials, 18 feats, house cam. */
 
-import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
+import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { adoptNearestCall, recordStoppedShot, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
+import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes-remember-every-path.js';
+import { INLAY_LEGEND, inlayTilesForState } from './lacquer-inlay-ice.js';
+import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
+import { TOUR_ROUTE, tourSummary } from './vietnam-tour.js';
+import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { TRIALS, evaluateTrial } from './data-trials.js';
 import { FEATS, checkFeats } from './data-feats.js';
-import { ageLacquerLanes, findLacquerKnots, laneOwnership, resurfaceIce } from './lacquer-lanes-remember-every-path.js';
-import { laneBiasCached, releaseVelocity, setActiveHall, stepWorld } from './physics-sim.js';
+import { HALL_ART, hallArtForShot } from './halls-art.js';
+import { gradeShotToast, tickJuice } from './impact-juice-gold-leaf.js';
+import { commentaryForEvent } from './commentary.js';
+import { KNOT_ZONE_R, pathRidesKnot } from './gold-jade-knot-bends-the-stone.js';
+import { HOUSE_CAM, houseCamLabel } from './house-cam-measures-cm.js';
+import { HALLS, RIVAL_SKIPS, BROOM_STYLES, hallById, skipById, broomById } from './data-skips.js';
 import './collisions.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
-import { adoptNearestCall, recordStoppedShot, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
-import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
-import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
-import { commentaryForEvent } from './commentary.js';
-import { gradeShotToast, tickJuice } from './impact-juice-gold-leaf.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
 import { SHEET, TEAMS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
+
+/** Headline systems registry: inlay ice, Vietnam tour, hall art, house cam and the Gold-Jade Knot, wired into state by ensureV61State. */
+export const SON_MAI_SYSTEMS = {
+  inlayLegend: INLAY_LEGEND,
+  inlayTilesForState,
+  simulateLandingForecast,
+  tourRoute: TOUR_ROUTE,
+  tourSummary,
+  hallArt: HALL_ART,
+  hallArtForShot,
+  houseCam: HOUSE_CAM,
+  houseCamLabel,
+  knotZoneR: KNOT_ZONE_R,
+  pathRidesKnot,
+};
 
 export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
@@ -509,6 +529,13 @@ function ensureV61State(state) {
     state.hallId = state.cup ? cupHallId(state.cup) : profile ? profile.hall : 'cuu-long';
   }
   state.hall = hallById(state.hallId);
+  state.inlayLegend = INLAY_LEGEND;
+  inlayTilesForState(state);
+  state.tourRoute = TOUR_ROUTE;
+  state.hallArt = HALL_ART[state.hallId] || hallArtForShot(state.shotName);
+  state.houseCam = HOUSE_CAM;
+  state.houseCamLabel = houseCamLabel(state);
+  state.knotZoneR = KNOT_ZONE_R;
   const activeKey = `${state.hallId}|${state.end || 1}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;

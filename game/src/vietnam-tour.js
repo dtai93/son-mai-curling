@@ -1,9 +1,9 @@
 /** Vietnam tour map: gold-outline country on deep red lacquer, route Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An final, hall medallions with stars, position marker, 8-skip roster cards. */
 
 import { RIVAL_SKIPS, hallById, skipById } from './data-skips.js';
-import { noteBox } from './layout-log.js';
 import { mulberry32 } from './random.js';
 import { SANS, roundRect, text } from './theme.js';
+import { noteBox } from './layout-log.js';
 
 // Tour stops in route order. x/y are normalized positions on the
 // stylized map (0..1 across the map panel's country box), placed at

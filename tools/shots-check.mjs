@@ -176,6 +176,29 @@
  * call; the line bank holds >= 40 bilingual lines. Cover/aim/cup
  * record no toast/bubble (clutter budget). Deterministic/physics
  * halves live in tools/playthrough.mjs (JUICE_OK).
+ *
+ * v7-M6 gates (checkV7M6, spec F9/F10): REAL measured gates, no
+ * trusted constants. theme.js text() measures every draw with
+ * ctx.measureText().actualBoundingBoxAscent and layout-log records
+ * it as layout.texts [{ value, size, capH, x, y }]; on the cover
+ * the drawn cap heights must reach ribbon >= 14, panel titles
+ * >= 15, win % >= 18, subtitles >= 13, legend/feature >= 13
+ * (0.5px slack for font-metric rounding), categorised by the
+ * recorded ribbon/panel/call-card/win-graph/feature-strip boxes
+ * the text anchor sits in, with a capH/size plausibility band so
+ * a fabricated capH cannot pass. Presence: legend/hint/inlay
+ * (cover), forecast fan+label (aim), tour map (cup) and house cam
+ * (cover/replay) boxes must exist with real area inside the frame
+ * and, when the painter records a non-background pixel ratio
+ * (nonBgRatio/nonBg/nonBackgroundRatio, preserved by noteBox),
+ * that ratio must show painted content. Aim: a hack box (kind
+ * 'hack', or the recorded 'label-hack' until the painter tags the
+ * footholds themselves) with the thrower stone within 0.5D of the
+ * hack centre / aim-line start and the thrower body within 1.8D.
+ * Player proportions re-asserted from the recorded body boxes:
+ * torso/shoulder >= 1.0, waist/shoulder <= 0.8, shoulder/stoneD
+ * 1.5-1.7. Missing text records fail closed: recapture with the
+ * measuring text() painter.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -382,6 +405,7 @@ function checkLayout(shot, layout, fails) {
   checkV7M3(shot, layout, boxes, fails);
   checkV7M4(shot, layout, boxes, fails);
   checkV7M5(shot, layout, boxes, fails);
+  checkV7M6(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -1716,6 +1740,197 @@ function checkV7M5(shot, layout, boxes, fails) {
     || COMMENTARY_LINES.some((line) => !line.vi || !line.en || !line.kind)) {
     fails.push(`${shot.id} v7m5 commentary-bank ${(COMMENTARY_LINES || []).length} lines want >= 40 bilingual (F7)`);
   }
+}
+
+
+// ---------------------------------------------------------------------
+// v7-M6 gates (spec F9 readability + F10 real gates). Everything
+// here reads measured records: layout.texts cap heights from
+// theme.js text(), recorded box geometry / non-background ratios,
+// recorded stones and figure body metrics. See the header contract.
+// ---------------------------------------------------------------------
+
+function checkV7M6(shot, layout, boxes, fails) {
+  const main = (layout && layout.main) || {};
+  const stones = Array.isArray(main.stones) ? main.stones : [];
+  const paths = main.paths && typeof main.paths === 'object' ? main.paths : {};
+  const rawBoxes = Array.isArray(boxes) ? boxes : [];
+
+  // ---- F10 presence: real box area in frame, painted ratio ----
+  const presence = {
+    cover: [
+      ['swept-dry-legend', ['label-swept-dry-legend', 'swept-dry-legend', 'legend'], 120, 28],
+      ['inlay-legend', ['inlay-legend'], 160, 20],
+      ['control-hint', ['control-hint', 'hint', 'hud-hint'], 120, 18],
+      ['inlay-patch', null, 24, 16],
+      ['house-cam', V7_CAM_KINDS, 220, 140],
+    ],
+    aim: [
+      ['forecast-fan', ['forecast-fan'], 200, 120],
+      ['forecast-label', ['forecast-label'], 160, 18],
+    ],
+    replay: [
+      ['house-cam', V7_CAM_KINDS, 220, 140],
+    ],
+    cup: [
+      ['tour-map', ['tour-map'], 240, 400],
+    ],
+  }[shot.kind] || [];
+  for (const [name, kinds, minW, minH] of presence) {
+    const raw = rawBoxes.find((box) => box && (kinds
+      ? kinds.includes(box.kind)
+      : String(box.kind || '').includes('inlay-patch')));
+    const box = raw ? normBox(raw) : null;
+    if (!box) {
+      fails.push(`${shot.id} v7m6 ${name}-missing no '${name}' box recorded (F10 presence; noteBox kind '${name}')`);
+      continue;
+    }
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    if (!(w * h > 0) || w < minW - 0.6 || h < minH - 0.6) {
+      fails.push(`${shot.id} v7m6 ${name}-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(box)} want >= ${minW}x${minH} with area > 0 (F10)`);
+    }
+    if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m6 ${name}-outside-frame ${boxText(box)} want inside ${FRAME_W}x${FRAME_H} (F10)`);
+    }
+    const ratioRaw = [raw.nonBgRatio, raw.nonBg, raw.nonBackgroundRatio]
+      .find((value) => Number.isFinite(value));
+    if (ratioRaw != null) {
+      const ratio = ratioRaw > 1 ? ratioRaw / 100 : ratioRaw;
+      if (!(ratio > 0.005 && ratio <= 1)) {
+        fails.push(`${shot.id} v7m6 ${name}-nonbg non-background ratio ${ratio} ${boxText(box)} want 0.005 < ratio <= 1, painted content not a blank box (F10)`);
+      }
+    }
+  }
+
+  // ---- F10 hack: thrower + stone measured against the hack ----
+  if (shot.kind === 'aim') {
+    const stoneD = stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : 0;
+    const hackBox = kindBoxAny(rawBoxes,
+      ['hack', 'hack-marker', 'hack-centre', 'hack-center', 'hack-point']);
+    const hackLabel = kindBox(rawBoxes, 'label-hack');
+    if (!hackBox && !hackLabel) {
+      fails.push(`${shot.id} v7m6 hack-missing no hack box recorded on aim (noteBox kind 'hack' at the footholds, F10)`);
+    }
+    const aimStart = ((paths && paths.aim) || []).map(pointOf).filter(Boolean)[0];
+    const hack = hackBox
+      ? [(hackBox.l + hackBox.r) / 2, (hackBox.t + hackBox.b) / 2]
+      : aimStart || null;
+    if (hack && stoneD > 0) {
+      let nearest = null;
+      let best = Infinity;
+      for (const stone of stones) {
+        const dist = Math.hypot(stone.x - hack[0], stone.y - hack[1]);
+        if (dist < best) { best = dist; nearest = stone; }
+      }
+      if (!nearest || best > 0.5 * stoneD + 0.6) {
+        fails.push(`${shot.id} v7m6 hack-stone ${nearest ? `${nearest.team}@${nearest.x},${nearest.y}` : 'none'} is ${best === Infinity ? '?' : best.toFixed(1)}px from hack ${hack[0].toFixed(1)},${hack[1].toFixed(1)}, want <= 0.5D ${(0.5 * stoneD).toFixed(1)} (F10)`);
+      } else if (layout.thrower && nearest.team !== layout.thrower) {
+        fails.push(`${shot.id} v7m6 hack-stone-team ${nearest.team} stone at the hack, thrower is ${layout.thrower} (F10)`);
+      }
+      const throwerRaw = rawBoxes.find((box) => box
+        && (box.kind === 'figure-thrower' || box.kind === 'figure-thrower-body'));
+      const thrower = throwerRaw ? normBox(throwerRaw) : null;
+      if (!thrower) {
+        fails.push(`${shot.id} v7m6 hack-thrower-missing no figure-thrower body box recorded on aim (F10)`);
+      } else {
+        const cx = (thrower.l + thrower.r) / 2;
+        const cy = (thrower.t + thrower.b) / 2;
+        const dist = Math.hypot(cx - hack[0], cy - hack[1]);
+        if (dist > 1.8 * stoneD + 0.6) {
+          fails.push(`${shot.id} v7m6 hack-thrower thrower centre ${cx.toFixed(1)},${cy.toFixed(1)} is ${dist.toFixed(1)}px from hack ${hack[0].toFixed(1)},${hack[1].toFixed(1)}, want <= 1.8D ${(1.8 * stoneD).toFixed(1)} (F10)`);
+        }
+      }
+    }
+  }
+
+  // ---- F10 player proportions from the recorded body boxes ----
+  if (shot.kind !== 'cup') {
+    const bodies = rawBoxes.filter((box) => box
+      && /^figure-(sweeper|skip|thrower)(-body)?$/.test(box.kind || ''));
+    if (!bodies.length) {
+      fails.push(`${shot.id} v7m6 figure-body-missing no figure-<role> body boxes recorded (F10 proportions)`);
+    }
+    for (const raw of bodies) {
+      const box = normBox(raw);
+      const shoulder = metricOf(raw, FIGURE_METRIC_ALIASES.shoulder);
+      const torso = metricOf(raw, FIGURE_METRIC_ALIASES.torso);
+      const waist = metricOf(raw, FIGURE_METRIC_ALIASES.waist);
+      const stoneD = metricOf(raw, ['stoneD', 'stoneDiameter'])
+        || (stones.length ? Math.max(...stones.map((stone) => stone.r * 2)) : null);
+      if (!box || !(shoulder > 0) || torso == null || waist == null) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-metrics body ${box ? boxText(box) : 'unparsed'} shoulder ${shoulder} torso ${torso} waist ${waist}, want recorded shoulderW/torsoLength/waist on the body box (F10)`);
+        continue;
+      }
+      if (torso / shoulder < 1.0 - 0.02) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-torso torso ${torso.toFixed(1)} / shoulder ${shoulder.toFixed(1)} = ${(torso / shoulder).toFixed(2)}, want >= 1.0 (F10)`);
+      }
+      if (waist / shoulder > 0.8 + 0.02) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-waist waist ${waist.toFixed(1)} / shoulder ${shoulder.toFixed(1)} = ${(waist / shoulder).toFixed(2)}, want <= 0.8 (F10)`);
+      }
+      if (stoneD > 0 && (shoulder / stoneD < 1.5 - 0.02 || shoulder / stoneD > 1.7 + 0.02)) {
+        fails.push(`${shot.id} v7m6 ${raw.kind}-shoulder shoulder ${shoulder.toFixed(1)} / stoneD ${stoneD.toFixed(1)} = ${(shoulder / stoneD).toFixed(2)}, want 1.5-1.7 (F10)`);
+      }
+    }
+  }
+
+  // ---- F9 drawn cap heights, measured on the cover ----
+  if (shot.kind !== 'cover') return;
+  const texts = (Array.isArray(layout.texts) ? layout.texts
+    : Array.isArray(main.texts) ? main.texts : [])
+    .filter((entry) => entry && typeof entry.value === 'string' && entry.value
+      && Number.isFinite(entry.size) && Number.isFinite(entry.capH)
+      && Number.isFinite(entry.x) && Number.isFinite(entry.y));
+  if (texts.length < 20) {
+    fails.push(`${shot.id} v7m6 texts-missing ${texts.length} measured text record(s) in layout.texts, want >= 20 from theme.js text() (value/size/capH/x/y, F9); recapture with the measuring painter`);
+    return;
+  }
+  const anchorIn = (entry, box) => !!box
+    && entry.x >= box.l - 2 && entry.x <= box.r + 2
+    && entry.y >= box.t - 2 && entry.y <= box.b + 2;
+  const gateCap = (name, entries, want, minCount) => {
+    if (entries.length < minCount) {
+      fails.push(`${shot.id} v7m6 ${name}-texts ${entries.length} measured ${name} text(s) recorded, want >= ${minCount} (F9)`);
+    }
+    for (const entry of entries) {
+      const ratio = entry.capH / entry.size;
+      if (!(ratio >= 0.45 && ratio <= 1.35)) {
+        fails.push(`${shot.id} v7m6 ${name}-cap-implausible "${entry.value}" capH ${entry.capH} at ${entry.size}px font (ratio ${ratio.toFixed(2)}), want a measured glyph ascent 0.45-1.35x size (diacritics) (F9/F10)`);
+      } else if (entry.capH < want - 0.5) {
+        fails.push(`${shot.id} v7m6 ${name}-cap "${entry.value}" drawn cap height ${entry.capH.toFixed(1)}px at ${entry.size}px font @${entry.x},${entry.y}, want >= ${want} (F9, cover x0.6)`);
+      }
+    }
+  };
+
+  const ribbon = kindBox(rawBoxes, 'ribbon');
+  const ribbonTexts = texts.filter((entry) => anchorIn(entry, ribbon));
+  for (const value of ['FULL SHEET', 'HACK', 'HOG', 'HOUSE']) {
+    if (!ribbonTexts.some((entry) => entry.value === value)) {
+      fails.push(`${shot.id} v7m6 ribbon-text-missing "${value}" not measured inside the ribbon box (F9)`);
+    }
+  }
+  gateCap('ribbon', ribbonTexts, 14, 5);
+
+  const panel = v7Box(rawBoxes, V7_PANEL_KINDS);
+  const panelTexts = texts.filter((entry) => anchorIn(entry, panel));
+  const callCards = kindBoxes(rawBoxes, 'call-card');
+  const graph = kindBox(rawBoxes, 'win-graph');
+  const isWin = (entry) => (/^WIN\s*\d+%$/.test(entry.value) || /^\d+%$/.test(entry.value))
+    && (callCards.some((card) => anchorIn(entry, card)) || anchorIn(entry, graph));
+  const isTitle = (entry) => /^(CALLS\b.*|DRAW|TAKEOUT|FREEZE|GUARD|DOUBLE|RAISE|HIT & ROLL|COME-AROUND|WIN % BY END)$/.test(entry.value.trim())
+    || /READS YOU$/.test(entry.value.trim());
+  gateCap('panel-title', panelTexts.filter(isTitle), 15, 6);
+  gateCap('win-pct', panelTexts.filter(isWin), 18, 4);
+  gateCap('panel-subtitle',
+    panelTexts.filter((entry) => !isTitle(entry) && !isWin(entry)), 13, 6);
+
+  const legendTexts = texts.filter((entry) => entry.value === 'SWEPT'
+    || entry.value === 'UNSWEPT'
+    || (entry.value.includes('+GLIDE') && entry.value.includes('+CURL')));
+  gateCap('legend', legendTexts, 13, 3);
+
+  const strip = kindBox(rawBoxes, 'feature-strip');
+  gateCap('feature-chip', texts.filter((entry) => anchorIn(entry, strip)), 13, 4);
 }
 
 // v7-M4 lacquer inlay ice: the cover (end 8) records an inlay patch

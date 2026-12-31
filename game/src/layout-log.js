@@ -13,7 +13,30 @@ export function beginLayout(shot) {
     sheet: null,
     main: { stones: [], labels: [], paths: {}, boxes: [] },
     strip: { stones: [], labels: [], boxes: [] },
+    // v7-M6 F9/F10: every text() draw measured at paint time
+    // ({ value, size, capH, x, y }); shots-check checkV7M6 gates
+    // the drawn cap heights from these records, never constants.
+    texts: [],
   };
+}
+
+// Record one measured text draw (theme.js text()). capH is the
+// glyph ascent from ctx.measureText().actualBoundingBoxAscent
+// (fallback size * 0.72 where the metric is unavailable). Draws
+// outside a layout recording and degenerate records are dropped,
+// same guard style as noteBox.
+export function noteText(entry) {
+  if (!rec || !entry) return;
+  const value = entry.value == null ? '' : String(entry.value);
+  const size = Number(entry.size);
+  const capH = Number(entry.capH);
+  const x = Number(entry.x);
+  const y = Number(entry.y);
+  if (!value || !(size > 0) || !(capH > 0)
+    || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  rec.texts.push({
+    value, size: round(size), capH: round(capH), x: round(x), y: round(y),
+  });
 }
 
 export function noteThrower(team) {
@@ -83,6 +106,15 @@ export function noteBox(view, box) {
   if (Number.isFinite(box.stoneD) && box.stoneD > 0) norm.stoneD = round(box.stoneD);
   if (Number.isFinite(box.torsoLength) && box.torsoLength > 0) norm.torsoLength = round(box.torsoLength);
   if (Number.isFinite(box.waist) && box.waist > 0) norm.waist = round(box.waist);
+  // v7-M6 F10 presence: a painter may record the box's
+  // non-background pixel ratio (0..1, or 0..100 percent); kept
+  // canonically as nonBgRatio so checkV7M6 can gate painted
+  // presence, not just box geometry, when it is available.
+  const nonBg = [box.nonBgRatio, box.nonBg, box.nonBackgroundRatio]
+    .find((value) => Number.isFinite(value) && value >= 0);
+  if (nonBg != null) {
+    norm.nonBgRatio = round(nonBg > 1 ? nonBg / 100 : nonBg);
+  }
   bucket.push(norm);
 }
 
