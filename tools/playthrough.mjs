@@ -18,13 +18,121 @@ import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { simulateLandingForecast } from '../game/src/landing-forecast-monte-carlo.js';
 import { SHEET } from '../game/src/config.js';
+import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/commentary.js';
+import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/impact-juice-gold-leaf.js';
+import { resolveStoneCollisions, spawnImpactBurst } from '../game/src/collisions.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
 assertInlayIce();
+assertJuiceCommentary();
 assertShotScenes();
 assertTrial8KnotRide();
 assertTourTetSignatures();
+
+/**
+ * v7-M5 F6/F7: gold-leaf burst (20-30 flakes, deterministic),
+ * collision wiring, camera shake live-only, earned grade toasts,
+ * >= 40 bilingual commentary lines picked from real events, and
+ * the staged replay earning S \u00b7 CLEAN DOUBLE.
+ */
+function assertJuiceCommentary() {
+  if (COMMENTARY_LINES.length < 40) {
+    throw new Error(`commentary bank ${COMMENTARY_LINES.length} lines, want >= 40`);
+  }
+  for (const line of COMMENTARY_LINES) {
+    if (!line.kind || !line.vi || !line.en) {
+      throw new Error(`commentary line not bilingual: ${JSON.stringify(line)}`);
+    }
+  }
+  const kinds = new Set(COMMENTARY_LINES.map((line) => line.kind));
+  for (const kind of ['double', 'takeout', 'draw', 'guard', 'freeze', 'come-around', 'steal', 'sweep', 'knot', 'miss']) {
+    if (!kinds.has(kind)) throw new Error(`commentary bank missing kind ${kind}`);
+  }
+  const callA = commentaryForEvent({ callId: 'double', removed: 2, seed: 7 });
+  const callB = commentaryForEvent({ callId: 'double', removed: 2, seed: 7 });
+  if (callA.kind !== 'double' || JSON.stringify(callA) !== JSON.stringify(callB)) {
+    throw new Error(`commentary pick not deterministic double: ${JSON.stringify(callA)}`);
+  }
+  if (commentaryForEvent({ callId: 'guard', seed: 1 }).kind !== 'guard') {
+    throw new Error('commentary guard event misrouted');
+  }
+  if (commentaryForEvent({ sweep: true, seed: 1 }).kind !== 'sweep') {
+    throw new Error('commentary sweep event misrouted');
+  }
+  const grades = [
+    [{ callId: 'double', removed: 2 }, 'S \u00b7 CLEAN DOUBLE'],
+    [{ callId: 'double', removed: 1 }, 'B \u00b7 HALF THE DOUBLE'],
+    [{ callId: 'draw', bestCm: 8, lying: true }, 'S \u00b7 PERFECT WEIGHT'],
+    [{ callId: 'takeout', removed: 1, bestCm: 60 }, 'A \u00b7 HIT AND STICK'],
+    [{ callId: 'guard', centreGuard: true }, 'A \u00b7 GUARD HOLDS'],
+    [{ callId: 'freeze', freezeGapCm: 4 }, 'S \u00b7 FROZEN SOLID'],
+    [{ callId: 'draw', bestCm: 400, lying: false }, 'C \u00b7 HEAVY HANDED'],
+  ];
+  for (const [event, want] of grades) {
+    const got = gradeShotToast(event).text;
+    if (got !== want) throw new Error(`grade toast ${JSON.stringify(event)} = "${got}", want "${want}"`);
+  }
+  // Burst: 20-30 flakes + sparks + ring, deterministic per seed.
+  const mk = () => {
+    const state = { rng: mulberry32(42), particles: [], impacts: [] };
+    spawnGoldLeafBurst(state, { x: 35.5, y: 0.2, power: 1.8 });
+    return state.juice;
+  };
+  const burstA = mk();
+  const burstB = mk();
+  if (burstA.flakes.length < 20 || burstA.flakes.length > 30) {
+    throw new Error(`gold flakes ${burstA.flakes.length}, want 20-30`);
+  }
+  if (!burstA.sparks.length || !(burstA.ringLife > 0) || !(burstA.shake > 0)) {
+    throw new Error(`burst missing sparks/ring/shake: ${JSON.stringify({ sparks: burstA.sparks.length, ring: burstA.ringLife, shake: burstA.shake })}`);
+  }
+  if (JSON.stringify(burstA.flakes) !== JSON.stringify(burstB.flakes)) {
+    throw new Error('gold-leaf burst not deterministic for same seed');
+  }
+  // Real collision wiring: resolve + spawnImpactBurst bursts gold.
+  const a = { id: 1, team: 'hong', x: 35.0, y: 0, vx: 2.2, vy: 0, spin: 1, handle: 0, r: SHEET.stoneR, alive: true, moving: true };
+  const b = { id: 2, team: 'bach', x: 35.5, y: 0.05, vx: 0, vy: 0, spin: -1, handle: 0, r: SHEET.stoneR, alive: true, moving: false };
+  const hits = resolveStoneCollisions([a, b]);
+  if (!hits.length) throw new Error('staged collision produced no hit');
+  const live = { rng: mulberry32(3), particles: [], impacts: [] };
+  spawnImpactBurst(live, hits[0]);
+  if (!live.juice || live.juice.flakes.length < 20) {
+    throw new Error('collision did not spawn gold-leaf burst');
+  }
+  // Camera shake: live only, never on staged screenshot scenes.
+  const stagedShake = cameraShakeOffset({ shotName: 'replay', juice: { age: 0.05, shake: 4 } });
+  const liveShake = cameraShakeOffset({ juice: { age: 0.05, shake: 4 } });
+  if (stagedShake.x !== 0 || stagedShake.y !== 0) {
+    throw new Error(`staged shake ${JSON.stringify(stagedShake)}, want zero`);
+  }
+  if (liveShake.x === 0 && liveShake.y === 0) throw new Error('live shake is zero');
+  // Staged replay earns its toast/call from the simulation.
+  const scene = buildShotScene('replay', 1);
+  const again = buildShotScene('replay', 1);
+  if (scene.analysis.removed < 2 || scene.shotToast.text !== 'S \u00b7 CLEAN DOUBLE') {
+    throw new Error(`replay toast "${scene.shotToast && scene.shotToast.text}" removed ${scene.analysis.removed}`);
+  }
+  if (scene.commentaryCall.kind !== 'double' || !scene.commentaryCall.vi || !scene.commentaryCall.en) {
+    throw new Error(`replay commentary ${JSON.stringify(scene.commentaryCall)}`);
+  }
+  if (scene.juice.flakes.length < 20 || scene.juice.flakes.length > 30 || scene.streaks.length < 2) {
+    throw new Error(`replay juice flakes ${scene.juice.flakes.length} streaks ${scene.streaks.length}`);
+  }
+  if (JSON.stringify(scene.juice.flakes) !== JSON.stringify(again.juice.flakes)
+    || scene.shotToast.text !== again.shotToast.text
+    || scene.commentaryCall.text !== again.commentaryCall.text) {
+    throw new Error('replay juice/toast/call not deterministic for seed 1');
+  }
+  console.log('JUICE_OK', JSON.stringify({
+    lines: COMMENTARY_LINES.length,
+    kinds: [...kinds].length,
+    flakes: scene.juice.flakes.length,
+    streaks: scene.streaks.length,
+    toast: scene.shotToast.text,
+    call: scene.commentaryCall.text,
+  }));
+}
 
 /**
  * F5: Trial 8 Gold-Jade Knot Ride must require the stone path to actually

@@ -29,7 +29,8 @@
  * Cover clutter budget: stones + 3 figures + max 3 tags + lanes.
  */
 
-import { pathBend, shotPaths, travelReadout } from './commentary.js';
+import { paintCommentatorBubble, pathBend, shotPaths, travelReadout } from './commentary.js';
+import { cameraShakeOffset, paintImpactJuice, paintMotionStreaks, paintShotGradeToast } from './impact-juice-gold-leaf.js';
 import { SHEET } from './config.js';
 import { paintCup } from './cup.js';
 import { paintTetReplayBanner } from './tet-cup.js';
@@ -69,6 +70,14 @@ export function renderFrame(ctx, state) {
     paintHallBadgeAt(ctx, cupArt, 8, 8);
     state.layout = finishLayout();
     return;
+  }
+  // v7-M5 F6 camera micro-shake: live game only (offset is zero
+  // for staged screenshot scenes), restored before finishLayout.
+  const shake = cameraShakeOffset(state);
+  const shaking = shake.x !== 0 || shake.y !== 0;
+  if (shaking) {
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
   }
   const replay = kind === 'replay';
   const aim = kind === 'aim';
@@ -262,11 +271,18 @@ export function renderFrame(ctx, state) {
     paintMotion(ctx, cam, state);
     paintFlightArrows(ctx, arrowCam, state.flights, state);
     paintStarbursts(ctx, cam, state.marks, state);
+    // v7-M5 collision moment: gold-leaf burst + motion streaks.
+    paintMotionStreaks(ctx, cam, state);
+    paintImpactJuice(ctx, cam, state);
   } else {
     paintStones(ctx, cam, state);
     if (!aim) cam.v6 = true;
     paintMotion(ctx, cam, state);
     cam.v6 = false;
+    if (!aim) {
+      paintMotionStreaks(ctx, cam, state);
+      paintImpactJuice(ctx, cam, state);
+    }
   }
   paintSpray(ctx, cam, state);
   // Cast over the stones: on aim this puts the thrower's grip
@@ -307,6 +323,14 @@ export function renderFrame(ctx, state) {
     // the banner, which now centres over the left ice.
     paintReplayHouseCam(ctx, state, REPLAY_HOUSE_CAM);
     paintReplayBar(ctx, state);
+    // v7-M5 F6/F7: earned grade toast bottom-centre of the ice,
+    // caster bubble top-left under the hall badge.
+    if (state.shotToast) {
+      paintShotGradeToast(ctx, state.shotToast, { x: 316, y: 634, w: 296, h: 48 });
+    }
+    if (state.commentaryCall) {
+      paintCommentatorBubble(ctx, { x: 14, y: 190, w: 316, h: 40 }, state.commentaryCall);
+    }
     // Tết Cup celebration banner riding the scrubber row.
     if (state.tetBanner || state.mode === 'cup') {
       paintTetReplayBanner(ctx, state, { x: 330, y: 766, w: 800, h: 26 });
@@ -320,6 +344,16 @@ export function renderFrame(ctx, state) {
     paintHud(ctx, state);
   }
   if (state.phase === 'summary' && !state.shotName) paintNextCard(ctx, state);
+  // Live play (never staged shots): grade toast + caster bubble.
+  if (!state.shotName && !replay) {
+    if (state.shotToast) {
+      paintShotGradeToast(ctx, state.shotToast, { x: 490, y: 118, w: 300, h: 48 });
+    }
+    if (state.commentaryCall) {
+      paintCommentatorBubble(ctx, { x: 16, y: 664, w: 430, h: 44 }, state.commentaryCall);
+    }
+  }
+  if (shaking) ctx.restore();
   state.layout = finishLayout();
 }
 

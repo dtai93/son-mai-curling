@@ -12,6 +12,8 @@ import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-a
 import { advanceEndAndHammer, evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, snapshotStones } from './rules.js';
 import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { recordReplayFrame, startShotReplay, stepShotReplay } from './replay.js';
+import { commentaryForEvent } from './commentary.js';
+import { gradeShotToast, tickJuice } from './impact-juice-gold-leaf.js';
 import { playGongChime, playGraniteClack, playResurfaceScrape, playStoneSlide, playSweepSwish, unlockAudio } from './audio.js';
 import { renderFrame } from './render.js';
 import { bindKeyboardAndMouse, syncHumanSweep } from './input.js';
@@ -167,6 +169,7 @@ export function stepMatch(state, dt) {
   ensureV61State(state);
   const step = Math.max(0, Math.min(0.05, dt || 0));
   state.clock += step;
+  tickJuice(state, step);
   if (state.phase === 'title') return;
   if (state.phase === 'aim') state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
   if (state.phase === 'replay') {
@@ -203,6 +206,11 @@ export function stepMatch(state, dt) {
           state.stats.knotRidesThisEnd = (state.stats.knotRidesThisEnd || 0) + 1;
         }
       }
+    }
+    if (state.sweeping && state.sweepHeat > 0.85 && !state.commentaryCall) {
+      state.commentaryCall = commentaryForEvent({
+        sweep: true, seed: (state.end || 1) * 100 + (state.stonesThrown || 0),
+      });
     }
     const before = state.impacts.length;
     stepWorld(state, step);
@@ -279,6 +287,47 @@ export function finishDelivery(state) {
   if (ruling.violation) restoreGuards(state, ruling.restored);
   recordStoppedShot(state);
   state.lastGrade = gradeShot(state.beforeShotStones || [], state.stones, state.shotCallId || state.callId, team);
+  // v7-M5 F6/F7: grade toast + caster line from the real outcome:
+  // rival stones cleared from the house, own stone to the button,
+  // who lies shot, guard/freeze geometry, knot ride.
+  {
+    const rival = otherTeam(team);
+    const before = state.beforeShotStones || [];
+    const cleared = before.filter((s) => s.team === rival
+      && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.houseR
+      && !state.stones.some((a) => a.id === s.id && a.alive
+        && Math.hypot(a.x - SHEET.teeX, a.y) <= SHEET.houseR)).length;
+    const own = state.stones.filter((s) => s.alive && s.team === team);
+    const bestCm = own.length
+      ? Math.round(Math.min(...own.map((s) => Math.hypot(s.x - SHEET.teeX, s.y))) * 100)
+      : 999;
+    const front = SHEET.teeX - SHEET.houseR;
+    const guards = own.filter((s) => s.x >= SHEET.hogX && s.x <= front + 0.15
+      && Math.hypot(s.x - SHEET.teeX, s.y) > SHEET.houseR);
+    let freezeGapCm = 999;
+    for (const o of own) {
+      for (const r of state.stones) {
+        if (!r.alive || r.team !== rival) continue;
+        freezeGapCm = Math.min(freezeGapCm,
+          (Math.hypot(o.x - r.x, o.y - r.y) - 2 * SHEET.stoneR) * 100);
+      }
+    }
+    const event = {
+      callId: state.shotCallId || state.callId,
+      removed: cleared,
+      hits: state.shotHits || 0,
+      bestCm,
+      lying: scoreEnd(state.stones).team === team,
+      guard: guards.length > 0,
+      centreGuard: guards.some((s) => Math.abs(s.y) <= 0.45),
+      freezeGapCm,
+      rodeKnot: !!state.shotRodeKnot,
+      seed: (state.end || 1) * 100 + (state.stonesThrown || 0),
+    };
+    state.shotToast = gradeShotToast(event);
+    state.lastGrade = state.shotToast.grade;
+    state.commentaryCall = commentaryForEvent({ ...event, grade: state.lastGrade });
+  }
   updateShotStats(state, delivery, team);
   if (state.activeTrail && state.activeTrail.points.length) {
     state.replay.trail = {
@@ -549,6 +598,9 @@ function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.sweepClock = 0;
   state.yHog = null;
   state.shotHits = 0;
+  state.shotToast = null;
+  state.commentaryCall = null;
+  state.streaks = [];
   state.sweepPower = aiPlan ? aiPlan.sweepPower || 1 : 1;
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;

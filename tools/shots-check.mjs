@@ -166,6 +166,16 @@
  * (end 8) must derive both tile kinds via inlayTilesForState and
  * an end-2 state must derive none; the deterministic/physics/
  * forecast halves live in tools/playthrough.mjs (INLAY_OK).
+ *
+ * v7-M5 gates (checkV7M5): impact juice + shot grade + commentator
+ * on the replay shot. Recording contract (noteBox kind, main.boxes):
+ * 'gold-leaf-burst', 'motion-streaks', 'shot-grade-toast',
+ * 'commentary-bubble', 'caster-avatar'. The staged replay scene
+ * must earn S \u00b7 CLEAN DOUBLE from its simulated removed count,
+ * carry 20-30 gold flakes, >= 2 streaks and a bilingual double
+ * call; the line bank holds >= 40 bilingual lines. Cover/aim/cup
+ * record no toast/bubble (clutter budget). Deterministic/physics
+ * halves live in tools/playthrough.mjs (JUICE_OK).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -175,6 +185,7 @@ import { buildShotScene } from '../game/src/shots.js';
 import { RIVAL_SKIPS } from '../game/src/data-skips.js';
 import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
 import { inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
+import { COMMENTARY_LINES } from '../game/src/commentary.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -370,6 +381,7 @@ function checkLayout(shot, layout, fails) {
   checkV7M2(shot, layout, fails);
   checkV7M3(shot, layout, boxes, fails);
   checkV7M4(shot, layout, boxes, fails);
+  checkV7M5(shot, layout, boxes, fails);
 
   // No label overlaps another label or a stone. The aim ghost is a stone
   // marker, not text, so it is exempt from the label-vs-stone half (its
@@ -1636,6 +1648,73 @@ function checkV7M3(shot, layout, boxes, fails) {
   const gotSignatures = RIVAL_SKIPS.map((skip) => skip.signature && skip.signature.name);
   if (JSON.stringify(gotSignatures) !== JSON.stringify(wantSignatures)) {
     fails.push(`${shot.id} v7m3 signatures ${gotSignatures.join(', ')} != ${wantSignatures.join(', ')}`);
+  }
+}
+
+// v7-M5 impact juice + shot grade + bilingual commentator: the
+// replay shot records the gold-leaf burst, motion streaks, the
+// earned grade toast and the caster bubble; other shots stay clean.
+function checkV7M5(shot, layout, boxes, fails) {
+  const mainBoxes = layout && layout.main && Array.isArray(layout.main.boxes)
+    ? layout.main.boxes : boxes;
+  const need = [
+    ['gold-leaf-burst', 60, 40],
+    ['motion-streaks', 40, 20],
+    ['shot-grade-toast', 240, 40],
+    ['commentary-bubble', 240, 32],
+    ['caster-avatar', 24, 24],
+  ];
+  if (shot.kind !== 'replay') {
+    for (const kind of ['shot-grade-toast', 'commentary-bubble']) {
+      if (kindBox(mainBoxes, kind)) {
+        fails.push(`${shot.id} v7m5 ${kind}-clutter recorded on ${shot.kind}, want replay/live only (F6/F7)`);
+      }
+    }
+    return;
+  }
+  for (const [kind, minW, minH] of need) {
+    const box = kindBox(mainBoxes, kind);
+    if (!box) {
+      fails.push(`${shot.id} v7m5 ${kind}-missing no '${kind}' box recorded in main.boxes (F6/F7 replay)`);
+      continue;
+    }
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    if (w < minW - 0.6 || h < minH - 0.6) {
+      fails.push(`${shot.id} v7m5 ${kind}-size ${w.toFixed(1)}x${h.toFixed(1)} ${boxText(box)} want >= ${minW}x${minH}`);
+    }
+    if (box.l < -0.6 || box.t < -0.6 || box.r > FRAME_W + 0.6 || box.b > FRAME_H + 0.6) {
+      fails.push(`${shot.id} v7m5 ${kind}-outside-frame ${boxText(box)} want inside ${FRAME_W}x${FRAME_H}`);
+    }
+  }
+  const burst = kindBox(mainBoxes, 'gold-leaf-burst');
+  const ice = kindBoxAny(mainBoxes, V7_ICE_KINDS);
+  if (burst && ice && !intersectsBox(burst, ice)) {
+    fails.push(`${shot.id} v7m5 gold-leaf-burst-off-ice ${boxText(burst)} does not overlap the ice ${boxText(ice)}`);
+  }
+  const scene = sceneFor('replay', fails);
+  if (!scene) return;
+  const removed = scene.analysis && scene.analysis.removed;
+  if (!(removed >= 2)) {
+    fails.push(`${shot.id} v7m5 replay-removed ${removed} want >= 2 simulated removals earning the toast`);
+  }
+  if (!scene.shotToast || scene.shotToast.text !== 'S \u00b7 CLEAN DOUBLE') {
+    fails.push(`${shot.id} v7m5 toast-text "${scene.shotToast && scene.shotToast.text}" want "S \u00b7 CLEAN DOUBLE" earned by removed=${removed}`);
+  }
+  const flakes = scene.juice && scene.juice.flakes ? scene.juice.flakes.length : 0;
+  if (flakes < 20 || flakes > 30) {
+    fails.push(`${shot.id} v7m5 gold-flakes ${flakes} want 20-30 rotating quads (F6)`);
+  }
+  if (!Array.isArray(scene.streaks) || scene.streaks.length < 2) {
+    fails.push(`${shot.id} v7m5 streaks ${(scene.streaks || []).length} want >= 2 motion streaks (F6)`);
+  }
+  const call = scene.commentaryCall;
+  if (!call || call.kind !== 'double' || !call.vi || !call.en || !call.text.includes('\u00b7')) {
+    fails.push(`${shot.id} v7m5 commentary-call ${JSON.stringify(call)} want a bilingual double line (F7)`);
+  }
+  if (!Array.isArray(COMMENTARY_LINES) || COMMENTARY_LINES.length < 40
+    || COMMENTARY_LINES.some((line) => !line.vi || !line.en || !line.kind)) {
+    fails.push(`${shot.id} v7m5 commentary-bank ${(COMMENTARY_LINES || []).length} lines want >= 40 bilingual (F7)`);
   }
 }
 

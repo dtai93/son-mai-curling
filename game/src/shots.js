@@ -1,6 +1,7 @@
 /** Deterministic scenes for ?shot=aim|sweep|takeout|summary&seed=1. */
 
-import { winSeries } from './commentary.js';
+import { commentaryForEvent, winSeries } from './commentary.js';
+import { gradeShotToast, spawnGoldLeafBurst } from './impact-juice-gold-leaf.js';
 import { SHEET } from './config.js';
 import { hallById } from './data-skips.js';
 import { callById, callOdds, rivalCallPhrase, shotLogFromRest, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
@@ -72,6 +73,10 @@ export function createMatch(seed, mode) {
     lanesUsed: 0,
     shotHits: 0,
     marks: [],
+    juice: null,
+    shotToast: null,
+    commentaryCall: null,
+    streaks: [],
     replayBar: null,
     hitSpeed: 0,
     winningCall: '',
@@ -466,6 +471,62 @@ function buildTakeout(state) {
     shotLogFromRest('E6-8', state.stones[0], 'draw', 0),
     shotLogFromRest('E6-9', state.stones[1], 'draw', 0),
   ];
+  // v7-M5 F6/F7: the replay freezes the collision moment. The
+  // gold-leaf burst re-spawns deterministically at the first real
+  // impact mark (seeded rng, aged 0.14s so flakes are mid-flight),
+  // streaks ride the simulated post-impact velocities, and the
+  // grade toast + caster line are earned by the simulated outcome
+  // (removed count from the physics above), never staged text.
+  // Impacts age out during the run to rest, so the burst anchors
+  // on the recorded impact marks; streak directions come from the
+  // simulated flight tracks through those marks.
+  const firstMark = state.marks[0];
+  if (firstMark) {
+    spawnGoldLeafBurst(state,
+      { x: firstMark.x, y: firstMark.y, power: Math.min(2.2, state.hitSpeed || 1.6) },
+      mulberry32((state.seed || 1) * 7919 + 5));
+    if (state.juice) state.juice.age = 0.14;
+  }
+  state.streaks = [];
+  const deliveryFlight = (state.flights || [])
+    .filter((flight) => flight.team === 'hong')
+    .sort((a, b) => (b.points || []).length - (a.points || []).length)[0];
+  for (const flight of state.flights || []) {
+    const pts = flight.points || [];
+    if (pts.length < 3) continue;
+    if (flight.team === 'bach') {
+      const a = pts[0];
+      const b = pts[Math.min(5, pts.length - 1)];
+      const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      state.streaks.push({
+        x: a.x, y: a.y, team: 'bach',
+        vx: ((b.x - a.x) / d) * 2.1, vy: ((b.y - a.y) / d) * 2.1,
+      });
+    } else if (firstMark && flight === deliveryFlight) {
+      let near = 0;
+      let best = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const d = Math.hypot(pts[i].x - firstMark.x, pts[i].y - firstMark.y);
+        if (d < best) { best = d; near = i; }
+      }
+      const a = pts[Math.max(0, near - 4)];
+      const d = Math.hypot(firstMark.x - a.x, firstMark.y - a.y) || 1;
+      state.streaks.push({
+        x: firstMark.x, y: firstMark.y, team: 'hong',
+        vx: ((firstMark.x - a.x) / d) * 2.4, vy: ((firstMark.y - a.y) / d) * 2.4,
+      });
+    }
+  }
+  const replayEvent = {
+    callId: 'double',
+    removed,
+    hits: sim.hitCount || state.marks.length,
+    bestCm: Math.round((state.analysis.restMeters || 9) * 100),
+    lying: afterScore.team === 'hong',
+    seed: state.seed,
+  };
+  state.shotToast = gradeShotToast(replayEvent);
+  state.commentaryCall = commentaryForEvent(replayEvent);
   state.message = 'Double takeout.';
   state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
