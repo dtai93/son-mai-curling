@@ -631,8 +631,10 @@ function drawVietnamTourMap(g, addRect, out) {
   // Markers at the exact spec coordinates, north to south.
   const stops = [
     { name: 'HÀ NỘI', nx: 0.40, ny: 0.09, colour: '#D7263D' },
-    { name: 'HUẾ', nx: 0.52, ny: 0.40, colour: '#6C4AB0' },
-    { name: 'HỘI AN', nx: 0.62, ny: 0.46, final: true, colour: '#E8B33C' },
+    // FIX5 item 3: Huế/Hội An nudged apart (was ny 0.40/0.46, labels
+    // touching) and their labels offset further, leader lines angled.
+    { name: 'HUẾ', nx: 0.52, ny: 0.39, labelDy: -8, colour: '#6C4AB0' },
+    { name: 'HỘI AN', nx: 0.62, ny: 0.47, labelDy: 8, final: true, colour: '#E8B33C' },
     { name: 'ĐÀ LẠT', nx: 0.62, ny: 0.70, colour: '#2E6B4F' },
     { name: 'CỬU LONG', nx: 0.30, ny: 0.88, colour: '#1F5FBF' },
   ];
@@ -651,23 +653,40 @@ function drawVietnamTourMap(g, addRect, out) {
   stops.forEach((stop) => {
     const cx = px(stop.nx);
     const cy = py(stop.ny);
+    const labelY = cy + (stop.labelDy || 0);
     // Leader line from the marker to its label, clear of the country.
     g.beginPath();
     g.moveTo(cx + 6, cy);
-    g.lineTo(labelX - 4, cy);
+    g.lineTo(labelX - 4, labelY);
     g.lineWidth = 1.5;
     g.strokeStyle = 'rgba(255,243,214,0.8)';
     g.stroke();
+    // FIX5 item 3: the final stop (Hội An) gets a bright gold ring
+    // around its medallion so it reads as the current/final stop,
+    // distinct from the other city markers; footer kept below.
+    if (stop.final) {
+      g.beginPath();
+      g.arc(cx, cy, 15.5, 0, Math.PI * 2);
+      g.lineWidth = 5.5;
+      g.strokeStyle = '#5A0F0A';
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, 15.5, 0, Math.PI * 2);
+      g.lineWidth = 3;
+      g.strokeStyle = '#FFD95E';
+      g.stroke();
+    }
     // Hall medallion: coloured disc, gold rim, star core.
     g.beginPath();
-    g.arc(cx, cy, stop.final ? 13 : 11, 0, Math.PI * 2);
+    g.arc(cx, cy, stop.final ? 12 : 11, 0, Math.PI * 2);
     g.fillStyle = stop.colour;
     g.fill();
     g.lineWidth = 3;
     g.strokeStyle = '#F2D16B';
     g.stroke();
     text(g, '★', cx, cy + 1, stop.final ? 15 : 13, '#FFF8EC');
-    text(g, stop.name, labelX, cy, 12, stop.final ? '#F2D16B' : CREAM, 'left');
+    text(g, stop.final ? `${stop.name} ★` : stop.name, labelX, labelY, 12,
+      stop.final ? '#F2D16B' : CREAM, 'left');
   });
   text(g, 'HỘI AN · FINAL', x + w / 2, y + h - 16, 14);
   addRect('vietnam-tour-map', x, y, w, h);
