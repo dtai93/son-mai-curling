@@ -95,15 +95,33 @@ export function drawMulticamChip(g, info, rect, record) {
     g.fill();
   }
   const label = info.label || multicamLabel(info.camId);
-  g.font = '800 18px system-ui, Arial, Helvetica, sans-serif';
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillStyle = '#FFF8EC';
-  const maxW = r.w - 48;
-  g.fillText(label, r.x + 42, by + 1, maxW);
-  if (record) {
-    const w = Math.min(g.measureText(label).width, maxW);
-    record(label, r.x + 42, by + 1, 18, maxW, w);
+  const maxW = r.w - 56;
+  // FIX7 PART3 sweep-save badge: CAM line over SWEEP SAVE deltas,
+  // both at readable size inside the 380x52 chip.
+  const cut = label.indexOf(' \u00b7 SWEEP SAVE');
+  if (cut > 0 && r.h >= 48) {
+    const line1 = label.slice(0, cut);
+    const line2 = label.slice(cut + 3);
+    g.font = '800 18px system-ui, Arial, Helvetica, sans-serif';
+    g.fillStyle = '#FFF8EC';
+    g.fillText(line1, r.x + 44, r.y + 17, maxW);
+    if (record) record(line1, r.x + 44, r.y + 17, 18, maxW,
+      Math.min(g.measureText(line1).width, maxW));
+    g.font = '800 15px system-ui, Arial, Helvetica, sans-serif';
+    g.fillStyle = '#F2D16B';
+    g.fillText(line2, r.x + 44, r.y + 38, maxW);
+    if (record) record(line2, r.x + 44, r.y + 38, 15, maxW,
+      Math.min(g.measureText(line2).width, maxW));
+  } else {
+    g.font = '800 18px system-ui, Arial, Helvetica, sans-serif';
+    g.fillStyle = '#FFF8EC';
+    g.fillText(label, r.x + 42, by + 1, maxW);
+    if (record) {
+      const w = Math.min(g.measureText(label).width, maxW);
+      record(label, r.x + 42, by + 1, 18, maxW, w);
+    }
   }
   g.restore();
   return r;

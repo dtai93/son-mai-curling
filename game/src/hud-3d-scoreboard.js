@@ -7,12 +7,13 @@ export const HUD_LAYOUT = Object.freeze({
   frame: Object.freeze({ w: 1280, h: 800 }),
   grid: 8,
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 48 }),
-  banner: Object.freeze({ y: 56, h: 36, minW: 440, maxW: 640 }),
-  pip: Object.freeze({ x: 938, y: 64, w: 330, h: 240 }),
-  // Call strip just above the hint bar: x 8..1272, height 80 (name + %,
-  callCard: Object.freeze({ x: 8, y: 676, w: 1264, h: 80, alpha: 0.75 }),
+  banner: Object.freeze({ y: 56, h: 36, minW: 400, maxW: 640 }),
+  pip: Object.freeze({ x: 1018, y: 64, w: 250, h: 200 }),
+  // FIX7 PART3: bottom strip is ONE compact row just above the hint
+  // bar (call % + AI intent on cover, replay comparison on replay).
+  callCard: Object.freeze({ x: 8, y: 724, w: 1264, h: 36, alpha: 0.75 }),
   legend: Object.freeze({ x: 12, w: 308, wInlays: 700, wReplay: 472, h: 36, hInlays: 36, hReplay: 30, bottomGap: 8, chipGap: 8 }),
-  bubble: Object.freeze({ x: 12, y: 64, w: 268, h: 80 }),
+  bubble: Object.freeze({ x: 12, y: 64, w: 240, h: 72 }),
   // FIX2 F2/G: two skip ability cards side by side top-left on the
   abilityCards: Object.freeze({ x: 12, y: 56, w: 150, h: 86, gap: 8 }),
   // FIX2 F3/G/H: ICE REPORT chip, max 150x40, icon + temperature +

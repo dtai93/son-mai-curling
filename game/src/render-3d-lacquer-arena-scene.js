@@ -5,7 +5,8 @@ import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H, THROWE
 import { buildLacquerLanes3D, updateLacquerLanes3D, knotWorldPositions } from './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
-import { computeSweepDecisionSplit } from './sweep-decision-split.js';
+import { computeSweepDecisionSplit, sweepDecisionLabel } from './sweep-decision-split.js';
+import { caliperMeasure } from './brass-caliper-measure-cam.js';
 import { SHEET } from './config.js';
 import {
   buildArenaSheet, buildIceWearOverlay, updateArenaSheet, updateIceWearOverlay,
@@ -185,16 +186,19 @@ function stagedLanes(s) {
   return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
 }
 function pathData(s) {
-  // FIX2 A replay: top-down before/after arrows carry the story; the
-  // swept/unswept ribbons only clutter the house from above.
-  if (s.shotName === 'replay') {
-    // FIX6 PART6: real sweep-save delta for the multicam badge.
-    try {
-      s.sweepDecision = computeSweepDecisionSplit(s, (s.delivery && s.delivery.moving) ? null : {
-        aimY: s.aimY == null ? 1.1 : s.aimY,
-        weight: s.weight == null ? 0.27 : s.weight,
-        spin: s.spin == null ? -1 : s.spin });
-    } catch (e) { /* badge stays plain */ }
+  // FIX7 PART3 replay: the actual gold swept path and the dashed
+  // slate IF UNSWEPT path with its ghost stone at the unswept rest,
+  // from the pre-shot split the staging computed (never recomputed
+  // on the final house, which would price a different shot).
+  if (s.shotName === 'replay' || s.phase === 'replay') {
+    const split = s.sweepDecision;
+    if (split && split.sweptPoints && split.unsweptPoints) {
+      return { sweptPoints: split.sweptPoints,
+        unsweptPoints: split.unsweptPoints, brushPoints: [],
+        forecast: null, labelPaths: false, replay: true,
+        ghostStone: split.unsweptOutcome ? split.unsweptOutcome.rest : null,
+        time: 1.7 };
+    }
     return { sweptPoints: [], unsweptPoints: [], brushPoints: [],
       forecast: null, labelPaths: false };
   }
@@ -398,9 +402,15 @@ function renderFrame3D(canvas, hudCanvas, state) {
     (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } }
       // FIX7 PART1: the two cover trajectories are the story, draw
       // them wide: gold swept ribbon, dark slate dashed unswept.
-      : s.shotName === 'cover' ? {
+      : s.shotName === 'replay' ? {
+        // FIX7 PART3: replay paths are the story, draw them widest.
+        swept: { widthM: 0.23, glowWidthM: 0.44 },
+        unswept: { widthM: 0.14, outlineWidthM: 0.21, dashM: 0.36, gapM: 0.18 },
+        ghost: { radiusM: 0.40 },
+      } : s.shotName === 'cover' ? {
         swept: { widthM: 0.15, glowWidthM: 0.30 },
         unswept: { widthM: 0.09, outlineWidthM: 0.15, dashM: 0.26, gapM: 0.16 },
+        ghost: { radiusM: 0.345 },
       } : {});
   // FIX2 F1/H: glowing weight bands on the ice + stop line + target
   // ring, only on the aim decision (cover stays clean).
@@ -780,6 +790,24 @@ function renderFrame3D(canvas, hudCanvas, state) {
     momentum: hud.momentum || null,
     // FIX2 F5: multicam chip + three-camera plan as drawn (replay).
     replayMulticam: hud.replayMulticam || null,
+    // FIX7 PART3: sweep-save split + caliper measure as drawn.
+    sweepDecision: s.sweepDecision ? {
+      isSweepSave: !!s.sweepDecision.isSweepSave,
+      carryGainCm: s.sweepDecision.carryGainCm,
+      bendDeltaCm: s.sweepDecision.bendDeltaCm,
+      label: sweepDecisionLabel(s.sweepDecision),
+      sweptRest: s.sweepDecision.sweptOutcome.rest,
+      unsweptRest: s.sweepDecision.unsweptOutcome.rest,
+      sweptCm: s.sweepDecision.sweptOutcome.deliveryCm,
+      unsweptCm: s.sweepDecision.unsweptOutcome.deliveryCm,
+    } : null,
+    measureCam: hud.measureCam ? { ...hud.measureCam,
+      ...(() => { const cal = caliperMeasure(s); return {
+        deltaCm: cal.deltaCm,
+        pair: cal.pair.map((e) => ({ id: e.id, team: e.team,
+          cmExact: Math.round(e.cmExact * 10) / 10, rank: e.rank })),
+      }; })() } : null,
+    replayComparison: hud.replayComparison || null,
     // FIX2 F6: li xi shop panel + daily challenge as drawn (cup/live).
     liXiShop: hud.liXiShop || null,
     // FIX2 F7: skins ledger / hotseat prompt as drawn (live modes;

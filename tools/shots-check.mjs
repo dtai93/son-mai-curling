@@ -3322,8 +3322,8 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') {
     const pip = layout.pip;
-    if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== 240)
-      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x240`);
+    if (!pip || !pip.rect || pip.rect.x !== 1018 || pip.rect.y !== 64 || pip.rect.w !== 250 || pip.rect.h !== 200)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 1018,64 250x200`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
       // cm labels must equal the computed distance for every recorded
@@ -3348,7 +3348,7 @@ function checkM3(shot, layout, fails) {
           || m.to.y < pip.rect.y || m.to.y > pip.rect.y + pip.rect.h)
           fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
-      REPORT.push(`${shot.id} pip 330x240 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+      REPORT.push(`${shot.id} pip 250x200 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
     }
     // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
     // projected from the recorded camera, not from a recorded bbox.
@@ -3396,9 +3396,9 @@ function checkM3(shot, layout, fails) {
   if (shot.kind === 'replay') {
     const st = layout.staging || {};
     if (!(st.ghosts >= 2)) fails.push(`${shot.id} 3d-replay-ghosts ${st.ghosts} want >=2 before-ghosts`);
-    if (!(st.arrows >= 2)) fails.push(`${shot.id} 3d-replay-arrows ${st.arrows} want >=2 travel arrows`);
+    if (st.arrows !== 0) fails.push(`${shot.id} 3d-replay-arrows ${st.arrows} want 0 (swept/unswept paths carry the story)`);
     if (!(st.flakes >= 0 && st.flakes <= 64)) fails.push(`${shot.id} 3d-replay-flakes ${st.flakes} want <=64 (halved, impact only)`);
-    else REPORT.push(`${shot.id} replay ghosts ${st.ghosts} arrows ${st.arrows} flakes ${st.flakes}`);
+    else REPORT.push(`${shot.id} replay ghosts ${st.ghosts} flakes ${st.flakes}`);
   }
   if (shot.kind === 'cup') {
     const tb = layout.trophy && layout.trophy.bbox;
@@ -3932,6 +3932,24 @@ function checkM4(shot, layout, fails) {
     if (opaqueFrac > opaqueGate)
       fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > ${opaqueGate * 100}% excl House Cam`);
   }
+  // FIX7 PART3 HUD budget: union of ALL panels alpha>=0.5, counted
+  // in full (no opacity evasion), House Cam included.
+  {
+    const rects = ui.filter((r) => r.opaque >= 0.5);
+    const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
+    const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+    let area = 0;
+    for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < ys.length; j++) {
+      const cx = (xs[i] + xs[i + 1]) / 2; const cy = (ys[j] + ys[j + 1]) / 2;
+      if (rects.some((r) => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h)) {
+        area += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+      }
+    }
+    const pct = area / (FRAME_W * FRAME_H) * 100;
+    const gate = shot.kind === 'cover' ? 28 : 30;
+    REPORT.push(`${shot.id} HUD union alpha>=0.5 ${pct.toFixed(2)}% (gate <=${gate}%, all panels)`);
+    if (pct > gate) fails.push(`${shot.id} 3d-hud-union ${pct.toFixed(2)}% > ${gate}%`);
+  }
   // iceFraction is the actual ray-sampled ice share (spec D), checked
   // against the recomputation below, never against uiFreeFraction.
   // Honest actual ice (B2/D): ray-sampled ice plane X -2..42 Z -2.5..2.5
@@ -3963,7 +3981,8 @@ function checkM4(shot, layout, fails) {
     for (const n of ['scoreboard', 'hint-bar'])
       if (names.has(n)) fails.push(`${shot.id} 3d-cup-clutter ${n} present, want consolidated away (F6/G)`);
   }
-  if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
+  if (shot.kind === 'cover' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
+  if (shot.kind === 'replay' && !names.has('replay-comparison')) fails.push(`${shot.id} 3d-ui-missing replay-comparison`);
   if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
     fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
   // FIX2 F3/G/H: ICE REPORT chip max 150x40 on the cover only (icon +
@@ -4088,13 +4107,17 @@ function checkM4(shot, layout, fails) {
       const plan = (mc && mc.plan) || [];
       const wantLabels = ['CAM 1 \u00b7 BROADCAST \u00b7 2.00\u00d7',
         'CAM 2 \u00b7 HOUSE \u00b7 0.25\u00d7', 'CAM 3 \u00b7 STONE \u00b7 0.50\u00d7'];
-      if (chips.length !== 1 || !chip || chip.h !== 40 || chip.w > 280
-        || chip.label !== wantLabels[1] || chip.cam !== 2 || chip.speed !== 0.25
-        || !mc || mc.label !== wantLabels[1] || !mc.slowmo || !mc.hasImpact
+      const sd = layout.sweepDecision || {};
+      const wantBadge = `${wantLabels[1]} \u00b7 SWEEP SAVE (${sd.carryGainCm > 0 ? '+' : ''}${sd.carryGainCm} cm carry \u00b7 ${sd.bendDeltaCm > 0 ? '+' : ''}${sd.bendDeltaCm} cm curl)`;
+      if (chips.length !== 1 || !chip || chip.h !== 52 || chip.w > 400
+        || chip.label !== wantBadge || chip.cam !== 2 || chip.speed !== 0.25
+        || !mc || mc.label !== wantBadge || !mc.slowmo || !mc.hasImpact
+        || !sd.isSweepSave
         || JSON.stringify(plan.map((seg) => seg.label)) !== JSON.stringify(wantLabels)
         || !(plan[1] && plan[1].from <= mc.impactFrame && mc.impactFrame < plan[1].to)
-        || !(layout.texts || []).some((t) => t.text === wantLabels[1]))
-        fails.push(`${shot.id} 3d-replay-multicam ${JSON.stringify({ chips, mc })} want one 40px CAM 2 HOUSE 0.25x chip, 3-cam plan over impact`);
+        || !(layout.texts || []).some((t) => t.text === wantLabels[1])
+        || !(layout.texts || []).some((t) => String(t.text).startsWith('SWEEP SAVE')))
+        fails.push(`${shot.id} 3d-replay-multicam ${JSON.stringify({ chips, mc, wantBadge })} want CAM 2 HOUSE 0.25x + SWEEP SAVE deltas chip, 3-cam plan over impact`);
       else REPORT.push(`${shot.id} multicam ${mc.label} chip ${chip.w}x${chip.h} plan ${plan.map((seg) => seg.label).join(' | ')} impact frame ${mc.impactFrame}/${mc.totalFrames}`);
     } else if (chips.length || mc) {
       fails.push(`${shot.id} 3d-replay-multicam present off-replay, want replay only (G budget)`);
@@ -4148,8 +4171,44 @@ function checkM4(shot, layout, fails) {
     }
   }
   const card = ui.find((r) => r.name === 'call-card');
-  if (card && (card.x !== 8 || card.w !== 1264 || card.h > 88 || card.y + card.h > 756))
-    fails.push(`${shot.id} 3d-call-card-strip ${card.x},${card.y} ${card.w}x${card.h} want x8 w1264 h<=88 above hint bar`);
+  if (card && (card.x !== 8 || card.w !== 1264 || card.h > 40 || card.y + card.h > 760))
+    fails.push(`${shot.id} 3d-call-card-strip ${card.x},${card.y} ${card.w}x${card.h} want one row x8 w1264 h<=40 above hint bar`);
+  if (shot.kind === 'replay') {
+    const comp = ui.find((r) => r.name === 'replay-comparison');
+    if (!comp || comp.h > 40 || names.has('call-card'))
+      fails.push(`${shot.id} 3d-replay-comparison ${JSON.stringify(comp)} want compact comparison strip, no aim call-card`);
+    const txt = (layout.texts || []).map((t) => String(t.text));
+    if (!txt.some((t) => t.startsWith('SWEPT \u00b7'))
+      || !txt.some((t) => t.startsWith('IF UNSWEPT \u00b7'))
+      || txt.some((t) => /^(DRAW|TAKEOUT|FREEZE) \d+%$/.test(t))
+      || txt.some((t) => t.includes('AIM mouse')))
+      fails.push(`${shot.id} 3d-replay-strip-texts ${JSON.stringify(txt)} want SWEPT/IF UNSWEPT legend, no aim controls`);
+    const mc2 = layout.measureCam || {};
+    const mr = ui.find((r) => r.name === 'measure-cam');
+    const pipR = layout.pip && layout.pip.rect;
+    const overlap = mr && pipR && mr.x < pipR.x + pipR.w && pipR.x < mr.x + mr.w
+      && mr.y < pipR.y + pipR.h && pipR.y < mr.y + mr.h;
+    if (!mr || mr.w !== 190 || mr.h !== 190 || overlap
+      || !(mc2.deltaCm <= 10) || !Array.isArray(mc2.pair) || mc2.pair.length !== 2
+      || mc2.pair[0].team === mc2.pair[1].team)
+      fails.push(`${shot.id} 3d-measure-cam ${JSON.stringify({ mr, mc2, overlap })} want 190x190 clear of House Cam, opposing pair delta<=10cm`);
+    else REPORT.push(`${shot.id} measure cam 190x190 pair ${mc2.pair.map((e) => e.team + ' ' + e.cmExact + 'cm').join(' vs ')} delta ${mc2.deltaCm.toFixed(1)}cm`);
+    const pa = layout.paths || {};
+    if (!pa.swept || !pa.unswept || !pa.sweptEnd || !pa.unsweptEnd)
+      fails.push(`${shot.id} 3d-replay-paths swept=${pa.swept} unswept=${pa.unswept} want both`);
+    else {
+      const sep = Math.hypot(pa.sweptEnd.x - pa.unsweptEnd.x, pa.sweptEnd.y - pa.unsweptEnd.y);
+      REPORT.push(`${shot.id} replay swept/unswept end separation ${sep.toFixed(1)}px`);
+      if (sep < 20) fails.push(`${shot.id} 3d-replay-paths-not-diverging ${sep.toFixed(1)}px < 20`);
+    }
+  }
+  if (shot.kind === 'cover') {
+    const txt = (layout.texts || []).map((t) => String(t.text));
+    const callPcts = txt.filter((t) => /^(COME-AROUND|TAKEOUT|FREEZE|DRAW|GUARD) \d+%$/.test(t));
+    if (callPcts.length < 3 || !txt.some((t) => t.includes('NEXT:')))
+      fails.push(`${shot.id} 3d-cover-strip ${JSON.stringify(callPcts)} want one row call % x3 + AI NEXT intent`);
+    else REPORT.push(`${shot.id} cover strip ${callPcts.join(' | ')} + AI intent`);
+  }
   // No second right-hand column below the House Cam on gameplay shots.
   if (shot.kind !== 'cup') {
     for (const r of ui) {

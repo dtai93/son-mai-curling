@@ -5,7 +5,8 @@
 import { PALETTE,SHEET,TEAMS } from './config.js';
 import { BUTTON,measureHouseStones } from './house-cam-core.js';
 
-export const MEASURE_CAM_RECT = Object.freeze({ x: 1078,y: 548,w: 190,h: 190 });
+/* FIX7 PART3: 190x190, clear of House Cam above and strip below. */
+export const MEASURE_CAM_RECT = Object.freeze({ x: 1078,y: 518,w: 190,h: 190 });
 
 const TEAM_COLOUR = { hong: PALETTE.cinnabar,bach: PALETTE.jade };
 const BRASS = '#C9973F';
@@ -59,19 +60,19 @@ export function drawBrassCaliperMeasureCam(g,state,rect = MEASURE_CAM_RECT) {
 
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  fitText(g,'MEASURE CAM',13,w - 44);
+  fitText(g,'MEASURE CAM',15,w - 52);
   g.fillStyle = BRASS_HI;
-  g.fillText('MEASURE CAM',x + 10,y + 13);
+  g.fillText('MEASURE CAM',x + 12,y + 18);
   g.textAlign = 'right';
-  g.font = 'bold 10px system-ui,sans-serif';
+  g.font = 'bold 11px system-ui,sans-serif';
   g.fillStyle = 'rgba(244,233,216,0.75)';
-  g.fillText('M',x + w - 10,y + 13);
+  g.fillText('M',x + w - 12,y + 18);
 
   const cx = x + w / 2;
-  const cy = y + 24 + (h - 62) / 2;
-  const viewRpx = Math.min(w,h - 62) / 2 - 4;
+  const cy = y + 28 + (h - 68) / 2;
+  const viewRpx = Math.min(w,h - 68) / 2 - 2;
   const far = pair.length ? pair[pair.length - 1].distM + SHEET.stoneR : SHEET.ring4;
-  const viewRm = Math.max(0.55,Math.min(SHEET.houseR + 0.25,far + 0.14));
+  const viewRm = Math.max(0.55,Math.min(SHEET.houseR + 0.25,far + 0.03));
   const scale = viewRpx / viewRm;
   const px = (sx,sy) => ({ x: cx + (sy - BUTTON.y) * scale,y: cy - (sx - BUTTON.x) * scale });
 
@@ -138,7 +139,7 @@ export function drawBrassCaliperMeasureCam(g,state,rect = MEASURE_CAM_RECT) {
     grad.addColorStop(0,BRASS);
     grad.addColorStop(1,BRASS_HI);
     g.strokeStyle = grad;
-    g.lineWidth = 4.5;
+    g.lineWidth = 5.5;
     g.lineCap = 'round';
     g.beginPath();
     g.moveTo(cx,cy);
@@ -188,13 +189,14 @@ export function drawBrassCaliperMeasureCam(g,state,rect = MEASURE_CAM_RECT) {
     label = `#${pair[0].rank} ${teamShort(pair[0].team)} ${fmt(pair[0].cmExact)} · #${pair[1].rank} ${teamShort(pair[1].team)} ${fmt(pair[1].cmExact)}`;
     sub = `Δ ${deltaCm.toFixed(1)} cm · ${teamShort(pair[0].team)} LIES 1`;
   }
+  // FIX7 PART3: every text fits with >=10px padding on all sides.
   g.textAlign = 'center';
-  fitText(g,label,12.5,w - 14);
+  fitText(g,label,13.5,w - 20);
   g.fillStyle = PALETTE.ivory;
-  g.fillText(label,cx,y + h - 24);
-  fitText(g,sub,11.5,w - 14);
+  g.fillText(label,cx,y + h - 32);
+  fitText(g,sub,12.5,w - 20);
   g.fillStyle = BRASS_HI;
-  g.fillText(sub,cx,y + h - 10);
+  g.fillText(sub,cx,y + h - 16);
   g.restore();
   return { drawn: true,label,sub,deltaCm };
 }

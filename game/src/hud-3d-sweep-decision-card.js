@@ -5,12 +5,14 @@ import {
 } from './hud-3d-scoreboard.js';
 
 export function decisionRectOf(h) {
-  const { state, isCover, uiRects } = h;
-const decisionLabel = isCover ? sweepDecisionLabel(state.sweepDecision) : null;
+  const { state, isCover, isReplay, uiRects } = h;
+const decisionLabel = (isCover || isReplay)
+  ? sweepDecisionLabel(state.sweepDecision) : null;
 let decisionRect = null;
-if (decisionLabel) {
-  // FIX7 PART1: clearest element after the house, docked just
-  decisionRect = { name: 'sweep-decision-card', x: 84, y: 588, w: 510, h: 80,
+if (decisionLabel && isCover) {
+  // FIX7 PART1/3: clearest element after the house, docked just
+  // above the one-row bottom strip (y724).
+  decisionRect = { name: 'sweep-decision-card', x: 84, y: 636, w: 510, h: 80,
     opaque: 0.94, label: `NO SWEEP UNSWEPT ${decisionLabel.noSweep} SWEEP HARD SWEPT ${decisionLabel.sweep} ${decisionLabel.delta}` };
   uiRects.push(decisionRect);
 }
@@ -33,7 +35,7 @@ if (sweepingNow) {
     { x: Math.round(a.x + 40), y: Math.round(a.y + 190), w, h },
     { x: 96, y: 470, w, h },
   ].map((c) => ({ ...c,
-    x: clamp(c.x, 84, 1280 - 8 - w), y: clamp(c.y, 60, 676 - 8 - h) }));
+    x: clamp(c.x, 84, 1280 - 8 - w), y: clamp(c.y, 60, 724 - 8 - h) }));
   hurryRect = { name: 'sweep-call', ...placeClear(cands,
     avoid.concat(uiRects)), opaque: 0, label: 'HURRY HARD!' };
 }

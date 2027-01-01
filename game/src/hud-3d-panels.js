@@ -164,10 +164,10 @@ let bannerRect = null;
 if (showBanner) {
   const label = typeof opts.banner === 'string' ? opts.banner
     : 'LAST STONE · COME-AROUND FOR THE CUP';
-  let w = 512;
+  let w = 456;
   if (g) {
-    setFont(g, 22, 800);
-    w = clamp(Math.ceil((g.measureText(label).width + 56) / 8) * 8,
+    setFont(g, 21, 800);
+    w = clamp(Math.ceil((g.measureText(label).width + 36) / 8) * 8,
       HUD_LAYOUT.banner.minW, HUD_LAYOUT.banner.maxW);
   }
   // Top-left, clear of the house (centre/right) and the PiP.
@@ -224,9 +224,10 @@ if (multicamInfo) {
     const sg = (n) => `${n > 0 ? '+' : ''}${n}`;
     multicamInfo.label += ` \u00b7 SWEEP SAVE (${sg(sd.carryGainCm)} cm carry \u00b7 ${sg(sd.bendDeltaCm)} cm curl)`;
   }
+  const sweepSaveBadge = multicamInfo.label.includes('SWEEP SAVE');
   multicamRect = {
     name: 'replay-multicam-chip', kind: 'replay-multicam',
-    ...MULTICAM_CHIP_RECT, w: multicamInfo.label.length > 24 ? 520 : MULTICAM_CHIP_RECT.w, opaque: 0.94,
+    ...(sweepSaveBadge ? { x: 12, y: 140, w: 380, h: 52 } : MULTICAM_CHIP_RECT), opaque: 0.94,
     label: multicamInfo.label,
     cam: multicamInfo.cam, camId: multicamInfo.camId,
     speed: multicamInfo.speed, slowmo: multicamInfo.slowmo,
@@ -255,8 +256,11 @@ if (showShop) {
 let callRect = null;
 if (showCall) {
   callRect = {
-    name: 'call-card', x: HUD_LAYOUT.callCard.x, y: HUD_LAYOUT.callCard.y,
-    w: HUD_LAYOUT.callCard.w, h: HUD_LAYOUT.callCard.h,
+    // FIX7 PART3: replay bottom strip is a compact comparison, not
+    // the aim call deck; cover/live keep the full-width call row.
+    name: isReplay ? 'replay-comparison' : 'call-card',
+    x: HUD_LAYOUT.callCard.x, y: HUD_LAYOUT.callCard.y,
+    w: isReplay ? 980 : HUD_LAYOUT.callCard.w, h: HUD_LAYOUT.callCard.h,
     opaque: HUD_LAYOUT.callCard.alpha,
   };
   uiRects.push(callRect);
@@ -382,15 +386,15 @@ const showMinimap = !isCup && !isAimDecision
 let minimapRect = null;
 if (showMinimap) {
   minimapRect = { name: 'sheet-minimap', kind: 'sheet-minimap',
-    x: 8, y: isReplay ? 248 : 148, w: 64, h: 300, opaque: 0.88,
+    x: 8, y: isReplay ? 200 : 148, w: 60, h: 220, opaque: 0.88,
     label: 'HOUSE / HACK minimap' };
   uiRects.push(minimapRect);
   noteBox('main', { ...minimapRect });
 }
-const { decisionLabel, decisionRect } = decisionRectOf({ state, isCover, uiRects });
+const { decisionLabel, decisionRect } = decisionRectOf({ state, isCover, isReplay, uiRects });
 let measureRect = null;
 if (isReplay || state.measure) {
-  measureRect = { name: 'measure-cam', x: 1100, y: 500, w: 168, h: 168,
+  measureRect = { name: 'measure-cam', x: 1078, y: 518, w: 190, h: 190,
     opaque: 0.9, label: 'MEASURE CAM' };
   uiRects.push(measureRect);
 }
@@ -496,7 +500,7 @@ export function drawBannerIceMulticam(h) {
     g.lineWidth = 2;
     g.strokeStyle = C.gold;
     g.stroke();
-    text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 32);
+    text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 24);
   }
 
   // --- FIX2 F3 ICE REPORT chip (icon + temperature + arrows) ---
@@ -653,9 +657,9 @@ export function drawLegendBubbleTagsForecast(h) {
     g.ellipse(ax, ay + 16, 13, 8, 0, 0, Math.PI * 2);
     g.fillStyle = '#B3261E';
     g.fill();
-    text(g, 'BLV · CASTER', x + 60, y + 18, 14, '#B3261E', 'left', 800);
-    wrapLines(g, bubbleRect.label, 15, 700, w - 72, 3).forEach((line, li) => {
-      text(g, line, x + 60, y + 38 + li * 19, 15, '#2B1B12', 'left', 700, w - 72);
+    text(g, 'BLV · CASTER', x + 58, y + 17, 13, '#B3261E', 'left', 800);
+    wrapLines(g, bubbleRect.label, 14, 700, w - 68, 2).forEach((line, li) => {
+      text(g, line, x + 58, y + 37 + li * 18, 14, '#2B1B12', 'left', 700, w - 68);
     });
   }
 
@@ -737,12 +741,25 @@ export function drawMinimapMeasureAi(h) {
       { text: 'HACK', x: r.x + r.w / 2, y: r.y + r.h - 4, size: 8.5, w: 28, align: 'center',
         bbox: { l: r.x + r.w / 2 - 14, t: r.y + r.h - 12, r: r.x + r.w / 2 + 14, b: r.y + r.h - 3 } });
   }
-  if (measureRect) drawBrassCaliperMeasureCam(g, state, measureRect);
+  if (measureRect) {
+    const cal = drawBrassCaliperMeasureCam(g, state, measureRect);
+    // Record caliper texts so container/padding gates see them.
+    const r = measureRect;
+    texts.push(
+      { text: 'MEASURE CAM', x: r.x + 12, y: r.y + 18, size: 15, w: 118, align: 'left',
+        bbox: { l: r.x + 12, t: r.y + 7, r: r.x + 130, b: r.y + 22 } },
+      { text: cal.label, x: r.x + r.w / 2, y: r.y + r.h - 32, size: 13.5,
+        w: Math.min(r.w - 20, String(cal.label).length * 7.4), align: 'center',
+        bbox: { l: r.x + 10, t: r.y + r.h - 42, r: r.x + r.w - 10, b: r.y + r.h - 30 } },
+      { text: cal.sub, x: r.x + r.w / 2, y: r.y + r.h - 16, size: 12.5,
+        w: Math.min(r.w - 20, String(cal.sub).length * 6.8), align: 'center',
+        bbox: { l: r.x + 10, t: r.y + r.h - 24, r: r.x + r.w - 10, b: r.y + r.h - 11 } });
+  }
   if (aiPillRect && aiIntent) drawAiIntentPill(g, aiIntent, aiPillRect);
 }
 
 export function drawAimShopHint(h) {
-  const { g, state, opts, C, result, texts, meterRect, wheelRect, abilityRects, aimDetailRect, showShop, shopOptsTotals, isCup, isAimDecision, progress, chips, sweepingNow } = h;
+  const { g, state, opts, C, result, texts, meterRect, wheelRect, abilityRects, aimDetailRect, showShop, shopOptsTotals, isCup, isReplay, isAimDecision, progress, chips, sweepingNow } = h;
   // --- FIX2 F1 aim decision: weight meter + shot wheel ---
   if (meterRect && wheelRect) {
     const record = (entry) => texts.push(entry);
@@ -782,25 +799,27 @@ export function drawAimShopHint(h) {
         ? `SKIN ×${skinsAtStake(state)} · HOLD throw`
         : isAimDecision
           ? (abilityRects.length ? 'HOLD throw' : 'HOLD throw · 1–8 call')
-          : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
+          : isReplay
+            ? 'REPLAY · R exit · CAM 2 HOUSE 0.25\u00d7'
+            : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
       16, hy + 25, 19, C.ivory, 'left', 700, 470);
-    const middle = isAimDecision
+    const middle = isAimDecision || isReplay
       ? '' : [progress, chips.join(' · ')].filter(Boolean).join(' · ');
     if (middle) {
       text(g, middle, 500, hy + 25, 17, C.goldBright, 'left', 700, 300);
     }
-    const heatRaw = isAimDecision ? null : num(state.sweepHeat, 0);
+    const heatRaw = isAimDecision || isReplay ? null : num(state.sweepHeat, 0);
     const heat = heatRaw == null ? 0
       : clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
-    if (!isAimDecision) text(g, 'SWEEP', 812, hy + 25, 19, C.goldBright, 'left', 800);
+    if (!isAimDecision && !isReplay) text(g, 'SWEEP', 812, hy + 25, 19, C.goldBright, 'left', 800);
     const meterX = 884;
     const meterW = 104;
-    if (!isAimDecision) {
+    if (!isAimDecision && !isReplay) {
       roundRectPath(g, meterX, hy + 10, meterW, 16, 8);
       g.fillStyle = 'rgba(255,248,236,0.18)';
       g.fill();
     }
-    if (!isAimDecision && heat > 0) {
+    if (!isAimDecision && !isReplay && heat > 0) {
       // FIX5 item 5: SWEEP bar glows while sweeping.
       g.save();
       if (sweepingNow) { g.shadowColor = C.goldBright; g.shadowBlur = 14; }
@@ -814,7 +833,7 @@ export function drawAimShopHint(h) {
       }
       g.restore();
     }
-    if (!isAimDecision) {
+    if (!isAimDecision && !isReplay) {
       text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 25, 19, C.ivory, 'left', 800);
     }
     const resurfaces = num(
@@ -822,13 +841,14 @@ export function drawAimShopHint(h) {
         : state.resurfaceCount != null ? state.resurfaceCount : state.resurfaces,
       2,
     );
-    const pillW = 176;
+    const pillW = isReplay ? 200 : 176;
     roundRectPath(g, 1280 - 16 - pillW, hy + 4, pillW, 28, 8);
     g.fillStyle = resurfaces > 0 ? C.goldBright : 'rgba(255,248,236,0.25)';
     g.fill();
-    text(g, abilityRects.length ? `RESURFACE×${resurfaces}` : `RESURFACE ×${resurfaces}`,
+    text(g, isReplay ? 'SWEEP SAVE REPLAY'
+      : abilityRects.length ? `RESURFACE×${resurfaces}` : `RESURFACE ×${resurfaces}`,
       1280 - 16 - pillW / 2, hy + 24, 18,
-      resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
+      resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800, pillW - 16);
   }
   }
 }

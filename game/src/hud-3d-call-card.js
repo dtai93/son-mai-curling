@@ -196,89 +196,64 @@ function winSeriesOf(state, rows, winPct) {
 
 
 export function drawCallStrip(h) {
-  const { g, state, C, callRect, plans, winPct, rows } = h;
-  // --- Horizontal call strip: three plans, KHÓI read, win graph ---
-  if (callRect) {
-    const { x, y, w, h } = callRect;
-    roundRectPath(g, x, y, w, h, 10);
-    g.fillStyle = `rgba(58,16,12,${HUD_LAYOUT.callCard.alpha})`;
-    g.fill();
-    g.lineWidth = 2;
-    g.strokeStyle = C.gold;
-    g.stroke();
-
-    // FIX4 item 1: plan name + big %, then the real detail line
-    // (15 px, never truncated) and the forecast line under it.
-    const planW = 240;
-    plans.forEach((plan, i) => {
-      const px = x + 8 + i * (planW + 8);
-      if (plan.selected) {
-        roundRectPath(g, px, y + 5, planW, h - 10, 8);
-        g.fillStyle = 'rgba(201,162,39,0.22)';
-        g.fill();
-        g.fillStyle = C.goldBright;
-        g.fillRect(px, y + 5, 5, h - 10);
-      }
-      text(g, plan.name, px + 14, y + 27, 20,
-        plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 100);
-      text(g, `${plan.win}%`, px + planW - 10, y + 30, 30,
-        plan.selected ? C.goldBright : C.ivory, 'right', 800);
-      if (plan.summary) {
-        text(g, plan.summary, px + 14, y + 52, 17,
-          plan.selected ? C.ivory : 'rgba(255,248,236,0.88)',
-          'left', 700, planW - 24);
-      }
-      if (plan.forecast) {
-        text(g, plan.forecast, px + 14, y + 72, 15,
-          C.goldBright, 'left', 700, planW - 24);
-      }
-    });
-
-    const divider = (dx) => {
-      g.strokeStyle = 'rgba(201,162,39,0.55)';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(dx, y + 8);
-      g.lineTo(dx, y + h - 8);
-      g.stroke();
+  const { g, state, C, callRect, plans, winPct, isReplay, decisionLabel } = h;
+  if (!callRect) return;
+  const { x, y, w, h: hh } = callRect;
+  roundRectPath(g, x, y, w, hh, 10);
+  g.fillStyle = `rgba(58,16,12,${HUD_LAYOUT.callCard.alpha})`;
+  g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = C.gold;
+  g.stroke();
+  const baseline = y + 24;
+  // FIX7 PART3 replay: compact actual-vs-unswept comparison with the
+  // path legend in the strip (gold swept, slate dashed IF UNSWEPT).
+  // No aim calls, no rival read, no win graph during replay.
+  if (isReplay) {
+    const label = decisionLabel || {};
+    const delta = label.delta || '';
+    const seg = (sx, dashed, colour, str, maxW) => {
+      g.save();
+      g.lineCap = 'round';
+      g.strokeStyle = colour;
+      g.lineWidth = 5;
+      g.setLineDash(dashed ? [7, 5] : []);
+      g.beginPath(); g.moveTo(sx, y + hh / 2); g.lineTo(sx + 34, y + hh / 2); g.stroke();
+      g.restore();
+      return text(g, str, sx + 42, baseline, 19, C.ivory, 'left', 800, maxW);
     };
-    divider(x + 756);
-    divider(x + 1016);
-
-    const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-    text(g, `${rivalName} READS YOU`, x + 768, y + 24, 19, C.goldBright, 'left', 800, 236);
-    wrapLines(g, rivalLineOf(state), 16, 600, 236, 2).forEach((line, li) => {
-      text(g, line, x + 768, y + 48 + li * 20, 16, C.ivory, 'left', 600, 236);
-    });
-
-    text(g, 'WIN % BY END', x + 1028, y + 24, 18, C.goldBright, 'left', 800, 150);
-    text(g, `${winPct}%`, x + w - 12, y + 25, 20, C.goldBright, 'right', 800);
-    const values = winSeriesOf(state, rows, winPct);
-    const plotX = x + 1032;
-    const plotY = y + 34;
-    const plotW = 216;
-    const plotH = 32;
-    g.strokeStyle = 'rgba(255,248,236,0.35)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(plotX, plotY + plotH / 2);
-    g.lineTo(plotX + plotW, plotY + plotH / 2);
-    g.stroke();
-    const pts = values.map((v, i) => [
-      plotX + (i / 7) * plotW,
-      plotY + plotH - (v / 100) * plotH,
-    ]);
-    g.strokeStyle = C.goldBright;
-    g.lineWidth = 3;
-    g.beginPath();
-    pts.forEach(([px, py], i) => (i === 0 ? g.moveTo(px, py) : g.lineTo(px, py)));
-    g.stroke();
-    pts.forEach(([px, py], i) => {
-      g.beginPath();
-      g.arc(px, py, i === 7 ? 5 : 3, 0, Math.PI * 2);
-      g.fillStyle = i === 7 ? C.goldBright : C.ivory;
-      g.fill();
-    });
+    seg(x + 14, false, '#E39A00',
+      `SWEPT \u00b7 ${label.sweep || 'ACTUAL'}`, 300);
+    seg(x + 368, true, '#8FA6BC',
+      `IF UNSWEPT \u00b7 ${label.noSweep || ''}`, 300);
+    if (delta) {
+      text(g, delta, x + w - 14, baseline, 18, C.goldBright, 'right', 800, 240);
+    }
+    return;
   }
-
+  // FIX7 PART3 cover/live: ONE compact row, the key call percentages
+  // plus the actual AI next-shot intent (the stored rival call from
+  // chooseAiShot when staged, else the live rival read).
+  let cx = x + 16;
+  plans.forEach((plan, i) => {
+    if (i > 0) {
+      text(g, '\u00b7', cx, baseline, 20, 'rgba(255,248,236,0.6)', 'left', 800);
+      cx += 18;
+    }
+    const str = `${plan.name} ${plan.win}%`;
+    const used = text(g, str, cx, baseline, 20,
+      plan.selected ? C.goldBright : C.ivory, 'left', 800, 250);
+    if (plan.selected) {
+      g.fillStyle = C.goldBright;
+      g.fillRect(cx, y + hh - 5, Math.min(used, 250), 3);
+    }
+    cx += Math.min(used, 250) + 22;
+  });
+  const rivalName = String(state.rivalName || 'KH\u00d3I').toUpperCase();
+  const intent = state.rivalCall
+    ? `${rivalName} NEXT: ${String(state.rivalCall).toUpperCase()}`
+    : `${rivalName} READS YOU \u00b7 ${rivalLineOf(state)}`;
+  text(g, intent, x + w - 16, baseline, 20, C.goldBright, 'right', 800,
+    Math.max(180, x + w - 16 - cx - 12));
+  void winPct;
 }

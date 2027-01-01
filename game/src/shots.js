@@ -14,6 +14,9 @@ import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
 import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.js';
 import { beginMulticamRecording, finalizeMulticam, setMulticamCursor } from './replay-multicam-slowmo.js';
+import { computeSweepDecisionSplit } from './sweep-decision-split.js';
+import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
+import { broomById } from './data-skips.js';
 import { awardMatchReward, buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
 
@@ -407,25 +410,41 @@ function buildTakeout(state) {
   state.thrower = 'hong';
   state.stonesThrown = 10;
   state.callId = 'double';
-  state.weight = 0.98;
-  state.aimY = -0.4;
+  // FIX7 PART3 replay sweep save, searched against the unchanged
+  // physics: aim -1.0, weight 1.0, spin +1, swept hard from the hog.
+  // computeSweepDecisionSplit on the pre-shot house: IF UNSWEPT the
+  // delivery rests 114 cm and BACH LIES 1 (4-6); SWEPT it removes
+  // both target Bach stones, sticks at 58 cm and HONG LIES 1 (5-5),
+  // -36 cm carry, +52 cm curl, isSweepSave. The surviving Bach at
+  // (36.50, 0.40) lies 62 cm, so the final measure is a genuine
+  // 58 vs 62 cm close pair (delta about 4 cm) for the caliper.
+  state.weight = 1.0;
+  state.aimY = -1.0;
   state.spin = 1;
   const line = predictShotTrajectory({
     x: SHEET.hackX,
     y: 0,
-    aimY: -0.4,
-    weight: 0.98,
+    aimY: -1.0,
+    weight: 1.0,
     spin: 1,
-    sweep: 0,
+    sweep: 0.3,
   });
   const py = yOnPath(line, 35.55);
   const resting = [
-    rest(1, 'bach', 35.55, py + 0.34, 0.2),
-    rest(2, 'bach', 36.33, py + 0.5, -0.4),
+    rest(1, 'bach', 35.55, py - 0.48, 0.2),
+    rest(2, 'bach', 36.33, py + 0.35, -0.4),
     rest(7, 'hong', 34.78, 0.06, 0.3),
+    rest(3, 'bach', 36.50, 0.40, -0.2),
   ];
   const beforeScore = scoreEnd(resting);
-  const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
+  // The split is computed on the PRE-shot house and kept on state:
+  // the replay HUD badge/strip and the gold/slate paths all read it.
+  state.sweepDecision = computeSweepDecisionSplit({
+    stones: resting, totals: state.totals, thrower: 'hong',
+    stonesThrown: state.stonesThrown, end: state.end,
+    hallId: 'da-lat', seed: state.seed, sweepHeat: 0, lanes: [],
+  }, { aimY: -1.0, weight: 1.0, spin: 1 });
+  const sim = simulateDelivery(resting, -1.0, 1.0, 1, SHEET.hogX, (delivery, simState, steps, hitAt, secondAt) => {
     if (secondAt < 0) return false;
     return !simState.stones.some((stone) => stone.alive && stone.moving);
   });
@@ -454,7 +473,19 @@ function buildTakeout(state) {
   };
   state.analysis = {
     trial: state.trial,
-    beforeGhosts: resting.filter((stone) => stone.team === 'bach').map(pose),
+    // BEFORE ghosts are only the two displaced Bach stones; the
+    // surviving close-measure Bach never moved, so no ghost for it.
+    beforeGhosts: resting.filter((stone) => {
+      if (stone.team !== 'bach') return false;
+      const now = sim.stones.find((s2) => s2.id === stone.id);
+      return !now || !now.alive
+        || Math.hypot(now.x - SHEET.teeX, now.y) > SHEET.houseR;
+    }).map(pose),
+    sweepSave: !!(state.sweepDecision && state.sweepDecision.isSweepSave),
+    carryGainCm: state.sweepDecision ? state.sweepDecision.carryGainCm : null,
+    bendDeltaCm: state.sweepDecision ? state.sweepDecision.bendDeltaCm : null,
+    unsweptRest: state.sweepDecision
+      ? { ...state.sweepDecision.unsweptOutcome.rest } : null,
     removed,
     hit1: sim.hitSpeed || 0,
     hit2: sim.secondSpeed || 0,
@@ -470,8 +501,8 @@ function buildTakeout(state) {
   state.sweeping = false;
   state.sweepHeat = 0;
   state.callId = 'double';
-  state.weight = 0.98;
-  state.aimY = -0.4;
+  state.weight = 1.0;
+  state.aimY = -1.0;
   state.hitSpeed = sim.hitSpeed || 0;
   state.secondSpeed = sim.secondSpeed || 0;
   state.marks = (sim.marks || []).slice(0, 2);
@@ -560,7 +591,7 @@ function buildTakeout(state) {
   // F4: the staged double (real removed count above) sends the needle
   // Hong and puts the replay crowd on its feet, flags and phones up.
   applyShotToMomentum(state, { ...replayEvent, team: 'hong', grade: state.shotToast.grade, end: 7, stonesThrown: 10, scoreDiff: -1 });
-  state.message = 'Double takeout.';
+  state.message = 'Sweep save double.';
   state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
   // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
@@ -878,13 +909,24 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
     delivery,
     phase: 'slide',
     sweeping: false,
-    sweepHeat: 0.15,
+    // FIX7 PART3: same ice/sweep model as the split rollout and the
+    // live match loop (Da Lat hall, stamina-managed sweep power), so
+    // the replayed actual outcome is the swept outcome the split
+    // proves, not a second physics.
+    sweepHeat: 0,
+    sweepPower: 1,
+    hallId: 'da-lat',
+    end: 7,
+    stonesThrown: 10,
+    lanes: [],
+    forecastOnly: true,
     trails: [],
     activeTrail: null,
     particles: [],
     impacts: [],
     rng: mulberry32(1),
   };
+  const broom = broomById(sim.broomStyleId);
   let hitAt = -1;
   let secondAt = -1;
   sim.hitCount = 0;
@@ -917,6 +959,8 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
   for (let i = 0; i < 2400; i++) {
     sim.totalSteps = i + 1;
     sim.sweeping = sweepFrom != null && delivery.alive && delivery.moving && delivery.x >= sweepFrom;
+    const eff = applySweepStamina(sim, 1 / 60, sim.sweeping);
+    sim.sweepPower = eff / (broom.carryBoost || 1);
     const approach = Math.hypot(delivery.vx, delivery.vy);
     const before = sim.impacts.length;
     stepWorld(sim, 1 / 60);

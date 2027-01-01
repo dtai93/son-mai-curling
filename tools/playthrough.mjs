@@ -73,6 +73,7 @@ assertInlayIce();
 assertJuiceCommentary();
 assertShotScenes();
 assertCoverSweepSave();
+assertReplaySweepSave();
 assertHouseCamFooter();
 assertWeightMeterShotWheel();
 assertSkipAbilityCards();
@@ -112,6 +113,36 @@ function assertCoverSweepSave() {
  * (1 = closest), and every staged shot footer (cover/aim/replay)
  * must do the same instead of repeating one number.
  */
+/** FIX7 PART3: replay is a real sweep save. The staged split is
+ * computed on the pre-shot house; swept removes the double and
+ * sticks close, unswept leaves BACH lying, and the final opposing
+ * pair measures within 10 cm for the brass caliper. */
+function assertReplaySweepSave() {
+  const scene = buildShotScene('replay', 1);
+  const split = scene.sweepDecision;
+  const label = sweepDecisionLabel(split);
+  if (!split || split.isSweepSave !== true
+    || split.unsweptOutcome.team !== 'bach'
+    || split.sweptOutcome.team !== 'hong'
+    || label.noSweep === label.sweep
+    || scene.analysis.removed < 2
+    || scene.analysis.beforeGhosts.length !== 2)
+    throw new Error(`replay sweep save ${JSON.stringify({ label, removed: scene.analysis.removed })}`);
+  const alive = scene.stones.filter((st) => st.alive)
+    .map((st) => ({ team: st.team, cm: Math.hypot(st.x - SHEET.teeX, st.y) * 100 }))
+    .sort((a, b) => a.cm - b.cm);
+  const pair = alive.slice(0, 2);
+  if (pair.length !== 2 || pair[0].team === pair[1].team
+    || Math.abs(pair[1].cm - pair[0].cm) > 10)
+    throw new Error(`replay close measure ${JSON.stringify(pair)} want opposing delta<=10cm`);
+  console.log('REPLAY_SWEEP_SAVE_OK', JSON.stringify({
+    noSweep: label.noSweep, sweep: label.sweep, delta: label.delta,
+    dryCm: split.unsweptOutcome.deliveryCm,
+    wetCm: split.sweptOutcome.deliveryCm,
+    measurePairCm: pair.map((e) => Math.round(e.cm)),
+  }));
+}
+
 function assertHouseCamFooter() {
   const known = [
     { id: 13, team: 'hong', x: SHEET.teeX - 1.3, y: 0, r: SHEET.stoneR, alive: true },

@@ -135,7 +135,7 @@ export function buildGhostStone3D(point, opts = {}) {
   const disc = new THREE.Mesh(
     new THREE.CircleGeometry(r, 36),
     new THREE.MeshBasicMaterial({
-      color: '#5A6E82', transparent: true, opacity: 0.38,
+      color: '#5A6E82', transparent: true, opacity: 0.58,
       depthWrite: false, side: THREE.DoubleSide,
     }),
   );
@@ -146,7 +146,7 @@ export function buildGhostStone3D(point, opts = {}) {
   const rim = new THREE.Mesh(
     new THREE.RingGeometry(r * 0.88, r, 36),
     new THREE.MeshBasicMaterial({
-      color: '#41566B', transparent: true, opacity: 0.85,
+      color: '#2E4256', transparent: true, opacity: 0.97,
       depthWrite: false, side: THREE.DoubleSide,
     }),
   );
@@ -157,7 +157,7 @@ export function buildGhostStone3D(point, opts = {}) {
   const handle = new THREE.Mesh(
     new THREE.PlaneGeometry(r * 1.15, r * 0.24),
     new THREE.MeshBasicMaterial({
-      color: '#41566B', transparent: true, opacity: 0.55,
+      color: '#2E4256', transparent: true, opacity: 0.8,
       depthWrite: false, side: THREE.DoubleSide,
     }),
   );

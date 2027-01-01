@@ -82,7 +82,8 @@ function drawHud3D(g, state = {}, opts = {}) {
   }
   // FIX4 item 0: hand the real plans to the tactical House Cam, which
   // the renderer draws right after this HUD with only the stones.
-  setHouseCamPlans(shot === 'cup' ? null : plans, state.thrower);
+  // FIX7 PART3: no plan arrows (aiming controls) on replay or cup.
+  setHouseCamPlans(shot === 'cup' || shot === 'replay' ? null : plans, state.thrower);
   const isCover = opts.cover != null ? !!opts.cover : shot === 'cover';
   const isReplay = shot === 'replay';
   const isCup = shot === 'cup';
@@ -169,6 +170,8 @@ function drawHud3D(g, state = {}, opts = {}) {
         w: forecastTagRect.w, h: forecastTagRect.h } : null } : null,
     sweepDecisionCard: decisionRect ? { ...decisionLabel,
       rect: { x: decisionRect.x, y: decisionRect.y, w: decisionRect.w, h: decisionRect.h } } : null,
+    replayComparison: isReplay && decisionLabel ? { ...decisionLabel,
+      rect: callRect ? { x: callRect.x, y: callRect.y, w: callRect.w, h: callRect.h } : null } : null,
     measureCam: measureRect ? { rect: { x: measureRect.x, y: measureRect.y,
       w: measureRect.w, h: measureRect.h } } : null,
     aiIntent: aiIntent ? { skipName: aiIntent.skipName, callLabel: aiIntent.callLabel,
