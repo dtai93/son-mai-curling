@@ -76,7 +76,7 @@ function rebuild(THREE, group, swept, dry, width) {
     if (child.material) child.material.dispose();
   }
   if (swept.length >= 2) {
-    group.add(ribbonMesh(THREE, swept, width, 0.03, '#E7FFFD', 'frost-ribbon', true));
+    group.add(ribbonMesh(THREE, swept, width, 0.03, '#F4FFFE', 'frost-ribbon', true));
   }
   const dashes = dashedRuns(dry, 0.28, 0.18);
   for (let i = 0; i < dashes.length; i++) {
@@ -98,7 +98,7 @@ function ribbonMesh(THREE, points, width, y, color, name, frosted) {
     color,
     map: frosted ? frostTexture(THREE) : null,
     transparent: true,
-    opacity: frosted ? 0.82 : 0.95,
+    opacity: frosted ? 0.96 : 0.95,
     toneMapped: false,
     depthWrite: false,
     depthTest: true,
@@ -123,7 +123,7 @@ function frostTexture(THREE) {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 128, 256);
-  ctx.fillStyle = 'rgba(214, 255, 252, 0.72)';
+  ctx.fillStyle = 'rgba(236, 255, 254, 0.94)';
   ctx.fillRect(0, 0, 128, 256);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
   ctx.lineWidth = 1;
@@ -172,6 +172,81 @@ function appendRibbon(positions, uvs, indices, points, width, y) {
     const a = base + i * 2;
     indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
   }
+}
+
+/** Short gold taper on the last 1.2 m of a traveled trail, so the moving stone reads as in motion. Named apart from frost-ribbon. */
+export function attachMotionStreak(THREE, group, points) {
+  const prev = group.getObjectByName('motion-streak');
+  if (prev) {
+    group.remove(prev);
+    prev.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material && obj.material.dispose) obj.material.dispose();
+    });
+  }
+  if (!points || points.length < 2) return null;
+  const tail = [];
+  let acc = 0;
+  tail.push(points[points.length - 1]);
+  for (let i = points.length - 1; i > 0 && acc < 1.2; i--) {
+    const a = points[i];
+    const b = points[i - 1];
+    acc += Math.hypot(a.x - b.x, a.y - b.y);
+    tail.push(b);
+  }
+  tail.reverse();
+  if (tail.length < 2) return null;
+  const streak = new THREE.Group();
+  streak.name = 'motion-streak';
+  const specs = [
+    { lat: 0, color: '#FFB020', opacity: 0.98, half: 0.07 },
+    { lat: 0.13, color: '#FFF1C2', opacity: 0.92, half: 0.028 },
+    { lat: -0.13, color: '#FFF1C2', opacity: 0.92, half: 0.028 },
+  ];
+  for (let s = 0; s < specs.length; s++) streak.add(taperMesh(THREE, tail, specs[s]));
+  group.add(streak);
+  return streak;
+}
+
+function taperMesh(THREE, points, spec) {
+  const positions = [];
+  const indices = [];
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(n - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    const len = Math.hypot(tx, ty) || 1;
+    tx /= len;
+    ty /= len;
+    const nx = -ty;
+    const ny = tx;
+    const t = n === 1 ? 1 : i / (n - 1);
+    const half = spec.half * (0.25 + 0.75 * t);
+    const x = points[i].x + nx * spec.lat;
+    const z = points[i].y + ny * spec.lat;
+    positions.push(x + nx * half, 0.048, z + ny * half);
+    positions.push(x - nx * half, 0.048, z - ny * half);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const a = i * 2;
+    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: spec.color,
+    transparent: true,
+    opacity: spec.opacity,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  }));
+  mesh.name = 'motion-streak-ribbon';
+  mesh.renderOrder = 14;
+  return mesh;
 }
 
 function dashedRuns(points, dash, gap) {

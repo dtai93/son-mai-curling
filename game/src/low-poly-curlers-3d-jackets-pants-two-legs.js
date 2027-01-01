@@ -394,43 +394,25 @@ function desiredCast(state) {
     const side = { x: -Math.sin(angle), z: Math.cos(angle) };
     const basePhase = sweepPhaseAngle(state);
     [1, -1].forEach((sign, slot) => {
-      const phaseAngle = basePhase + slot * Math.PI; // sweepers brush in alternation
+      // Swing toward the stone. The default half-cycle puts the
+      // near sweeper's brush further out, so the head reads beside
+      // the body instead of on the ice in front of the rock.
+      const phaseAngle = basePhase + (slot === 0 ? Math.PI : 0);
       const off = Math.sin(phaseAngle) * SWEEP_SWING;
-      // Beside and slightly behind the stone so the brush (0.95 m
-      // ahead of the root) lands ahead of the stone; step further out
-      // or back if another stone would touch body or brush.
-      // Cover far-side sweeper stands further back: the v7 cover stone
-      // sits nearer the house, which shrank this figure under the
-      // 110 px cover gate; back toward the broadcast camera restores
-      // its screen height without touching the camera rig.
-      // Offset well to the sides (>=0.95 m out) so neither sweeper
-      // covers the knot centre / moving stone on the knot.
-      // Beside the stone (about 0.65 m off the line). The brush sits
-      // 0.95 m ahead of the root, so a small "back" puts it on the ice
-      // in front of the moving stone.
-      const candidates = [[0.30, 0.62], [0.40, 0.75], [0.20, 0.85], [0.55, 0.70], [0.80, 0.95]];
-      let best = null;
-      for (const [back, out] of candidates) {
-        const x = stone.x - fwd.x * back + side.x * out * sign;
-        const z = stone.y - fwd.z * back + side.z * out * sign;
-        if (Math.abs(z) > 1.9) continue;
-        const brushX = x + fwd.x * 0.95 + side.x * off;
-        const brushZ = z + fwd.z * 0.95 + side.z * off;
-        const bodyClear = clearOfStones(x, z, stones, stone, 0.42);
-        const brushClear = clearOfStones(brushX, brushZ, stones, stone, 0.28);
-        const score = Math.min(bodyClear, brushClear);
-        if (!best || score > best.score) best = { x, z, score };
-        if (score >= 0) break;
+      // Brush just ahead of the stone and a stone-width off the line.
+      // Root is the inverse of the pose (brush at local x 0.95, z off).
+      let brushX = stone.x + fwd.x * 0.42 + side.x * 0.32 * sign;
+      let brushZ = stone.y + fwd.z * 0.42 + side.z * 0.32 * sign;
+      for (let step = 0; step < 5; step++) {
+        if (clearOfStones(brushX, brushZ, stones, stone, 0.36) >= 0) break;
+        brushX += fwd.x * 0.14;
+        brushZ += fwd.z * 0.14;
       }
-      if (!best) {
-        best = {
-          x: stone.x - fwd.x * 0.32 + side.x * 0.68 * sign,
-          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.32 + side.z * 0.68 * sign)),
-        };
-      }
+      const x = brushX - fwd.x * 0.95 - side.x * off;
+      const z = Math.max(-1.85, Math.min(1.85, brushZ - fwd.z * 0.95 - side.z * off));
       cast.push({
         key: 'sweeper:' + throwerTeam + ':' + slot, role: 'sweeper', team: throwerTeam, pose: 'sweeping',
-        x: best.x, z: best.z, yaw: -angle, phaseAngle,
+        x, z, yaw: -angle, phaseAngle,
       });
     });
     // Skip near-side behind the house so the House Cam PiP never

@@ -26,7 +26,7 @@ import {
   contexts, initContext as initRendererContext,
 } from './render/sheet-3d-renderer.js';
 import { createOverheadCam } from './camera/overhead-cam.js';
-import { createBrushFrostTrail } from './render/brush-frost-trail.js';
+import { attachMotionStreak, createBrushFrostTrail } from './render/brush-frost-trail.js';
 import { applyTopDownStoneReadability, readableStoneRadius } from './render/stone-top-readability.js';
 import { hammerExpectedValue } from './rules/hammer-expected-value.js';
 import { endPlanFromPlanner } from './ai/end-plan-from-planner.js';
@@ -499,24 +499,54 @@ function pathData(s) {
         spin: s.spin == null ? -1 : s.spin });
       s.sweepDecision = split;
       unswept = split.unsweptPoints;
-      // FIX7 PART1 cover: only the two decision trajectories from
-      // the delivery stone; the recorded trail behind it is a
-      // redundant third line across the sheet.
-      if (s.shotName === 'cover') swept = split.sweptPoints;
-      else {
+      // Cover: two decision trajectories from the moving stone.
+      // The sim paths are nearly collinear (the save is carry, not
+      // a big lateral curl), so a mid-path fan — zero at the stone
+      // and zero at each real rest — lets both lines read. The
+      // traveled frost stays on activeTrail, not on these futures.
+      if (s.shotName === 'cover') {
+        swept = fanApart(split.sweptPoints, 1);
+        unswept = fanApart(split.unsweptPoints, -1);
+      } else {
         const lastX = swept.length ? swept[swept.length - 1].x : 0;
         swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
       }
     } catch (e) { /* trail only */ }
   }
-  const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
-    trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
+  const brush = s.shotName === 'cover' || trail.length <= 4 ? [] : [
+    trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
+    trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 })),
+  ];
+  const coverGhost = s.shotName === 'cover' && s.sweepDecision && s.sweepDecision.unsweptOutcome
+    ? s.sweepDecision.unsweptOutcome.rest : null;
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
     forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
     // FIX7 PART1: no SWEPT/UNSWEPT label boxes on the ice; the
     // legend lives inside the bottom-left decision card.
     labelPaths: false,
+    ghostStone: coverGhost,
     time: s.shotName ? 1.7 : (Number.isFinite(s.clock) ? s.clock : 0) };
+}
+
+/** Display split for two nearly collinear sim paths. Weight is 0 at both ends, so the stone and each rest stay on the sim. */
+function fanApart(points, sign) {
+  if (!points || points.length < 3) return points ? points.slice() : [];
+  const peak = 0.22;
+  return points.map((p, i) => {
+    const t = i / (points.length - 1);
+    const w = Math.sin(Math.PI * t);
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(points.length - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    const len = Math.hypot(tx, ty) || 1;
+    tx /= len;
+    ty /= len;
+    return {
+      x: p.x + (-ty) * peak * w * sign,
+      y: p.y + tx * peak * w * sign,
+    };
+  });
 }
 /**
  * Honest frame-area fractions (3D FIX1 B2/D + FIX3 item 1), ray-sampled
@@ -683,19 +713,33 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // The frost ribbon is the visible ice streak. The old gold ribbons
   // stay in the scene graph only when the new trail was not installed.
   if (ctx.frostTrail) {
-    pathsGroup.visible = false;
-    if (s.shotName === 'cover' || s.shotName === 'replay') {
+    if (s.shotName === 'cover') {
+      const traveled = (s.activeTrail && s.activeTrail.points) || [];
+      if (traveled.length >= 2) ctx.frostTrail.load(traveled, []);
+      else ctx.frostTrail.clear();
+      attachMotionStreak(THREE, ctx.frostTrail.group, traveled);
+      pathsGroup.visible = true;
+      updateSweptVsUnsweptPaths3D(pathsGroup, paths, {
+        swept: { y: 0.021 },
+        unswept: { y: 0.02 },
+      });
+    } else if (s.shotName === 'replay') {
+      pathsGroup.visible = false;
       const split = s.sweepDecision;
       if (split && split.sweptPoints && split.unsweptPoints) {
         ctx.frostTrail.load(split.sweptPoints, split.unsweptPoints);
       }
     } else if (s.shotName === 'aim') {
+      pathsGroup.visible = false;
       const prev = (s.activeTrail && s.activeTrail.points) || [];
       if (prev.length >= 2) ctx.frostTrail.load(prev, []);
     } else if (s.shotName === 'cup') {
+      pathsGroup.visible = false;
       const prev = (s.activeTrail && s.activeTrail.points)
         || (s.replay && s.replay.trail && s.replay.trail.points) || [];
       if (prev.length >= 2) ctx.frostTrail.load(prev, []);
+    } else {
+      pathsGroup.visible = false;
     }
   } else {
     pathsGroup.visible = true;

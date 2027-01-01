@@ -79,9 +79,9 @@ export function buildUnsweptPath3D(points, opts = {}) {
 
   if (opts.outline !== false) {
     const outlineMaterial = new THREE.MeshBasicMaterial({
-      color: '#1F5FBF',
+      color: '#2A3542',
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -97,15 +97,13 @@ export function buildUnsweptPath3D(points, opts = {}) {
     }
   }
 
-  const material = new THREE.MeshStandardMaterial({
-    color: '#5A6E82',
-    emissive: '#5A6E82',
-    emissiveIntensity: 0.18,
-    roughness: 0.45,
+  const material = new THREE.MeshBasicMaterial({
+    color: '#3E4C5C',
     transparent: true,
-    opacity: 0.97,
+    opacity: 0.98,
     depthWrite: false,
     side: THREE.DoubleSide,
+    toneMapped: false,
   });
   for (const dash of dashes) {
     const mesh = new THREE.Mesh(
@@ -141,7 +139,7 @@ export function buildGhostStone3D(point, opts = {}) {
   );
   disc.name = 'ghost-stone-disc';
   disc.rotation.x = -Math.PI / 2;
-  disc.position.set(pt.x, 0.009, pt.y);
+  disc.position.set(pt.x, 0.022, pt.y);
   disc.renderOrder = 9;
   const rim = new THREE.Mesh(
     new THREE.RingGeometry(r * 0.88, r, 36),
@@ -152,7 +150,7 @@ export function buildGhostStone3D(point, opts = {}) {
   );
   rim.name = 'ghost-stone-rim';
   rim.rotation.x = -Math.PI / 2;
-  rim.position.set(pt.x, 0.010, pt.y);
+  rim.position.set(pt.x, 0.024, pt.y);
   rim.renderOrder = 10;
   const handle = new THREE.Mesh(
     new THREE.PlaneGeometry(r * 1.15, r * 0.24),
@@ -163,7 +161,7 @@ export function buildGhostStone3D(point, opts = {}) {
   );
   handle.name = 'ghost-stone-handle';
   handle.rotation.x = -Math.PI / 2;
-  handle.position.set(pt.x, 0.011, pt.y);
+  handle.position.set(pt.x, 0.026, pt.y);
   handle.renderOrder = 10;
   group.add(disc, rim, handle);
   return group;
