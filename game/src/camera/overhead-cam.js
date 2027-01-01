@@ -4,19 +4,26 @@ export function createOverheadCam(THREE, sheet, opts) {
   const aspect = options.aspect > 0 ? options.aspect : 1280 / 800;
   const viewWidth = options.viewWidth > 0 ? options.viewWidth : 1280;
   const viewHeight = options.viewHeight > 0 ? options.viewHeight : 800;
-  const camera = new THREE.PerspectiveCamera(28, aspect, 0.08, 280);
+  const insets = {
+    top: clamp01(options.uiTop, 0.11),
+    bottom: clamp01(options.uiBottom, 0.09),
+  };
+  const camera = new THREE.PerspectiveCamera(26, aspect, 0.08, 280);
   camera.name = 'overheadCam';
   const api = {
     camera,
     bounds: null,
     frameHouse() {
-      return applyFrame(THREE, api, S, houseBounds(S));
+      return applySolved(THREE, api, S, viewWidth, viewHeight, houseTarget(S, viewWidth, viewHeight, insets));
     },
     frameSheetFromHog() {
-      return applyFrame(THREE, api, S, hogBounds(S));
+      return applySolved(THREE, api, S, viewWidth, viewHeight, hogTarget(S, viewWidth, viewHeight, insets));
+    },
+    frameAim() {
+      return applySolved(THREE, api, S, viewWidth, viewHeight, aimTarget(S, viewWidth, viewHeight, insets));
     },
     frameCelebration() {
-      return applyFrame(THREE, api, S, celebrationBounds(S));
+      return applySolved(THREE, api, S, viewWidth, viewHeight, celebrationTarget(S, viewWidth, viewHeight, insets));
     },
     pitchDeg() {
       return measurePitch(THREE, camera);
@@ -25,14 +32,35 @@ export function createOverheadCam(THREE, sheet, opts) {
       return measureRing(THREE, camera, S, width || viewWidth, height || viewHeight).ratio;
     },
     measure(width, height) {
-      const ring = measureRing(THREE, camera, S, width || viewWidth, height || viewHeight);
+      const w = width || viewWidth;
+      const h = height || viewHeight;
+      const ring = measureRing(THREE, camera, S, w, h);
+      const tee = projectGround(THREE, camera, S.teeX, 0);
+      const ahead = projectGround(THREE, camera, S.teeX + 1, 0);
+      const behind = projectGround(THREE, camera, S.teeX - 1, 0);
+      const far = projectGround(THREE, camera, S.teeX, -1);
+      const near = projectGround(THREE, camera, S.teeX, 1);
+      const second = projectGround(THREE, camera, S.teeX, 7.1);
+      const hog = projectGround(THREE, camera, S.hogX, 0);
+      const back = projectGround(THREE, camera, S.backX, 0);
+      const avail = Math.max(0.2, 1 - insets.top - insets.bottom);
       return {
         pitchDeg: measurePitch(THREE, camera),
-        ringEllipseRatio: ring.ratio,
+        ringEllipseRatio: ring.verticalOverHorizontal,
         ringPx: { w: ring.pxW, h: ring.pxH },
         houseInside: ring.outside === 0,
         bounds: api.bounds,
-        screenUpIsPlusX: sheetPlusXIsScreenUp(THREE, camera, S),
+        screenRightIsPlusX: ahead.x > behind.x,
+        farSideIsUp: far.y > near.y,
+        teeFrac: {
+          x: tee.x * 0.5 + 0.5,
+          y: 0.5 - tee.y * 0.5,
+        },
+        hogFrac: hog.x * 0.5 + 0.5,
+        backFrac: back.x * 0.5 + 0.5,
+        ringOfAvailable: ring.pxH / (avail * h),
+        secondSheetVisible: Math.abs(second.x) <= 1 && Math.abs(second.y) <= 1 && second.z < 1,
+        insets,
       };
     },
   };
@@ -44,6 +72,11 @@ import { SHEET } from '../config.js';
 
 function num(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clamp01(value, fallback) {
+  const n = num(value, fallback);
+  return Math.max(0, Math.min(0.45, n));
 }
 
 function resolveSheet(sheet) {
@@ -63,103 +96,131 @@ function resolveSheet(sheet) {
   };
 }
 
-/** Last 40% of hack-to-back, plus the 12-ft ring with margin. Pitch stays near vertical so the rings stay round. */
-function houseBounds(S) {
-  const span = S.backBoard - S.hackX;
-  const margin = S.houseR * 0.22;
+function playCenterNdc(insets) {
+  const pixel = (insets.top + (1 - insets.bottom)) / 2;
+  return 1 - 2 * pixel;
+}
+
+/** House cover: tee at 70% width, ring ~60% of the height under the scoreboard. */
+function houseTarget(S, viewWidth, viewHeight, insets) {
+  const avail = Math.max(0.2, 1 - insets.top - insets.bottom);
   return {
-    x0: S.hackX + span * 0.6,
-    x1: S.backBoard + S.houseR * 0.35,
-    z0: -(S.houseR + margin),
-    z1: S.houseR + margin,
-    pitch: 86,
+    name: 'house',
+    pitch: 70,
+    fov: 24,
+    ndcX: 0.40,
+    ndcY: playCenterNdc(insets),
+    ringPx: 0.60 * avail * viewHeight,
+    x0: S.teeX - S.houseR * 2.4,
+    x1: S.teeX + S.houseR * 1.35,
+    z0: -(S.halfWidth + 0.55),
+    z1: S.halfWidth + 0.55,
+  };
+}
+
+/** Hog line through the back line, sheet still running left to right. */
+function hogTarget(S, viewWidth, viewHeight, insets) {
+  return spanTarget(S, viewWidth, viewHeight, insets, 'hog', 68, S.hogX, S.backX);
+}
+
+/** Skip's aim: hog line to back line, pitch inside 60–70. */
+function aimTarget(S, viewWidth, viewHeight, insets) {
+  return spanTarget(S, viewWidth, viewHeight, insets, 'aim', 67, S.hogX - 0.15, S.backX + 0.2);
+}
+
+function spanTarget(S, viewWidth, viewHeight, insets, name, pitch, xLeft, xRight) {
+  // Tee sits at 70% of the width. The hog-to-tee run then starts near 7%.
+  const pxPerM = ((0.70 - 0.07) * viewWidth) / Math.max(0.5, S.teeX - S.hogX);
+  const ringPx = pxPerM * S.houseR * 2 * 0.93;
+  return {
+    name,
+    pitch,
     fov: 26,
+    ndcX: 0.40,
+    ndcY: playCenterNdc(insets),
+    ringPx,
+    x0: xLeft,
+    x1: xRight,
+    z0: -(S.halfWidth + 0.45),
+    z1: S.halfWidth + 0.45,
   };
 }
 
-/** Hog line through the back line, skip's view. Pitch stays at or above 70 degrees. */
-function hogBounds(S) {
-  const half = Math.max(S.halfWidth, S.sideLine) * 1.02;
+/** Same horizontal sheet, with room beside the rings for a trophy. */
+function celebrationTarget(S, viewWidth, viewHeight, insets) {
+  const house = houseTarget(S, viewWidth, viewHeight, insets);
   return {
-    x0: S.hogX - 0.45,
-    x1: S.backX + 0.4,
-    z0: -half,
-    z1: half,
-    pitch: 78,
-    fov: 28,
+    ...house,
+    name: 'celebration',
+    pitch: 69,
+    ringPx: house.ringPx * 0.86,
+    x1: S.teeX + S.houseR * 1.85,
+    z0: -(S.halfWidth + 1.15),
   };
 }
 
-/** High angle on the house, with open ice on -Z for a trophy beside the rings. */
-function celebrationBounds(S) {
-  const trophyRoom = 2.2;
-  return {
-    x0: S.teeX - S.houseR * 1.55,
-    x1: S.teeX + S.houseR * 1.7,
-    z0: -(S.houseR + trophyRoom),
-    z1: S.houseR * 1.25,
-    pitch: 84,
-    fov: 26,
-  };
-}
-
-function applyFrame(THREE, api, S, bounds) {
+function applySolved(THREE, api, S, viewWidth, viewHeight, target) {
   const camera = api.camera;
-  const lookX = (bounds.x0 + bounds.x1) / 2;
-  const lookZ = (bounds.z0 + bounds.z1) / 2;
-  const pitch = bounds.pitch * Math.PI / 180;
-  camera.fov = bounds.fov;
-  camera.up.set(1, 0, 0);
-  let lo = 4;
-  let hi = 110;
-  for (let i = 0; i < 24; i++) {
-    const height = (lo + hi) / 2;
+  camera.fov = target.fov;
+  camera.aspect = viewWidth / viewHeight;
+  const pitch = target.pitch * Math.PI / 180;
+  let lookX = S.teeX;
+  let lookZ = 0;
+  let height = 16;
+  let prevErr = Infinity;
+  for (let i = 0; i < 28; i++) {
     placeCamera(camera, lookX, lookZ, height, pitch);
-    if (maxCornerNdc(THREE, camera, bounds) > 0.9) lo = height;
-    else hi = height;
+    const tee = projectGround(THREE, camera, S.teeX, 0);
+    const ring = measureRing(THREE, camera, S, viewWidth, viewHeight);
+    const errX = tee.x - target.ndcX;
+    const errY = tee.y - target.ndcY;
+    const errS = ring.pxH > 1 ? Math.log(ring.pxH / target.ringPx) : 1;
+    const err = Math.abs(errX) + Math.abs(errY) + Math.abs(errS);
+    // Moving the look point the same way as the tee's screen error
+    // recenters the tee. A positive ring error means the camera is too close.
+    const gain = err < prevErr ? 1 : 0.45;
+    const spanX = Math.max(2, target.x1 - target.x0);
+    const spanZ = Math.max(1, target.z1 - target.z0);
+    lookX += errX * spanX * 0.55 * gain;
+    lookZ -= errY * spanZ * 0.55 * gain;
+    height *= Math.exp(errS * 0.65 * gain);
+    height = Math.max(4, Math.min(80, height));
+    prevErr = err;
+    if (err < 0.012) break;
   }
-  placeCamera(camera, lookX, lookZ, (lo + hi) / 2, pitch);
+  placeCamera(camera, lookX, lookZ, height, pitch);
   api.bounds = {
-    x0: bounds.x0,
-    x1: bounds.x1,
-    z0: bounds.z0,
-    z1: bounds.z1,
-    pitch: bounds.pitch,
+    x0: target.x0,
+    x1: target.x1,
+    z0: target.z0,
+    z1: target.z1,
+    pitch: target.pitch,
     lookX,
     lookZ,
+    name: target.name,
   };
-  return api.measure();
+  return api.measure(viewWidth, viewHeight);
 }
 
 /**
- * Sheet +X (hack toward the button) is world +X and screen up.
- * camera.up = (1, 0, 0). The camera sits on the hack side of the look
- * point so the view direction is +X and down; pitch is atan2 of that
- * direction, measured after lookAt rather than stored as a second angle.
+ * Sheet +X (hack toward the button) runs to screen right.
+ * The camera sits on the near side (+Z, where the neighbouring sheet is)
+ * and looks toward the far side (-Z), pitched down. camera.up stays
+ * world +Y so a standing player's head, torso and legs all read.
  */
 function placeCamera(camera, lookX, lookZ, height, pitchRad) {
   const ground = height / Math.tan(pitchRad);
-  camera.up.set(1, 0, 0);
-  camera.position.set(lookX - ground, height, lookZ);
+  camera.up.set(0, 1, 0);
+  camera.position.set(lookX, height, lookZ + ground);
   camera.lookAt(lookX, 0, lookZ);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
 }
 
-function maxCornerNdc(THREE, camera, bounds) {
-  const corners = [
-    [bounds.x0, bounds.z0],
-    [bounds.x0, bounds.z1],
-    [bounds.x1, bounds.z0],
-    [bounds.x1, bounds.z1],
-  ];
-  let maxAbs = 0;
-  for (let i = 0; i < corners.length; i++) {
-    const v = new THREE.Vector3(corners[i][0], 0, corners[i][1]);
-    v.project(camera);
-    maxAbs = Math.max(maxAbs, Math.abs(v.x), Math.abs(v.y));
-  }
-  return maxAbs;
+function projectGround(THREE, camera, x, z) {
+  const v = new THREE.Vector3(x, 0, z);
+  v.project(camera);
+  return v;
 }
 
 function measurePitch(THREE, camera) {
@@ -169,15 +230,7 @@ function measurePitch(THREE, camera) {
   return Math.atan2(-dir.y, horiz) * 180 / Math.PI;
 }
 
-function sheetPlusXIsScreenUp(THREE, camera, S) {
-  const ahead = new THREE.Vector3(S.teeX + 1, 0, 0);
-  const behind = new THREE.Vector3(S.teeX - 1, 0, 0);
-  ahead.project(camera);
-  behind.project(camera);
-  return ahead.y > behind.y;
-}
-
-/** Pixel ellipse of the 12-ft ring. NDC is not square on a 1280x800 view, so the ratio is in pixels. */
+/** Pixel ellipse of the 12-ft ring. verticalOverHorizontal is screen Y over screen X. */
 function measureRing(THREE, camera, S, viewWidth, viewHeight) {
   let minX = Infinity;
   let maxX = -Infinity;
@@ -187,13 +240,13 @@ function measureRing(THREE, camera, S, viewWidth, viewHeight) {
   const steps = 72;
   for (let i = 0; i < steps; i++) {
     const a = (i / steps) * Math.PI * 2;
-    const v = new THREE.Vector3(
+    const v = projectGround(
+      THREE,
+      camera,
       S.teeX + S.houseR * Math.cos(a),
-      0,
       S.houseR * Math.sin(a),
     );
-    v.project(camera);
-    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) outside += 1;
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) outside += 1;
     if (v.x < minX) minX = v.x;
     if (v.x > maxX) maxX = v.x;
     if (v.y < minY) minY = v.y;
@@ -201,6 +254,7 @@ function measureRing(THREE, camera, S, viewWidth, viewHeight) {
   }
   const pxW = (maxX - minX) * 0.5 * viewWidth;
   const pxH = (maxY - minY) * 0.5 * viewHeight;
+  const verticalOverHorizontal = pxH / Math.max(pxW, 1e-6);
   const ratio = Math.min(pxW, pxH) / Math.max(pxW, pxH, 1e-6);
-  return { ratio, pxW, pxH, outside };
+  return { ratio, verticalOverHorizontal, pxW, pxH, outside };
 }
