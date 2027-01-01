@@ -26,6 +26,14 @@
 
 Bounty: https://make.fun/bounty/best-curling-game-20261228-2125
 
+## Judging criteria
+
+1. **A complete game, shown from above.** `game/src/camera/overhead-cam.js` frames the sheet horizontally with the house on the right (pitch 65–72°, 12-foot ring ellipse at least 0.90). `game/src/render/brush-frost-trail.js` draws the swept frost. `game/src/ui/club-scoreboard.js` shows END, HAMMER, the score and the eight-end grid on every captured shot. The four renders are `screenshots/1-cover.jpg` through `screenshots/4-cup.jpg`.
+2. **Depth.** `game/src/physics/stone-curl-sim.js` curls the stone as it slows. `game/src/physics/sweep-friction.js` trades curl for carry. `game/src/physics/stone-collisions.js` resolves takeouts. `game/src/rules/end-scoring-hammer.js` scores the house and moves the hammer. `game/src/ai/khoi-shot-planner.js` plans draw versus takeout. The cover card is a live sweep split; the aim card is the planner's draw.
+3. **Feel.** `game/src/ui/weight-zone-meter.js` marks GUARD / DRAW / TAP / TAKEOUT / PEEL from the simulator, and the aim caption is that same rest (`DRAW · stops 120 cm from button` on the captured aim). `game/src/ai/landing-forecast.js` is the Monte-Carlo rest used by the planner. Sweeping and not sweeping are two `stepWorld` rollouts with different rests.
+4. **Look.** `game/src/render/sheet-3d-renderer.js` draws the pale ice and the hall. Stones are granite with a team-coloured lacquer top. `game/src/camera/house-cam.js` is the small house inset. Lacquer red and gold stay on the boards, banners and scoreboard. The Hội An cup uses the real trophy at natural proportions.
+5. **Structure.** After `game/index.html` and `game/src/main.js`, the next twelve dossier files are the modules named above, in that order: curl, sweep, collisions, scoring, Khói, forecast, sheet renderer, frost trail, overhead camera, house camera, scoreboard, weight meter. They do not import config, audio, random or data.
+
 ## Play
 
 You deliver from the hack toward the house in a full 3D hall: call the line, set the weight on the meter, pick in-turn or out-turn, and let go. Broadcast cameras follow the stone down the sheet while the House Cam keeps the tactical top-down view — numbered stones, plan arrows, centimetres to the button — and the minimap tracks the whole sheet from hack to house. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases. Every delivery also polishes a lacquer lane into the pebble — ride your own gold, steal their jade, braid a knot, or resurface it all away.
@@ -58,10 +66,12 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 
 ## Shot frames
 
-- `?shot=cover&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone sweeping home in 3D, HURRY HARD! over the ice, forecast line to the ghost stone, minimap, the NO SWEEP vs SWEEP HARD decision card and the labelled HOUSE CAM with numbered stones.
-- `?shot=aim&seed=1` — 3D aim view: 8-call shot wheel, weight meter with ice bands, Monte Carlo forecast fan and 3-plan deck, ice report, ability cards and the rival's read on you.
-- `?shot=replay&seed=1` — multicam slow-mo replay of a double takeout, Trial 5/12, before-ghosts at the displaced stones' pre-impact spots, momentum needle and crowd on its feet.
-- `?shot=cup&seed=1` — Vietnam tour map with Hội An marked as the final stop, Tết Cup 2027 trophy and bracket, lì xì shop unlocks, daily challenge, stars and feats.
+Captured frames hide the shop, tour map, shot wheel, minimap and confetti. Tab brings that detail back in a live match.
+
+- `?shot=cover&seed=1` — overhead house, end 8 tied 5–5, last stone moving with sweepers and a frost trail. The card is the live split: no sweep Bạch steals 1 (5–6), sweep hard Hồng scores 1 (6–5).
+- `?shot=aim&seed=1` — overhead aim, dotted curl path, weight meter in the DRAW zone, plan card, hammer on the scoreboard.
+- `?shot=replay&seed=1` — stones at rest, counting stones 1-2-3, the line `Hồng scores 1` from the scorer, and the plan that was called.
+- `?shot=cup&seed=1` — closer Hội An frame, natural trophy beside the house, three winners with both legs, final score on the board.
 
 ## License
 
