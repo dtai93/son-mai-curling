@@ -5,23 +5,7 @@ import { mulberry32, seedFrom } from './random.js';
 /** HUD legend for the inlay tiles. */
 export const INLAY_LEGEND = 'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL';
 
-/**
- * Deterministic inlay tiles for a match. No tiles before End 3. From End 3
- * the worn pebble exposes 4-6 elliptical tiles past the hog line
- * (x 30.8-34.6 m), offset to either flank (|y| 0.85-1.55 m) so the centre
- * draw path and stones resting on it stay clear; a stone must be played
- * out to a flank to ride one. Both kinds and both flanks always appear.
- * Same seed and wear always give the same tiles; raising wear only adds
- * tiles and widens the ones already showing, never moves them.
- *
- * @param {number|string} [seed] Match seed (default 1).
- * @param {number} [end] End number; below 3 returns [].
- * @param {number} [wear] Ice wear 0..1; defaults from the end
- *   (End 3 = 0, End 8 = 1). Drives tile count (4 + round(2*wear)) and size.
- * @returns {Array<{id: string, kind: 'pearl'|'eggshell', x: number,
- *   y: number, rx: number, ry: number, angle: number, strength: number}>}
- *   Ellipse tiles in sheet metres; angle in radians, strength 0..1.
- */
+/** Deterministic inlay tiles for a match. No tiles before End 3. From End 3 */
 export function generateInlayTiles(seed, end, wear) {
   const e = Number.isFinite(end) ? Math.round(end) : 1;
   if (e < 3) return [];
@@ -46,18 +30,7 @@ export function generateInlayTiles(seed, end, wear) {
   return tiles;
 }
 
-/**
- * Tiles for a game state, derived from state.seed / state.end and
- * state.inlayWear (or state.wear). The result is cached on
- * state.inlayTiles, keyed by seed/end/wear, so live physics, the aim
- * preview, plans and the landing forecast all read the identical tiles
- * and a new end re-derives instead of serving stale ones. A preset
- * state.inlayTiles array (e.g. a staged scene) is adopted as-is for the
- * current seed/end/wear. Returns [] before End 3.
- *
- * @param {object} [state] Game state: seed, end, inlayWear/wear, inlayTiles.
- * @returns {Array<object>} Tiles as from generateInlayTiles.
- */
+/** Tiles for a game state, derived from state.seed / state.end and */
 export function inlayTilesForState(state) {
   if (!state || typeof state !== 'object') return [];
   const end = Number.isFinite(state.end) ? Math.round(state.end) : 1;
@@ -79,21 +52,7 @@ export function inlayTilesForState(state) {
   return tiles;
 }
 
-/**
- * Ice bias at a sheet point from the inlay tiles covering it. Pearl at
- * full strength multiplies drag by 0.92 (+8% glide); eggshell multiplies
- * curl by 1.25 (+25% curl). The effect fades smoothly to nothing at the
- * ellipse edge (cosine falloff, scaled by tile strength), and overlapping
- * tiles stack multiplicatively.
- *
- * @param {Array<object>} [tiles] Tiles from generateInlayTiles.
- * @param {number} x Sheet x in metres.
- * @param {number} y Sheet y in metres.
- * @returns {{drag: number, curl: number, inlay: true,
- *   kind: 'pearl'|'eggshell', tileId: string}|null}
- *   Bias multipliers, or null when no tile covers the point. kind/tileId
- *   name the strongest tile under the point.
- */
+/** Ice bias at a sheet point from the inlay tiles covering it. Pearl at */
 export function inlayBiasAt(tiles, x, y) {
   if (!Array.isArray(tiles) || !tiles.length) return null;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -129,15 +88,7 @@ export function inlayBiasAt(tiles, x, y) {
   return { drag, curl, inlay: true, kind: best.kind, tileId: best.id };
 }
 
-/**
- * Merge two ice biases (e.g. lacquer-lane bias with inlay bias): drag and
- * curl multiply, other flags (knot, team, inlay, kind, tileId) carry over.
- * Either side may be null.
- *
- * @param {object|null} [a] Bias {drag, curl, ...} or null.
- * @param {object|null} [b] Bias {drag, curl, ...} or null.
- * @returns {object|null} Merged bias, the non-null side, or null.
- */
+/** Merge two ice biases (e.g. lacquer-lane bias with inlay bias): drag and */
 export function mergeIceBias(a, b) {
   if (!a) return b || null;
   if (!b) return a;
@@ -158,9 +109,7 @@ function wearForEnd(end) {
 
 const layoutCache = new Map();
 
-/** The six seed-fixed tile seats, in reveal order. Kinds and flanks are
- * dealt alternating-then-shuffled so any revealed prefix of 4+ holds both
- * kinds on both sides; seats keep their distance from each other. */
+/** The six seed-fixed tile seats, in reveal order. Kinds and flanks are */
 function inlayLayout(seed) {
   const key = String(seed == null ? 1 : seed);
   const cached = layoutCache.get(key);
@@ -193,7 +142,6 @@ function inlayLayout(seed) {
       if (clear >= 1.15) break;
     }
     // Keep the rotated ellipse clear of the centre path (stone radius
-    // 0.292 m): flatten the tilt until its flank edge stays off centre.
     for (let guard = 0; guard < 8; guard++) {
       const extent = Math.hypot(
         bestSeat.rx * 1.18 * Math.sin(bestSeat.angle),

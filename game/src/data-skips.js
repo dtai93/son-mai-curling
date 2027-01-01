@@ -1,9 +1,6 @@
 /** Championship content: 5 tour-stop halls (F3 ice report prices each), 8 rival skips with real signature-shot AI parameters, 3 broom rigs. */
 
 // iceSpeed/curlFactor mirror the F3 ice report at End 1 (friction x0.92
-// Đà Lạt fast, x1.10/+20% curl Huế frost, Hội An straight 0.82); the
-// live per-end drift + Hội An late-end slowdown live in
-// ice-report-hall-weather.js and physics reads them from there.
 export const HALLS = [
   { id: 'cuu-long', name: 'Cửu Long Ice Hall', iceSpeed: 1.00, curlFactor: 1.00, accent: '#C9A227', character: 'Classic balanced lacquer ice' },
   { id: 'ha-noi', name: 'Hà Nội Red Pavilion', iceSpeed: 1.00, curlFactor: 1.00, accent: '#D7263D', character: 'Normal ice, true curl' },
@@ -13,12 +10,6 @@ export const HALLS = [
 ];
 
 // Signature shots are real AI parameter sets, consumed by
-// khoi-ai-reads-your-habits.js (evaluateSignatureShot): `kind` picks the
-// candidate family, aim/weight/spin biases shape the delivery, `commit`
-// is how many score points of competitiveness the signature is worth
-// against the generic best shot, `sweepFrom` (metres past the hog line,
-// null = dry) arms the sweepers. Jacket/hair/skin drive the portrait
-// busts on the tour roster cards.
 export const RIVAL_SKIPS = [
   { id: 'mai', name: 'Mai', role: 'Lotus Draw', hall: 'cuu-long', stop: 'Cửu Long', accuracy: 0.93, aggression: 0.30, guardBias: 0.64, sweepPower: 0.80, laneRide: 0.90, style: 'draw', jacket: '#B3261E', hair: 'bun', skin: '#F4D2B0',
     signature: { name: 'Lotus Draw', kind: 'draw', aimBias: 0, weightBias: -0.01, spin: 0, commit: 14, sweepFrom: 2.2 } },

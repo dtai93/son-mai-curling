@@ -2,63 +2,12 @@
 
 import { PALETTE } from './config.js';
 import { mulberry32, seedFrom } from './random.js';
+import { spawnGoldLeafBurst } from './collisions-core.js';
+
+export { spawnGoldLeafBurst };
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 import { noteBox } from './layout-log.js';
 
-const GOLD_SHADES = ['#F2D16B', '#C9A227', '#FFE9A8', '#E8B84B', '#FFF3C4'];
-
-/**
- * Spawn the collision burst at a real impact point. 20-30 rotating
- * gold-leaf quads plus sparks and one radial ring; deterministic for
- * a given rng, so the staged replay frame is reproducible. The burst
- * lives on state.juice (one live burst, replaced by the next hit)
- * and carries the camera micro-shake amplitude for live play.
- */
-export function spawnGoldLeafBurst(state, hit, rng) {
-  if (!state || !hit) return null;
-  const rand = rng || state.rng || mulberry32(seedFrom(`${hit.x}|${hit.y}|${hit.power}`));
-  const power = Math.max(0.35, Math.min(2.4, hit.power || 1));
-  const count = 20 + Math.floor(rand() * 11); // 20..30 flakes
-  const flakes = [];
-  for (let i = 0; i < count; i++) {
-    const ang = rand() * Math.PI * 2;
-    const sp = (0.25 + rand() * 0.95) * power;
-    flakes.push({
-      x: hit.x,
-      y: hit.y,
-      vx: Math.cos(ang) * sp,
-      vy: Math.sin(ang) * sp,
-      w: 0.06 + rand() * 0.1,
-      h: 0.03 + rand() * 0.055,
-      rot: rand() * Math.PI,
-      spin: (rand() - 0.5) * 14,
-      shade: GOLD_SHADES[i % GOLD_SHADES.length],
-      life: 0.55 + rand() * 0.5,
-    });
-  }
-  const sparks = [];
-  for (let i = 0; i < 14; i++) {
-    const ang = rand() * Math.PI * 2;
-    const sp = (0.9 + rand() * 1.5) * power;
-    sparks.push({
-      x: hit.x, y: hit.y,
-      vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-      life: 0.22 + rand() * 0.25,
-    });
-  }
-  state.juice = {
-    x: hit.x,
-    y: hit.y,
-    power,
-    age: 0,
-    flakes,
-    sparks,
-    ringLife: 0.32,
-    shake: Math.min(5, 1.5 + power * 1.8),
-    hits: ((state.juice && state.juice.hits) || 0) + 1,
-  };
-  return state.juice;
-}
 
 /** Age the live burst / toast; called from the match loop only. */
 export function tickJuice(state, dt) {

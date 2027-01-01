@@ -1,138 +1,16 @@
-/** House Cam measures + FIX4 item 0 tactical view: centimetre distance from each stone's edge to the button, plus a clean top-down house painted over the PiP (rings, team-coloured stones numbered 1/2/3, the three plan paths as gold/red/jade arrows with their win % bubbles placed past the arrow end, outside the rings, clear of stones/arrows/each other (FIX5 item 6), measure lines and the cm summary pill). The readable 2D tactics inside the 3D shot, restoring the information density of 193edd3. */
-
+/** House Cam tactical overlay: rings, numbered stones, plan arrows
+ * with decluttered win-% bubbles and the cm summary pill, drawn over
+ * the PiP from the house-cam core measures. */
 import { SHEET, PALETTE } from './config.js';
-
-export { measureStoneCm, measureHouseStones, drawHouseCamOverlay, setHouseCamPlans };
-
-/** House Cam tactical rectangle in 1280x800 frame pixels (FIX4 item 0: about 330x240, top-right). Excluded from the opaque-UI gate. */
-export const HOUSE_PIP_RECT = Object.freeze({ x: 938, y: 64, w: 330, h: 240 });
-
-/**
- * Orthographic house frustum half-height in metres (spec section 5: 2.6 m).
- * The half-width is derived from the 330x240 PiP aspect instead of the
- * square 2.6 m in the spec table, so rendering into the PiP viewport
- * does not stretch the house rings horizontally. One uniform
- * pixels-per-metre scale then serves both axes, and the projection
- * helpers below line up exactly with the rendered PiP underneath the
- * tactical overlay.
- */
-export const HOUSE_CAM_HALF_HEIGHT_M = 2.6;
-export const HOUSE_CAM_HALF_WIDTH_M = HOUSE_CAM_HALF_HEIGHT_M * (HOUSE_PIP_RECT.w / HOUSE_PIP_RECT.h);
-
-/** Button position in sheet coordinates: x along the sheet, y across it (world Z). */
-export const BUTTON = Object.freeze({ x: SHEET.teeX, y: 0 });
+import {
+  HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON,
+  PLAN_ARROW_COLOURS, houseCamPlans, houseCamThrower,
+  setHouseCamPlans, measureStoneCm, measureHouseStones, nearestTwoStones,
+  measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip,
+  housePipStoneRadiusPx,
+} from './house-cam-core.js';
 
 const TEAM_COLOURS = { hong: PALETTE.cinnabar, bach: PALETTE.jade };
-
-/** FIX4 item 0 plan-arrow colours: come-around/draw gold, takeout red, freeze jade. */
-export const PLAN_ARROW_COLOURS = Object.freeze({
-  come: '#E8A812', 'come-around': '#E8A812', draw: '#E8A812',
-  takeout: '#E83A1E', double: '#E83A1E', freeze: '#0E9C7A',
-});
-
-// The renderer calls drawHouseCamOverlay(hudCtx, stones) with no plan
-// data, but the HUD (drawn just before the overlay) owns the real
-// planOutcomes, so it hands them over here each frame. Options.plans
-// on the overlay call wins when a caller supplies it directly.
-let houseCamPlans = null;
-let houseCamThrower = null;
-function setHouseCamPlans(plans, thrower) {
-  houseCamPlans = Array.isArray(plans) && plans.length ? plans.slice(0, 3) : null;
-  houseCamThrower = thrower || null;
-}
-
-function stoneRadius(stone) {
-  return stone && Number.isFinite(stone.r) && stone.r > 0 ? stone.r : SHEET.stoneR;
-}
-
-/**
- * Centimetre measure for one stone: distance from its centre to the button
- * minus the stone radius, in centimetres, rounded. Negative means the stone
- * covers the button. This is the spec M3 formula, kept literal (no clamp).
- */
-function measureStoneCm(stone) {
-  if (!stone || !Number.isFinite(stone.x) || !Number.isFinite(stone.y)) return null;
-  const distM = Math.hypot(stone.x - BUTTON.x, stone.y - BUTTON.y);
-  return Math.round((distM - stoneRadius(stone)) * 100);
-}
-
-/**
- * Every live stone measured to the button, nearest first. Deterministic
- * tie-break by team then id so equal distances never reorder between runs.
- * inHouse matches rules.js measureButtonDistances (dist <= houseR + r*0.92).
- */
-function measureHouseStones(stones) {
-  const out = [];
-  for (const stone of Array.isArray(stones) ? stones : []) {
-    if (!stone || stone.alive === false) continue;
-    if (!Number.isFinite(stone.x) || !Number.isFinite(stone.y)) continue;
-    const distM = Math.hypot(stone.x - BUTTON.x, stone.y - BUTTON.y);
-    const r = stoneRadius(stone);
-    out.push({
-      id: stone.id,
-      team: stone.team,
-      x: stone.x,
-      y: stone.y,
-      distM,
-      cm: Math.round((distM - r) * 100),
-      inHouse: distM <= SHEET.houseR + r * 0.92,
-      stone,
-    });
-  }
-  out.sort((a, b) => (a.distM - b.distM)
-    || String(a.team).localeCompare(String(b.team))
-    || String(a.id).localeCompare(String(b.id)));
-  out.forEach((entry, i) => { entry.rank = i + 1; });
-  return out;
-}
-
-/** The two nearest live stones to the button: shot rock first, then #2. */
-export function nearestTwoStones(stones) {
-  return measureHouseStones(stones).slice(0, 2);
-}
-
-/** Label for one measured entry, e.g. "SHOT ROCK 12 cm" or "#2 38 cm". */
-export function measureLabel(entry) {
-  if (!entry) return '';
-  const head = entry.rank === 1 && entry.inHouse ? 'SHOT ROCK' : `#${entry.rank}`;
-  return `${head} ${entry.cm} cm`;
-}
-
-/** One-line summary for the PiP, e.g. "SHOT ROCK 12 cm · #2 38 cm". */
-export function houseMeasureSummary(stones) {
-  const nearest = nearestTwoStones(stones);
-  if (!nearest.length) return 'NO MEASURE';
-  return nearest.map(measureLabel).join(' · ');
-}
-
-/** Uniform PiP scale in pixels per metre for a rect (default HOUSE_PIP_RECT). */
-export function housePipPxPerMetre(rect = HOUSE_PIP_RECT) {
-  return Math.min(rect.w / (2 * HOUSE_CAM_HALF_WIDTH_M), rect.h / (2 * HOUSE_CAM_HALF_HEIGHT_M));
-}
-
-/**
- * Project a sheet point (x along sheet, y across sheet = world Z) into PiP
- * frame pixels. The house camera looks straight down with sheet +X pointing
- * up in the PiP, so larger x is higher on screen and larger y is to the
- * right. Matches the orthographic rig in
- * broadcast-cameras-3d-follow-aim-house-pip-replay.js exactly.
- */
-export function projectHousePip(x, y, rect = HOUSE_PIP_RECT) {
-  const scale = housePipPxPerMetre(rect);
-  const px = rect.x + rect.w / 2 + (y - BUTTON.y) * scale;
-  const py = rect.y + rect.h / 2 - (x - BUTTON.x) * scale;
-  return {
-    x: px,
-    y: py,
-    inside: px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h,
-  };
-}
-
-/** Radius in PiP pixels of a stone as rendered (visual radius, config scale). */
-export function housePipStoneRadiusPx(rect = HOUSE_PIP_RECT) {
-  return SHEET.stoneR * SHEET.stoneScale * housePipPxPerMetre(rect);
-}
-
 function roundedRectPath(g, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
   g.beginPath();
@@ -184,9 +62,16 @@ function planArrowTarget(plan, ranked, thrower) {
 }
 
 
-/** FIX5 item 6: minimum visual gap (px) between a win % bubble and
- * everything else in the House Cam: other bubbles, stone discs,
- * arrow strokes, the footer pill and the outer ring. */
+
+
+export {
+  HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON,
+  PLAN_ARROW_COLOURS, setHouseCamPlans, measureStoneCm, measureHouseStones,
+  nearestTwoStones, measureLabel, houseMeasureSummary, housePipPxPerMetre,
+  projectHousePip, housePipStoneRadiusPx,
+};
+export { drawHouseCamOverlay };
+
 export const HOUSE_BUBBLE_GAP_PX = 6;
 
 function bubbleBox(cx, cy, w, h) {

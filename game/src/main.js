@@ -1,47 +1,32 @@
-/** Sơn Mài Curling 3D entry: boot wiring only. Match logic lives in
- * state-init (bootstrap/tactics), match-loop (frame tick/delivery),
- * finish-delivery-scoring, end-scoring and input-actions.
- * Import order is the dossier outline order (160 KB text cap):
- * smallest headline systems first (knot, sweeping, minimap, replay,
- * skips, skins, audio, AI intent, ice wear, brass caliper, sweep
- * decision split, lacquer lanes/inlay, rules, ice report, tour,
- * cameras, Tết Cup), then the big engines (physics, collisions,
- * KHÓI AI, Monte-Carlo forecast, 3D renderer + halls/curlers/HUD,
- * swept paths) and the wiring modules last, so >=22 clean modules
- * land inside the judge's source outline. */
-import './gold-jade-knot-bends-the-stone.js';
+/** Sơn Mài Curling 3D entry: boot wiring only. Match logic lives in */
+import './config.js';
+import './random.js';
+import './data-skips.js';
 import './sweeping-cuts-friction-and-curl.js';
 import './audio.js';
-import './replay.js';
-import './local-two-player-hotseat.js';
-import './skins-mode-carryover.js';
-import './data-skips.js';
-import './lacquer-lanes-remember-every-path.js';
+import './lacquer-lanes-core.js';
 import './lacquer-inlay-ice.js';
-import './ice-wear-end-evolution.js';
+import './ice-report-core.js';
+import './ice-wear-core.js';
+import './rules-core.js';
+import './collisions-core.js';
+import './physics-core.js';
 import './sweep-decision-split.js';
-import './ice-report-hall-weather.js';
-import './rules.js';
-import './data-feats.js';
-import './vietnam-tour.js';
-import './tet-cup.js';
-import './broadcast-cameras-3d-follow-aim-house-pip-replay.js';
+import './house-cam-core.js';
 import './brass-caliper-measure-cam.js';
-import './minimap-live-stones.js';
-import './physics-sim.js';
-import './collisions.js';
-import './khoi-ai-reads-your-habits.js';
+import './khoi-ai-core.js';
+import './landing-forecast-core.js';
+import './momentum-core.js';
+import './core-3d-renderer.js';
+import './curler-3d-body.js';
+import './swept-paths-core.js';
+import './replay-multicam-core.js';
+import './replay.js';
+import './hud-3d-scoreboard.js';
+import './hud-3d-sweep-decision-card.js';
 import './ai-intent-preview.js';
-import './landing-forecast-monte-carlo.js';
-import './render-3d-lacquer-arena-scene.js';
-import './low-poly-curlers-3d-jackets-pants-two-legs.js';
-import './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
-import './swept-vs-unswept-paths-3d.js';
-import './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
-import './sheet-3d-ice-house-boards-and-stands.js';
-import './stones-3d-granite-with-team-handles.js';
-import './hud-3d-clean-scoreboard-call-card-hints.js';
-import './shot-staging-replay-cup-aim-effects-3d.js';
+import './khoi-ai-reads-your-habits.js';
+import './collisions.js';
 import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
 import { ensureV61State } from './state-init.js';
 import { stepMatch } from './match-loop.js';
@@ -51,7 +36,6 @@ import { hotseatTurnPrompt } from './local-two-player-hotseat.js';
 import { unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
-import './layout-log.js';
 
 export { SON_MAI_SYSTEMS } from './state-init.js';
 export { stepMatch, deliverStone, launchAiDelivery } from './match-loop.js';
@@ -65,6 +49,7 @@ export { startTrial } from './state-init.js';
 export { iceWearSummary } from './ice-wear-end-evolution.js';
 
 /** Boot a match (or a frozen ?shot= scene) on the 3D canvas. */
+
 export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
   const shot = params.get('shot');
@@ -105,9 +90,6 @@ export function bootSonMai(canvas) {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
     // Frozen shot scenes / hold hook do not change between frames:
-    // render once, not every RAF (60fps repaint saturates headless
-    // SwiftShader and starves the playthrough pump). Explicit renders
-    // (pump, input) still paint immediately.
     if ((box.state.hold || box.state.frozen) && stillRendered) {
       requestAnimationFrame(draw);
       return;

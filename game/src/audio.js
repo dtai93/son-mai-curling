@@ -65,7 +65,6 @@ export function playResurfaceScrape() {
   if (!ctx || !synth.started) return;
   const t = ctx.currentTime;
   // A blade dragged the length of the sheet: band-passed noise sweeping up,
-  // a low granite rumble underneath, then a soft frost settle.
   noiseBurst(ctx, t, 0.85, 0.11, 'bandpass', 420, 2600);
   noiseBurst(ctx, t + 0.08, 0.7, 0.05, 'lowpass', 320, 180);
   noiseBurst(ctx, t + 0.78, 0.35, 0.03, 'highpass', 3200, 5200);
