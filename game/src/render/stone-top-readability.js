@@ -81,9 +81,9 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
 
 import { TEAMS } from '../config.js';
 
-/** True curling-stone radius (diameter 0.29 m) at 1.15×, the readability cap. */
+/** True curling-stone radius. Diameter 0.29 m is about 1/6 of a 1.75 m player. */
 export function readableStoneRadius() {
-  return (0.29 / 2) * 1.15;
+  return 0.29 / 2;
 }
 
 function teamColor(team) {

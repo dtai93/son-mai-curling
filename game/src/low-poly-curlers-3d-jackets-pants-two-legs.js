@@ -403,7 +403,10 @@ function desiredCast(state) {
       // its screen height without touching the camera rig.
       // Offset well to the sides (>=0.95 m out) so neither sweeper
       // covers the knot centre / moving stone on the knot.
-      const candidates = [[1.2, 1.05], [0.95, 1.15], [1.35, 1.15], [0.75, 1.25], [0.55, 1.3]];
+      // Beside the stone (about 0.65 m off the line). The brush sits
+      // 0.95 m ahead of the root, so a small "back" puts it on the ice
+      // in front of the moving stone.
+      const candidates = [[0.30, 0.62], [0.40, 0.75], [0.20, 0.85], [0.55, 0.70], [0.80, 0.95]];
       let best = null;
       for (const [back, out] of candidates) {
         const x = stone.x - fwd.x * back + side.x * out * sign;
@@ -411,16 +414,16 @@ function desiredCast(state) {
         if (Math.abs(z) > 1.9) continue;
         const brushX = x + fwd.x * 0.95 + side.x * off;
         const brushZ = z + fwd.z * 0.95 + side.z * off;
-        const bodyClear = clearOfStones(x, z, stones, stone, 0.68);
-        const brushClear = clearOfStones(brushX, brushZ, stones, stone, 0.5);
+        const bodyClear = clearOfStones(x, z, stones, stone, 0.42);
+        const brushClear = clearOfStones(brushX, brushZ, stones, stone, 0.28);
         const score = Math.min(bodyClear, brushClear);
         if (!best || score > best.score) best = { x, z, score };
         if (score >= 0) break;
       }
       if (!best) {
         best = {
-          x: stone.x - fwd.x * 0.4 + side.x * 0.98 * sign,
-          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.4 + side.z * 0.98 * sign)),
+          x: stone.x - fwd.x * 0.32 + side.x * 0.68 * sign,
+          z: Math.max(-1.9, Math.min(1.9, stone.y - fwd.z * 0.32 + side.z * 0.68 * sign)),
         };
       }
       cast.push({

@@ -36,8 +36,8 @@ const INLAY_STYLE = {
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
 const LANE_STYLE = {
-  hong: { color: '#F2C14E', emissive: '#C9A227', emissiveIntensity: 0.35, seed: 0x90d1 },
-  bach: { color: '#2CC4A4', emissive: '#1FA88B', emissiveIntensity: 0.3, seed: 0x9ade },
+  hong: { color: '#F2C14E', emissive: '#C9A227', emissiveIntensity: 0.06, seed: 0x90d1 },
+  bach: { color: '#2CC4A4', emissive: '#1FA88B', emissiveIntensity: 0.05, seed: 0x9ade },
 };
 const DEFAULT_STYLE = LANE_STYLE.hong;
 
@@ -74,8 +74,8 @@ function knotWorldPositions(stateOrLanes) {
 function laneOpacityFor(lane) {
   const strength = clamp01(strengthOf(lane));
   const age = Math.max(0, (lane && lane.age) || 0);
-  const opacity = 0.35 + 0.55 * strength * Math.pow(0.82, age);
-  return Math.max(0.35, Math.min(0.9, opacity));
+  const opacity = 0.10 + 0.16 * strength * Math.pow(0.82, age);
+  return Math.max(0.10, Math.min(0.26, opacity));
 }
 
 /**
@@ -204,7 +204,7 @@ function rebuild(group, stateOrLanes) {
     const material = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.18,
+      emissiveIntensity: 0.04,
       roughness: tile.kind === 'pearl' ? 0.12 : 0.45,
       metalness: tile.kind === 'pearl' ? 0.25 : 0.05,
       transparent: true,
@@ -237,7 +237,7 @@ function rebuild(group, stateOrLanes) {
     const rim = new THREE.Mesh(
       new THREE.RingGeometry(0.965, 1, 64),
       new THREE.MeshBasicMaterial({
-        color: FILIGREE, transparent: true, opacity: 0.55,
+        color: FILIGREE, transparent: true, opacity: 0.22,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
@@ -265,7 +265,7 @@ function rebuild(group, stateOrLanes) {
     const glowMaterial = new THREE.MeshBasicMaterial({
       color: '#F2C14E',
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.06,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -282,11 +282,11 @@ function rebuild(group, stateOrLanes) {
     const braidMaterial = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.06,
       roughness: 0.3,
       metalness: 0.3,
       transparent: true,
-      opacity: 0.48, // luminous emerald-gold braid under the ice
+      opacity: 0.22, // faint emerald-gold braid under the ice
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -312,11 +312,11 @@ function rebuild(group, stateOrLanes) {
       new THREE.MeshStandardMaterial({
         color: FILIGREE,
         emissive: '#C9A227',
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.05,
         roughness: 0.25,
         metalness: 0.5,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.28,
         depthWrite: false,
       }),
     );
@@ -331,7 +331,7 @@ function rebuild(group, stateOrLanes) {
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(KNOT_DISC_R_M + 0.02, KNOT_DISC_R_M + 0.045, 64),
       new THREE.MeshBasicMaterial({
-        color: '#FFF8EC', transparent: true, opacity: 0.35,
+        color: '#FFF8EC', transparent: true, opacity: 0.12,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
@@ -367,8 +367,8 @@ function pulse(group, timeSec) {
   const t = Number.isFinite(timeSec) ? timeSec : 0.6;
   const wave = 0.5 + 0.5 * Math.sin((t / 2.4) * Math.PI * 2);
   for (const ref of group.userData.pulse || []) {
-    ref.braidMaterial.emissiveIntensity = 0.24 + 0.16 * wave;
-    ref.glowMaterial.opacity = 0.15 + 0.13 * wave;
+    ref.braidMaterial.emissiveIntensity = 0.04 + 0.03 * wave;
+    ref.glowMaterial.opacity = 0.04 + 0.04 * wave;
     const s = 1 + 0.05 * wave;
     ref.glow.scale.set(s, s, 1);
   }

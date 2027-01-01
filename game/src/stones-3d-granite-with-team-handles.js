@@ -4,7 +4,7 @@ import { SHEET, PALETTE } from './config.js';
 
 export { createStoneMesh, syncStoneMeshes, abilityColorOf };
 
-const RADIUS = SHEET.stoneR * SHEET.stoneScale; // readable radius, 0.29 m * 1.15 / 2
+const RADIUS = SHEET.stoneR * SHEET.stoneScale; // true stone radius, 0.145 m
 const HEIGHT = 0.114;
 const TEAM_COLOURS = { hong: '#D7263D', bach: '#1FA88B' };
 
@@ -121,8 +121,8 @@ function parts() {
     }),
     // Polished striking band: darker granite, high gloss.
     band: new THREE.MeshPhysicalMaterial({
-      color: '#4A5058', roughness: 0.18, metalness: 0.12,
-      clearcoat: 0.9, clearcoatRoughness: 0.12,
+      color: '#24282E', roughness: 0.16, metalness: 0.18,
+      clearcoat: 1, clearcoatRoughness: 0.08,
     }),
     polished: new THREE.MeshPhysicalMaterial({
       color: '#C3C9D1', roughness: 0.14, metalness: 0.10,
@@ -257,8 +257,8 @@ function createStoneMesh(team, handleColour) {
   // Layer 1 = main view only, so the House Cam PiP stays clean for
   // its own overlay chips.
   const badge = new THREE.Sprite(badgeMaterial(team, 1));
-  badge.scale.set(0.38, 0.38, 1);
-  badge.position.set(0, 0.46, 0); // centred: handle rotation must not orbit it
+  badge.scale.set(0.20, 0.20, 1);
+  badge.position.set(0, 0.20, 0); // centred: handle rotation must not orbit it
   badge.name = 'rank-badge';
   badge.renderOrder = 12;
   badge.visible = false;

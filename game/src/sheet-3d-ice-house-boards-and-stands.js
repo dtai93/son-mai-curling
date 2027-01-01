@@ -161,8 +161,8 @@ function buildMarkings() {
   g.name = 'ice-markings';
   const across = SHEET.sideLine * 2; // lines run between the side lines
 
-  // Centre line, gold at 40% alpha, hack to back board and beyond.
-  g.add(flatStrip(ICE_LEN, 0.05, ICE_CX, 0, 0.001, PALETTE.gold, 0.4));
+  // Centre line: thin blue, not a gold band. Gold stays on the boards.
+  g.add(flatStrip(ICE_LEN, 0.02, ICE_CX, 0, 0.001, '#2A5A8C', 0.9));
   // Side lines.
   for (const s of [-1, 1]) {
     g.add(flatStrip(ICE_LEN, 0.05, ICE_CX, s * SHEET.sideLine, 0.001, PALETTE.houseLine, 0.75));
@@ -207,8 +207,8 @@ function buildHouse(teeX) {
   ];
   for (const [r, color, y] of rings) {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 96),
-      std(color, 0.3, {
-        emissive: color, emissiveIntensity: 0.16, flatShading: false,
+      std(color, 0.35, {
+        emissive: color, emissiveIntensity: 0, flatShading: false,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       }));
     disc.rotation.x = -Math.PI / 2;
@@ -217,10 +217,10 @@ function buildHouse(teeX) {
     disc.receiveShadow = true;
     g.add(disc);
   }
-  // Gold ring around the button.
+  // Thin dark ring around the button so the centre stays crisp.
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(SHEET.buttonR, SHEET.buttonR + 0.035, 48),
-    std('#E8B931', 0.35, { metalness: 0.35 }),
+    new THREE.RingGeometry(SHEET.buttonR, SHEET.buttonR + 0.02, 48),
+    std('#0F2F66', 0.4),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(teeX, 0.0055, 0);
@@ -233,7 +233,7 @@ function buildHouse(teeX) {
 // ------------------------------------------------------- ice wear sheen
 
 /** Translucent wear overlay (hogline->backline): burnished centre
- * gleams warm gold, untouched frost wings (end >= 4) tint pale blue.
+ * is a faint cool grey, untouched frost wings (end >= 4) tint pale blue.
  * Painted from the real ice-wear grid; repainted only on version/end
  * change. Sits under the house rings (y 0.0018, renderOrder 1). */
 function buildIceWearOverlay(state) {
@@ -287,10 +287,10 @@ function updateIceWearOverlay(group, state) {
       for (let c = 0; c < ICE_WEAR_COLS; c++) {
         const v = grid.cells[r * ICE_WEAR_COLS + c];
         if (v < BURNISHED_MM) {
-          const a = 0.10 + 0.26 * Math.min(1, (BURNISHED_MM - v) / 0.33);
-          g.fillStyle = `rgba(232,185,49,${a.toFixed(3)})`; // gold sheen
+          const a = 0.04 + 0.08 * Math.min(1, (BURNISHED_MM - v) / 0.33);
+          g.fillStyle = `rgba(90,120,150,${a.toFixed(3)})`;
         } else if (v < grid.basePebbleMm - 0.08) {
-          g.fillStyle = 'rgba(232,185,49,0.07)'; // polishing channel
+          g.fillStyle = 'rgba(90,120,150,0.035)';
         } else if (late > 0 && (c < 2 || c >= ICE_WEAR_COLS - 2)
           && v >= grid.basePebbleMm - 0.02) {
           g.fillStyle = `rgba(150,200,245,${(0.20 * late).toFixed(3)})`;
@@ -524,7 +524,7 @@ function buildSecondSheet() {
   for (const s of [-1, 1]) {
     g.add(flatStrip(ICE_LEN, 0.05, ICE_CX, cz + s * SHEET.sideLine, 0.001, PALETTE.houseLine, 0.75));
   }
-  g.add(flatStrip(ICE_LEN, 0.05, ICE_CX, cz, 0.001, PALETTE.gold, 0.4));
+  g.add(flatStrip(ICE_LEN, 0.02, ICE_CX, cz, 0.001, '#2A5A8C', 0.9));
   for (const hx of [SHEET.hogX, SHEET.nearHogX]) {
     g.add(flatStrip(0.12, SHEET.sideLine * 2, hx, cz, 0.0015, '#D7263D'));
   }

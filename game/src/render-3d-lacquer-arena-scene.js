@@ -542,7 +542,7 @@ function buildIceWeather3D(report, seed) {
         new THREE.PlaneGeometry(len, 0.34 + (i % 2) * 0.22),
         new THREE.MeshBasicMaterial({
           color: '#DFF6FF', transparent: true,
-          opacity: report.gloss >= 0.8 ? 0.13 : 0.09, // FIX4 5c: streaks alpha <= 0.15
+          opacity: report.gloss >= 0.8 ? 0.035 : 0.02,
           depthWrite: false, blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
         }),

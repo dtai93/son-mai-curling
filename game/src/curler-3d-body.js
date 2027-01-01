@@ -38,10 +38,9 @@ export function material(colour, roughness, emissiveIntensity = 0) {
   return materialCache.get(key);
 }
 
-/** Jacket material: saturated team colour with a slight self-glow so
- * the figure reads as an athlete at broadcast / 0.6 scale. */
+/** Jacket material: saturated team cloth, no self-glow. */
 export function jacketMaterial(team) {
-  return material(TEAM_JACKET[team], 0.45, 0.22);
+  return material(TEAM_JACKET[team], 0.62, 0.02);
 }
 
 /** FIX2 F6: jacket pattern accent (shop cosmetics). The Hong jacket */
@@ -49,7 +48,7 @@ export function accentMaterial(team, cosmetics) {
   if (team !== 'hong' || !cosmetics || !cosmetics.jacket
     || cosmetics.jacket.id === 'lacquer-red') return material(GOLD, 0.55);
   const hex = parseInt(String(cosmetics.jacket.accent || '#E7B53C').replace('#', ''), 16);
-  return material(Number.isFinite(hex) ? hex : GOLD, 0.45, 0.18);
+  return material(Number.isFinite(hex) ? hex : GOLD, 0.5, 0.02);
 }
 
 export function mesh(parent, geo, mat, name) {
