@@ -592,35 +592,22 @@ function drawVietnamTourMap(g, addRect, out) {
   const box = { x: x + 10, y: y + 34, w: 128, h: 336 };
   const px = (nx) => box.x + nx * box.w;
   const py = (ny) => box.y + ny * box.h;
-  // Recognizable S outline, normalized 0..1 (x east, y south), traced
-  // clockwise from the northwest: wide north with the Red River delta
-  // bulge at Hải Phòng, coast pinching to the narrow Quảng Bình
-  // waist, bulging east again past Đà Nẵng / Nha Trang, then the
-  // Mekong delta widening to the Cà Mau tip pointing southwest, and
-  // the western border back up through the Central Highlands.
+  // FIX4 item 4: EXACT normalized outline polygon from the spec
+  // (x,y in 0..1, north at top), scaled to the panel box and drawn
+  // as straight segments so the silhouette is the spec shape, not
+  // a smoothed bag/boot.
   const outline = [
-    [0.08, 0.03], [0.30, 0.00], [0.52, 0.02], [0.72, 0.06], [0.88, 0.12],
-    [0.84, 0.18], [0.70, 0.22], [0.62, 0.27], [0.58, 0.32], [0.55, 0.37],
-    [0.52, 0.42], [0.56, 0.47], [0.68, 0.52], [0.78, 0.57], [0.82, 0.63],
-    [0.86, 0.69], [0.78, 0.75], [0.72, 0.80], [0.62, 0.84], [0.48, 0.88],
-    [0.30, 0.92], [0.12, 0.97], [0.16, 0.90], [0.22, 0.84], [0.30, 0.78],
-    [0.38, 0.72], [0.42, 0.65], [0.44, 0.58], [0.42, 0.51], [0.38, 0.45],
-    [0.34, 0.38], [0.30, 0.32], [0.28, 0.26], [0.24, 0.20], [0.16, 0.14],
-    [0.06, 0.08],
+    [0.30, 0.00], [0.62, 0.03], [0.78, 0.10], [0.70, 0.16],
+    [0.52, 0.20], [0.42, 0.26], [0.44, 0.33], [0.56, 0.42],
+    [0.70, 0.52], [0.78, 0.60], [0.76, 0.68], [0.66, 0.74],
+    [0.52, 0.80], [0.40, 0.86], [0.22, 0.92], [0.10, 1.00],
+    [0.06, 0.92], [0.20, 0.84], [0.34, 0.76], [0.50, 0.68],
+    [0.58, 0.60], [0.54, 0.50], [0.40, 0.40], [0.30, 0.32],
+    [0.28, 0.24], [0.18, 0.16], [0.10, 0.08],
   ];
-  // Smooth the polygon (midpoint quadratics) so the coast curves
-  // instead of faceting; the Cà Mau tip stays the southernmost point.
   const pts = outline.map(([nx, ny]) => [px(nx), py(ny)]);
   g.beginPath();
-  const firstMid = [(pts[pts.length - 1][0] + pts[0][0]) / 2,
-    (pts[pts.length - 1][1] + pts[0][1]) / 2];
-  g.moveTo(firstMid[0], firstMid[1]);
-  for (let i = 0; i < pts.length; i++) {
-    const cur = pts[i];
-    const next = pts[(i + 1) % pts.length];
-    g.quadraticCurveTo(cur[0], cur[1],
-      (cur[0] + next[0]) / 2, (cur[1] + next[1]) / 2);
-  }
+  pts.forEach(([vx, vy], i) => { if (i) g.lineTo(vx, vy); else g.moveTo(vx, vy); });
   g.closePath();
   g.fillStyle = '#A52A1B';
   g.fill();
@@ -628,13 +615,13 @@ function drawVietnamTourMap(g, addRect, out) {
   g.strokeStyle = '#F2D16B';
   g.lineJoin = 'round';
   g.stroke();
-  // Markers north to south at each city's real relative spot.
+  // Markers at the exact spec coordinates, north to south.
   const stops = [
-    { name: 'HÀ NỘI', nx: 0.68, ny: 0.17, colour: '#D7263D' },
-    { name: 'HUẾ', nx: 0.58, ny: 0.48, colour: '#6C4AB0' },
-    { name: 'HỘI AN', nx: 0.70, ny: 0.54, final: true, colour: '#E8B33C' },
-    { name: 'ĐÀ LẠT', nx: 0.62, ny: 0.72, colour: '#2E6B4F' },
-    { name: 'CỬU LONG', nx: 0.38, ny: 0.88, colour: '#1F5FBF' },
+    { name: 'HÀ NỘI', nx: 0.40, ny: 0.09, colour: '#D7263D' },
+    { name: 'HUẾ', nx: 0.52, ny: 0.40, colour: '#6C4AB0' },
+    { name: 'HỘI AN', nx: 0.62, ny: 0.46, final: true, colour: '#E8B33C' },
+    { name: 'ĐÀ LẠT', nx: 0.62, ny: 0.70, colour: '#2E6B4F' },
+    { name: 'CỬU LONG', nx: 0.30, ny: 0.88, colour: '#1F5FBF' },
   ];
   // Dashed gold route through the markers in north-to-south order.
   g.save();
@@ -674,7 +661,9 @@ function drawVietnamTourMap(g, addRect, out) {
   out.tags.push({ text: 'VIETNAM TOUR', x, y, w, h });
   out.vietnamMap = { x: box.x, y: box.y, w: box.w, h: box.h,
     ratio: box.w / box.h, outlinePoints: outline.length,
-    markers: stops.map((stop) => stop.name) };
+    outline: outline.map(([nx, ny]) => [nx, ny]),
+    markers: stops.map((stop) => stop.name),
+    markerCoords: stops.map((stop) => ({ name: stop.name, nx: stop.nx, ny: stop.ny })) };
 }
 
 /**
