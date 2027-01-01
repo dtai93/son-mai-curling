@@ -74,8 +74,18 @@ function textPlateTexture(lines, w = 512, h = 128, bg = LACQUER, fg = '#F2D16B')
   g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
   const n = lines.length;
   lines.forEach((line, i) => {
-    g.font = `bold ${i === 0 ? Math.floor(h * 0.42) : Math.floor(h * 0.26)}px system-ui, sans-serif`;
-    g.fillText(line, w / 2, (h * (i + 0.5)) / n + (n > 1 && i === 0 ? 4 : 0));
+    // FIX5 item 2: both plaque lines fully inside the gold border -
+    // smaller type than FIX4, shrunk further if a line would touch
+    // the border, and centred in its half with no downward offset.
+    let size = Math.floor(h * (i === 0 ? 0.38 : 0.24));
+    g.font = `bold ${size}px system-ui, sans-serif`;
+    const maxW = w - 56;
+    const measured = g.measureText(line).width;
+    if (measured > maxW) {
+      size = Math.max(10, Math.floor(size * maxW / measured));
+      g.font = `bold ${size}px system-ui, sans-serif`;
+    }
+    g.fillText(line, w / 2, (h * (i + 0.5)) / n);
   });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -249,7 +259,10 @@ function buildCup(state) {
   trophy.position.set(px, 0.56, pz);
   group.add(trophy);
   const yawToCamera = Math.atan2(32.2 - px, 7.2 - pz);
-  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.7, 0.46, px - 0.1, 0.3, pz + 0.66, yawToCamera));
+  // FIX5 item 2: plaque a touch wider/taller and stepped forward so
+  // its whole face (left end included) clears the podium boxes and
+  // gold trim that hid the second line; camera/trophy unchanged.
+  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.78, 0.48, px - 0.1, 0.31, pz + 0.82, yawToCamera));
 
   // FIX4 item 3b: the eight 3D skip plates along the far boards are
   // removed from the tight hero frame (the HUD skip roster strip at
