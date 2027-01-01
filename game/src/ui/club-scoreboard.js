@@ -15,9 +15,11 @@ export function createClubScoreboard(root) {
   lastBadge.dataset.badge = 'last-stone';
   lastBadge.hidden = true;
   const hammerWord = cell('div', 'hammer-word', 'HAMMER: Hồng');
+  const headerTop = cell('div', 'header-top');
+  headerTop.appendChild(endLabel);
+  headerTop.appendChild(lastBadge);
   const headerMeta = cell('div', 'header-meta');
-  headerMeta.appendChild(endLabel);
-  headerMeta.appendChild(lastBadge);
+  headerMeta.appendChild(headerTop);
   headerMeta.appendChild(hammerWord);
 
   const hongCards = [];
@@ -122,10 +124,11 @@ const CSS = [
   '#club-scoreboard > #club-scoreboard .team-label{font-size:16px;font-weight:800;line-height:22px;letter-spacing:0;}',
   '#club-scoreboard > #club-scoreboard .team-label.hong{color:#FFB4BC;}',
   '#club-scoreboard > #club-scoreboard .team-label.bach{color:#8EFBDE;}',
-  '#club-scoreboard > #club-scoreboard .header-meta{display:flex;flex-direction:column;justify-content:center;padding-left:8px;min-width:0;}',
-  '#club-scoreboard > #club-scoreboard .end-label{font-size:16px;line-height:16px;font-weight:800;color:#FFE28A;letter-spacing:0;}',
-  '#club-scoreboard > #club-scoreboard .hammer-word{font-size:12px;line-height:13px;font-weight:800;color:#FFF8EC;letter-spacing:0;white-space:nowrap;}',
-  '#club-scoreboard > #club-scoreboard .last-stone{display:inline-block;margin-top:1px;font-size:10px;line-height:12px;font-weight:800;',
+  '#club-scoreboard > #club-scoreboard .header-meta{display:flex;flex-direction:column;justify-content:center;gap:1px;padding-left:6px;min-width:0;max-height:30px;}',
+  '#club-scoreboard > #club-scoreboard .header-top{display:flex;align-items:center;gap:4px;min-width:0;}',
+  '#club-scoreboard > #club-scoreboard .end-label{font-size:13px;line-height:14px;font-weight:800;color:#FFE28A;letter-spacing:0;}',
+  '#club-scoreboard > #club-scoreboard .hammer-word{font-size:11px;line-height:12px;font-weight:800;color:#FFF8EC;letter-spacing:0;white-space:nowrap;}',
+  '#club-scoreboard > #club-scoreboard .last-stone{display:inline-block;margin:0;font-size:9px;line-height:11px;font-weight:800;',
   'color:#2B1B12;background:#F2D16B;padding:0 3px;letter-spacing:0;width:max-content;}',
   '#club-scoreboard > #club-scoreboard .last-stone[hidden]{display:none;}',
   '#club-scoreboard > #club-scoreboard .end-number{text-align:center;font-size:13px;font-weight:800;letter-spacing:0;color:#F2D16B;}',
@@ -135,9 +138,7 @@ const CSS = [
   '#club-scoreboard > #club-scoreboard .point-card.open{color:#8A7060;background:#F4E6D4;}',
   '#club-scoreboard > #club-scoreboard .total{text-align:center;font-size:28px;line-height:26px;font-weight:800;color:#2B1B12;background:#FFE28A;margin:2px;border-radius:2px;letter-spacing:0;}',
   '#club-scoreboard > #club-scoreboard .total-head{text-align:center;font-size:12px;font-weight:800;color:#FFE28A;letter-spacing:0;}',
-  '#club-scoreboard > #club-scoreboard .hammer-icon{width:14px;height:14px;flex:0 0 14px;background:',
-  'linear-gradient(#F2D16B,#F2D16B) 0 1px/14px 4px no-repeat,',
-  'linear-gradient(#FFF8EC,#FFF8EC) 5px 5px/4px 8px no-repeat;}',
+  '#club-scoreboard > #club-scoreboard .hammer-icon{width:14px;height:14px;flex:0 0 14px;display:block;}',
   '#club-scoreboard > #club-scoreboard .hammer-icon[hidden]{display:none;}',
 ].join('');
 
@@ -156,10 +157,7 @@ function teamName(text, team) {
   const chip = cell('span', `chip ${team}`);
   chip.dataset.chip = team;
   const label = cell('span', `team-label ${team}`, text);
-  const icon = cell('span', 'hammer-icon');
-  icon.dataset.hammerFor = team;
-  icon.hidden = true;
-  icon.setAttribute('aria-hidden', 'true');
+  const icon = hammerIcon(team);
   wrap.appendChild(chip);
   wrap.appendChild(label);
   wrap.appendChild(icon);
@@ -190,8 +188,44 @@ function hammerTeam(state, end, final) {
 function hammerLine(hammer, state, final) {
   const name = hammer === 'hong' ? 'Hồng' : 'Bạch';
   const pct = stealPercent(state);
-  if (!final && pct != null) return `HAMMER: ${name} · steal ${pct}%`;
+  // Cover already shows LAST STONE in the same 30px header, so the
+  // hammer line stays "HAMMER: name" and the steal percent is omitted.
+  if (!final && state.lastStone !== true && pct != null) return `HAMMER: ${name} · steal ${pct}%`;
   return `HAMMER: ${name}`;
+}
+
+/** Side-view gold hammer, 14 CSS px (28 bitmap px). Not a letter T. */
+function hammerIcon(team) {
+  const icon = document.createElement('canvas');
+  icon.className = 'hammer-icon';
+  icon.dataset.hammerFor = team;
+  icon.hidden = true;
+  icon.width = 28;
+  icon.height = 28;
+  icon.setAttribute('aria-hidden', 'true');
+  paintHammer(icon);
+  return icon;
+}
+
+function paintHammer(canvas) {
+  const g = canvas.getContext && canvas.getContext('2d');
+  if (!g) return;
+  const s = 2;
+  g.clearRect(0, 0, 28, 28);
+  g.fillStyle = '#F2D16B';
+  g.beginPath();
+  g.moveTo(1.2 * s, 6.1 * s);
+  g.lineTo(6.4 * s, 6.1 * s);
+  g.lineTo(6.4 * s, 2.3 * s);
+  g.lineTo(12.8 * s, 2.3 * s);
+  g.lineTo(12.8 * s, 11.7 * s);
+  g.lineTo(6.4 * s, 11.7 * s);
+  g.lineTo(6.4 * s, 7.9 * s);
+  g.lineTo(1.2 * s, 7.9 * s);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#C4A15A';
+  g.fillRect(1.2 * s, 6.1 * s, 1.5 * s, 1.8 * s);
 }
 
 /** A live 0–100 steal chance. Point values ("1.7", "+0.1 pts") are not a percent. */

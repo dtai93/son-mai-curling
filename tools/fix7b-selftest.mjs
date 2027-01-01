@@ -66,7 +66,7 @@ function installDom() {
       getAttribute(key) { return el.attributes[key]; },
       getContext() {
         const ctx = {
-          clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+          clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
           stroke() {}, fill() {}, arc() {}, fillRect() {}, strokeRect() {},
           fillText() {}, measureText() { return { width: 40 }; },
         };
@@ -280,6 +280,29 @@ walk(board.element, (el) => {
 check(cupHammer === 'HAMMER: Hồng', `cup hammer line ${cupHammer}`);
 check(lastHidden === true, 'cup hides LAST STONE');
 check(!/pts|steal risk|1\.3|1\.7/.test(cupHammer), cupHammer);
+board.update({
+  end: 8, hammer: 'bach', lastStone: true, stealPct: 34,
+  endScores: [
+    { hong: 2, bach: 0 }, { hong: 0, bach: 1 }, { hong: 0, bach: 0 },
+    { hong: 0, bach: 2 }, { hong: 2, bach: 0 }, { hong: 0, bach: 2 },
+    { hong: 1, bach: 0 },
+  ],
+  totals: { hong: 5, bach: 5 },
+});
+let coverHammer = '';
+let coverLastHidden = true;
+let hammerCanvas = 0;
+walk(board.element, (el) => {
+  if (el.className === 'hammer-word') coverHammer = el.textContent;
+  if (el.dataset && el.dataset.badge === 'last-stone') coverLastHidden = el.hidden;
+  if (el.className === 'hammer-icon' && el.tagName === 'CANVAS' && !el.hidden && el.width >= 14 && el.height >= 14) hammerCanvas += 1;
+});
+check(coverHammer === 'HAMMER: Bạch', `cover hammer ${coverHammer}`);
+check(!/steal/.test(coverHammer), `cover skips steal % (${coverHammer})`);
+check(coverLastHidden === false, 'cover shows LAST STONE');
+check(hammerCanvas === 1, `gold hammer canvas ${hammerCanvas}`);
+const boardCss = document.getElementById('club-scoreboard-style').textContent;
+check(!/linear-gradient/.test(boardCss), 'hammer marker is drawn, not a T gradient');
 check(formatHammerEv(1.661) === '+1.7 pts', formatHammerEv(1.661));
 check(formatHammerEv(0.069) === '+0.1 pts', formatHammerEv(0.069));
 check(formatHammerEv(-1.17) === '· steal risk 1.2', formatHammerEv(-1.17));
