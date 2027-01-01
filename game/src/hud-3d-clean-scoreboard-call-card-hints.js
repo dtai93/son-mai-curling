@@ -6,13 +6,14 @@ import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
 import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
 import { setHouseCamPlans } from './house-cam-measures-cm-distances.js';
+import { simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
 import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
 
-export { drawHud3D, coveredArea };
+export { drawHud3D, coveredArea, drawAimCallDetail };
 
 export const HUD_LAYOUT = Object.freeze({
   frame: Object.freeze({ w: 1280, h: 800 }),
@@ -20,11 +21,12 @@ export const HUD_LAYOUT = Object.freeze({
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 48 }),
   banner: Object.freeze({ y: 56, h: 36, minW: 440, maxW: 640 }),
   pip: Object.freeze({ x: 938, y: 64, w: 330, h: 240 }),
-  // One-row strip just above the hint bar: x 8..1272, height 52.
-  // 48 (top) + 52 (call) + 44 (hint) = 144 px = 18% of frame height.
-  callCard: Object.freeze({ x: 8, y: 700, w: 1264, h: 52, alpha: 0.94 }),
-  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, bottomGap: 8, chipGap: 8 }),
-  bubble: Object.freeze({ x: 12, y: 64, w: 284, h: 88 }),
+  // Call strip just above the hint bar: x 8..1272, height 80 (name + %,
+  // detail line, forecast line), alpha 0.75 so the taller strip plus
+  // the 36 px hint bar keeps opaque UI excl. House Cam <= 26%.
+  callCard: Object.freeze({ x: 8, y: 676, w: 1264, h: 80, alpha: 0.75 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, hReplay: 30, bottomGap: 8, chipGap: 8 }),
+  bubble: Object.freeze({ x: 12, y: 64, w: 268, h: 80 }),
   // FIX2 F2/G: two skip ability cards side by side top-left on the
   // aim decision only, each 150x86 (<=150x90). x 12..320, y 56..142:
   // clear of the weight meter (x 12..68, y 150..510), the shot wheel
@@ -40,7 +42,7 @@ export const HUD_LAYOUT = Object.freeze({
   // FIX2 F5/G/H: replay multicam is ONLY this one 40 px chip
   // (slow-mo badge + camera-switch label), top-left under the legend.
   multicamChip: MULTICAM_CHIP_RECT,
-  hintBar: Object.freeze({ x: 0, y: 756, w: 1280, h: 44 }),
+  hintBar: Object.freeze({ x: 0, y: 764, w: 1280, h: 36 }),
   colors: Object.freeze({
     lacquer: '#7A1712',
     lacquerDark: '#3A100C',
@@ -492,42 +494,132 @@ function hallOf(state, opts) {
   return { name: String(name || ''), id };
 }
 
-function plansOf(state, winPct) {
+/** Real detail line for one plan, from its simulated outcome data:
+ * "69 cm · lying 1" / "removes 1 Bạch · 320 cm" / "161 cm · steal 43%"
+ * (the 193edd3 wording, "from tee" trimmed so it fits at >= 13 px). */
+function planDetailOf(plan, id) {
+  let detail = plan.summary || plan.detail || plan.line || '';
+  if (!detail && plan.stopCm != null) {
+    detail = id === 'takeout' || id === 'double'
+      ? plan.removes > 0
+        ? `removes ${plan.removes} Bạch · ${plan.stopCm} cm`
+        : `no removal · ${plan.stopCm} cm`
+      : plan.lying > 0
+        ? `${plan.stopCm} cm · lying ${plan.lying}`
+        : `${plan.stopCm} cm · steal ${plan.stealPct == null ? 0 : plan.stealPct}%`;
+  }
+  if (!detail && plan.biteCm != null) {
+    detail = `bite ${plan.biteCm} cm · steal ${plan.stealPct == null ? 0 : plan.stealPct}%`;
+  }
+  if (!detail && plan.removes != null) {
+    detail = `removes ${plan.removes} Bạch · shot rock`;
+  }
+  return detail.replace(/ cm from tee/g, ' cm');
+}
+
+/** Forecast line under the detail: "90% IN HOUSE · 73% SHOT ROCK". */
+function planForecastOf(plan) {
+  const fc = plan.forecast && typeof plan.forecast === 'object' ? plan.forecast : null;
+  const pct = (v) => (v == null ? null : Math.round(v <= 1 ? v * 100 : v));
+  const inHouse = pct(plan.inHousePct != null ? plan.inHousePct
+    : fc && fc.inHousePct != null ? fc.inHousePct : null);
+  const shotRock = pct(plan.shotRockPct != null ? plan.shotRockPct
+    : fc && fc.shotRockPct != null ? fc.shotRockPct : null);
+  if (inHouse == null) return '';
+  return shotRock == null
+    ? `${inHouse}% IN HOUSE`
+    : `${inHouse}% IN HOUSE · ${shotRock}% SHOT ROCK`;
+}
+
+function plansOf(state, winPct, shot) {
   const fallback = [
     { id: 'come', name: 'COME-AROUND', win: winPct, summary: 'curl behind cover' },
     { id: 'takeout', name: 'TAKEOUT', win: clamp(winPct - 9, 1, 99), summary: 'remove the shot rock' },
     { id: 'freeze', name: 'FREEZE', win: clamp(winPct - 17, 1, 99), summary: 'sit on the shot rock' },
   ];
-  const supplied = Array.isArray(state.planOutcomes) ? state.planOutcomes : [];
-  const plans = supplied.slice(0, 3).map((p) => {
-    const id = p.id || p.callId || '';
-    const win = p.winPct != null ? p.winPct : p.win != null ? p.win : winPct;
-    let summary = p.summary || p.detail || p.line || '';
-    if (!summary && p.stopCm != null) {
-      summary = id === 'takeout'
-        ? `removes ${p.removes == null ? 1 : p.removes} · ${p.stopCm} cm from tee`
-        : `${p.stopCm} cm from tee · lying ${p.lying == null ? 0 : p.lying}`;
+  let supplied = Array.isArray(state.planOutcomes) ? state.planOutcomes : [];
+  let simulated = false;
+  // FIX4 item 1: the replay state carries no planOutcomes, so price
+  // the three calls on the real house with the same simulation the
+  // cover cards use (cached in the forecast module; replay is frozen,
+  // so this never runs per frame on a moving stone). The strip then
+  // shows real detail/forecast lines on replay too, not filler.
+  if (!supplied.length && (shot === 'replay' || state.phase === 'replay')
+    && Array.isArray(state.stones) && state.stones.length) {
+    try {
+      supplied = simulatePlanOutcomes(state);
+      simulated = supplied.length > 0;
+    } catch (err) {
+      supplied = [];
     }
-    const fc = p.forecast && typeof p.forecast === 'object' ? p.forecast : null;
-    const inHouse = p.inHousePct != null ? p.inHousePct
-      : fc && fc.inHousePct != null ? fc.inHousePct : null;
-    const forecast = p.forecastLabel || (inHouse != null
-      ? `${Math.round(inHouse <= 1 ? inHouse * 100 : inHouse)}% IN HOUSE` : '');
+  }
+  const plans = supplied.slice(0, 3).map((plan) => {
+    const id = plan.id || plan.callId || '';
+    const win = plan.winPct != null ? plan.winPct : plan.win != null ? plan.win : winPct;
     return {
       id,
-      name: PLAN_NAMES[id] || String(p.name || id || 'CALL').toUpperCase(),
+      name: PLAN_NAMES[id] || String(plan.name || id || 'CALL').toUpperCase(),
       win: clamp(Math.round(num(win, winPct)), 0, 100),
-      summary: summary || (fallback.find((f) => f.id === id) || {}).summary || '',
-      forecast,
-      selected: !!p.selected || id === state.callId || id === state.selectedPlanId,
+      summary: planDetailOf(plan, id)
+        || (fallback.find((f) => f.id === id) || {}).summary || '',
+      forecast: planForecastOf(plan),
+      stopCm: plan.stopCm == null ? null : plan.stopCm,
+      stopX: Number.isFinite(plan.stopX) ? plan.stopX : null,
+      stopY: Number.isFinite(plan.stopY) ? plan.stopY : null,
+      aimY: Number.isFinite(plan.aimY) ? plan.aimY : null,
+      spin: Number.isFinite(plan.spin) ? plan.spin : null,
+      selected: !!plan.selected || id === state.callId || id === state.selectedPlanId,
     };
   });
   for (const f of fallback) {
     if (plans.length >= 3) break;
-    if (!plans.some((p) => p.id === f.id || p.name === f.name)) plans.push({ ...f, selected: false });
+    if (!plans.some((plan) => plan.id === f.id || plan.name === f.name)) {
+      plans.push({ ...f, forecast: '', selected: false });
+    }
   }
-  if (!plans.some((p) => p.selected) && plans[0]) plans[0].selected = true;
+  if (!plans.some((plan) => plan.selected) && plans[0]) plans[0].selected = true;
+  plans.simulated = simulated;
   return plans;
+}
+
+/**
+ * FIX4 item 1 aim detail pill: the selected call's real detail line
+ * under the "% IN HOUSE" forecast tag. drawHud3D draws it under
+ * opts.forecastTagRect (default: the staged tag geometry); exported
+ * so the staging/forecast owner can call it with the tag's real rect
+ * if the tag moves beside the oval. `record` optionally receives the
+ * drawn-text entry in the HUD text() shape.
+ */
+function drawAimCallDetail(g, detail, tagRect, record) {
+  if (!g || !detail || !tagRect) return null;
+  // Pill hugs the measured detail text (centred under the tag) so it
+  // never reaches the far house / counting stones on the aim shot.
+  setFont(g, 15, 700);
+  const w = Math.min(tagRect.w + 24, Math.ceil(g.measureText(detail).width) + 36);
+  const rect = {
+    name: 'aim-call-detail',
+    x: Math.round(tagRect.x + tagRect.w / 2 - w / 2),
+    y: Math.round(tagRect.y + tagRect.h + 4),
+    w, h: 28, opaque: 0.94, label: detail,
+  };
+  roundRectPath(g, rect.x, rect.y, rect.w, rect.h, 8);
+  g.fillStyle = 'rgba(58,16,12,0.94)';
+  g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = HUD_LAYOUT.colors.gold;
+  g.stroke();
+  const cx = rect.x + rect.w / 2;
+  const baseline = rect.y + 19;
+  if (record) {
+    text(g, detail, cx, baseline, 15, HUD_LAYOUT.colors.ivory, 'center', 700, rect.w - 16);
+  } else {
+    setFont(g, fitSize(g, detail, 15, 700, rect.w - 16), 700);
+    g.fillStyle = HUD_LAYOUT.colors.ivory;
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    g.fillText(detail, cx, baseline);
+  }
+  return rect;
 }
 
 function rivalLineOf(state) {
@@ -660,10 +752,12 @@ function shopOpts(state, totals, isCup) {
 
 /**
  * Draw the clean HUD on the 2D overlay canvas `g` (1280x800).
- * Call card is a horizontal strip x 8..1272, h 88, above the hint bar;
+ * Call card is a horizontal strip x 8..1272, h 80, above the hint bar;
  * nothing sits in a right-hand column below the House Cam PiP.
  * opts: { cover|shot, hallName, hallId, pip, pipRect, banner, features,
- * shotClock, avoidRects, coverTags, commentary }.
+ * shotClock, avoidRects, coverTags, commentary, forecastTagRect }.
+ * forecastTagRect is the aim "% IN HOUSE" tag rect; the selected
+ * call's detail pill is drawn under it (default: staged tag geometry).
  * avoidRects are screen rects UI must not cover (house polygon bbox,
  * stone, knot, sweepers); legend, bubble and cover tags move to the
  * first candidate clear of them. coverTags anchors are screen points
@@ -681,13 +775,20 @@ function drawHud3D(g, state = {}, opts = {}) {
   const suppliedPlans = Array.isArray(state.planOutcomes) ? state.planOutcomes : [];
   const selected = suppliedPlans.find((p) => p.selected || (p.id || p.callId) === state.callId)
     || suppliedPlans[0];
-  const winPct = clamp(Math.round(num(
+  let winPct = clamp(Math.round(num(
     state.winPct != null ? state.winPct
       : selected ? (selected.winPct != null ? selected.winPct : selected.win) : null,
     50,
   )), 0, 100);
-  const plans = plansOf(state, winPct);
   const shot = opts.shot || state.shotName || state.shot || state.scene || '';
+  const plans = plansOf(state, winPct, shot);
+  // Replay plans are simulated here (no supplied planOutcomes), so the
+  // win graph's last point follows the selected simulated plan and the
+  // strip, graph and House Cam arrows all read the same win %.
+  if (plans.simulated) {
+    const simSelected = plans.find((plan) => plan.selected) || plans[0];
+    if (simSelected) winPct = simSelected.win;
+  }
   // FIX4 item 0: hand the real plans to the tactical House Cam, which
   // the renderer draws right after this HUD with only the stones.
   setHouseCamPlans(shot === 'cup' ? null : plans, state.thrower);
@@ -853,6 +954,30 @@ function drawHud3D(g, state = {}, opts = {}) {
     });
   }
 
+  // FIX4 item 1: selected call's detail pill under the aim forecast
+  // tag ("% IN HOUSE"). The tag is drawn by staging after this HUD;
+  // its rect comes from opts.forecastTagRect when the caller knows it,
+  // else the staged tag geometry. Recorded as a UI rect so the text
+  // container and opaque gates see exactly what is drawn.
+  const selectedPlan = plans.find((plan) => plan.selected) || plans[0];
+  let aimDetailRect = null;
+  if (isAimDecision && !isCup && selectedPlan && selectedPlan.summary) {
+    const tagRect = opts.forecastTagRect || { x: 496, y: 195, w: 196, h: 44 };
+    let w = tagRect.w + 24;
+    if (g) {
+      setFont(g, 15, 700);
+      w = Math.min(w, Math.ceil(g.measureText(selectedPlan.summary).width) + 36);
+    }
+    aimDetailRect = {
+      name: 'aim-call-detail',
+      x: Math.round(tagRect.x + tagRect.w / 2 - w / 2),
+      y: Math.round(tagRect.y + tagRect.h + 4),
+      w, h: 28, opaque: 0.94, label: selectedPlan.summary,
+      tagRect: { ...tagRect },
+    };
+    uiRects.push(aimDetailRect);
+  }
+
   const stripTop = callRect ? callRect.y : HUD_LAYOUT.hintBar.y;
   let legendRect = null;
   let legendChips = null;
@@ -880,7 +1005,8 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
     const w = isReplay ? HUD_LAYOUT.legend.wReplay
       : chipA + (chipB ? HUD_LAYOUT.legend.chipGap + chipB : 0);
-    const h = !isReplay && hasInlays ? HUD_LAYOUT.legend.hInlays : HUD_LAYOUT.legend.h;
+    const h = isReplay ? HUD_LAYOUT.legend.hReplay
+      : hasInlays ? HUD_LAYOUT.legend.hInlays : HUD_LAYOUT.legend.h;
     const y = stripTop - HUD_LAYOUT.legend.bottomGap - h;
     // Prefer the stands/LED band at the top (non-ice) so the legend does
     // not eat actual ice; fall back to above the call strip.
@@ -988,6 +1114,14 @@ function drawHud3D(g, state = {}, opts = {}) {
     shotWheel: null,
     iceReport: iceRect ? { ...iceReport, rect: { x: iceRect.x, y: iceRect.y, w: iceRect.w, h: iceRect.h } } : null,
     momentum: momentumInfo,
+    plans: plans.map((plan) => ({
+      id: plan.id, name: plan.name, win: plan.win, detail: plan.summary,
+      forecast: plan.forecast, selected: plan.selected,
+    })),
+    plansSimulated: !!plans.simulated,
+    aimCallDetail: aimDetailRect
+      ? { detail: aimDetailRect.label, rect: { x: aimDetailRect.x, y: aimDetailRect.y, w: aimDetailRect.w, h: aimDetailRect.h } }
+      : null,
     replayMulticam: multicamInfo
       ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
     liXiShop: shopInfo,
@@ -1127,7 +1261,8 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
 
-      // One row only: plan name + big %, KHÓI read, small win graph.
+      // FIX4 item 1: plan name + big %, then the real detail line
+      // (15 px, never truncated) and the forecast line under it.
       const planW = 240;
       plans.forEach((plan, i) => {
         const px = x + 8 + i * (planW + 8);
@@ -1138,10 +1273,19 @@ function drawHud3D(g, state = {}, opts = {}) {
           g.fillStyle = C.goldBright;
           g.fillRect(px, y + 5, 5, h - 10);
         }
-        text(g, plan.name, px + 14, y + 35, 20,
-          plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 104);
-        text(g, `${plan.win}%`, px + planW - 10, y + 38, 32,
+        text(g, plan.name, px + 14, y + 27, 20,
+          plan.selected ? C.goldBright : C.ivory, 'left', 800, planW - 100);
+        text(g, `${plan.win}%`, px + planW - 10, y + 30, 30,
           plan.selected ? C.goldBright : C.ivory, 'right', 800);
+        if (plan.summary) {
+          text(g, plan.summary, px + 14, y + 52, 17,
+            plan.selected ? C.ivory : 'rgba(255,248,236,0.88)',
+            'left', 700, planW - 24);
+        }
+        if (plan.forecast) {
+          text(g, plan.forecast, px + 14, y + 72, 15,
+            C.goldBright, 'left', 700, planW - 24);
+        }
       });
 
       const divider = (dx) => {
@@ -1156,16 +1300,18 @@ function drawHud3D(g, state = {}, opts = {}) {
       divider(x + 1016);
 
       const rivalName = String(state.rivalName || 'KHÓI').toUpperCase();
-      text(g, `${rivalName} READS YOU`, x + 768, y + 21, 17, C.goldBright, 'left', 800, 236);
-      text(g, rivalLineOf(state), x + 768, y + 45, 16, C.ivory, 'left', 600, 236);
+      text(g, `${rivalName} READS YOU`, x + 768, y + 24, 19, C.goldBright, 'left', 800, 236);
+      wrapLines(g, rivalLineOf(state), 16, 600, 236, 2).forEach((line, li) => {
+        text(g, line, x + 768, y + 48 + li * 20, 16, C.ivory, 'left', 600, 236);
+      });
 
-      text(g, 'WIN % BY END', x + 1028, y + 21, 16, C.goldBright, 'left', 800, 150);
-      text(g, `${winPct}%`, x + w - 12, y + 22, 20, C.goldBright, 'right', 800);
+      text(g, 'WIN % BY END', x + 1028, y + 24, 18, C.goldBright, 'left', 800, 150);
+      text(g, `${winPct}%`, x + w - 12, y + 25, 20, C.goldBright, 'right', 800);
       const values = winSeriesOf(state, rows, winPct);
       const plotX = x + 1032;
-      const plotY = y + 26;
+      const plotY = y + 34;
       const plotW = 216;
-      const plotH = 20;
+      const plotH = 32;
       g.strokeStyle = 'rgba(255,248,236,0.35)';
       g.lineWidth = 1;
       g.beginPath();
@@ -1218,8 +1364,8 @@ function drawHud3D(g, state = {}, opts = {}) {
         g.lineWidth = 2;
         g.strokeStyle = C.gold;
         g.stroke();
-        text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 70, y + 24, 18,
-          C.ivory, 'left', 700, w - 82);
+        text(g, 'BEFORE = faded ghost · AFTER = solid stone', x + 64, y + 21, 18,
+          C.ivory, 'left', 700, w - 76);
       } else {
         const chipA = legendChips ? legendChips[0] : legendRect;
         const chipB = legendChips ? legendChips[1] : null;
@@ -1316,9 +1462,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.ellipse(ax, ay + 16, 13, 8, 0, 0, Math.PI * 2);
       g.fillStyle = '#B3261E';
       g.fill();
-      text(g, 'BLV · CASTER', x + 60, y + 19, 14, '#B3261E', 'left', 800);
+      text(g, 'BLV · CASTER', x + 60, y + 18, 14, '#B3261E', 'left', 800);
       wrapLines(g, bubbleRect.label, 15, 700, w - 72, 3).forEach((line, li) => {
-        text(g, line, x + 60, y + 41 + li * 21, 15, '#2B1B12', 'left', 700, w - 72);
+        text(g, line, x + 60, y + 38 + li * 19, 15, '#2B1B12', 'left', 700, w - 72);
       });
     }
 
@@ -1355,6 +1501,11 @@ function drawHud3D(g, state = {}, opts = {}) {
     // --- FIX2 F2 aim decision: skip ability cards (icon + name) ---
     for (const rect of abilityRects) drawAbilityCard(g, rect, rect.entry, C);
 
+    // --- FIX4 item 1 aim: selected call detail under "% IN HOUSE" ---
+    if (aimDetailRect) {
+      drawAimCallDetail(g, aimDetailRect.label, aimDetailRect.tagRect, true);
+    }
+
     // --- FIX2 F6 shop panel (cup / live open / match end) ---
     if (showShop) {
       const panel = drawLiXiShopPanel(g, state, shopOpts(state, totals, isCup),
@@ -1369,7 +1520,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     const hy = HUD_LAYOUT.hintBar.y;
     if (!isCup) {
     g.fillStyle = C.lacquerDark;
-    g.fillRect(0, hy, 1280, 44);
+    g.fillRect(0, hy, 1280, HUD_LAYOUT.hintBar.h);
     g.fillStyle = C.gold;
     g.fillRect(0, hy, 1280, 2);
     if (!isCup) {
@@ -1380,30 +1531,30 @@ function drawHud3D(g, state = {}, opts = {}) {
           : isAimDecision
             ? (abilityRects.length ? 'HOLD throw' : 'HOLD throw · 1–8 call')
             : 'AIM mouse · THROW hold · CURL A/D · SWEEP Space',
-        16, hy + 30, 19, C.ivory, 'left', 700, 470);
+        16, hy + 25, 19, C.ivory, 'left', 700, 470);
       const middle = isAimDecision
         ? '' : [progress, chips.join(' · ')].filter(Boolean).join(' · ');
       if (middle) {
-        text(g, middle, 500, hy + 30, 17, C.goldBright, 'left', 700, 300);
+        text(g, middle, 500, hy + 25, 17, C.goldBright, 'left', 700, 300);
       }
       const heatRaw = isAimDecision ? null : num(state.sweepHeat, 0);
       const heat = heatRaw == null ? 0
         : clamp(heatRaw > 1 ? heatRaw / 100 : heatRaw, 0, 1);
-      if (!isAimDecision) text(g, 'SWEEP', 812, hy + 30, 19, C.goldBright, 'left', 800);
+      if (!isAimDecision) text(g, 'SWEEP', 812, hy + 25, 19, C.goldBright, 'left', 800);
       const meterX = 884;
       const meterW = 104;
       if (!isAimDecision) {
-        roundRectPath(g, meterX, hy + 14, meterW, 16, 8);
+        roundRectPath(g, meterX, hy + 10, meterW, 16, 8);
         g.fillStyle = 'rgba(255,248,236,0.18)';
         g.fill();
       }
       if (!isAimDecision && heat > 0) {
-        roundRectPath(g, meterX, hy + 14, Math.max(16, meterW * heat), 16, 8);
+        roundRectPath(g, meterX, hy + 10, Math.max(16, meterW * heat), 16, 8);
         g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
         g.fill();
       }
       if (!isAimDecision) {
-        text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 30, 19, C.ivory, 'left', 800);
+        text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 25, 19, C.ivory, 'left', 800);
       }
       const resurfaces = num(
         state.resurfacesLeft != null ? state.resurfacesLeft
@@ -1411,11 +1562,11 @@ function drawHud3D(g, state = {}, opts = {}) {
         2,
       );
       const pillW = 176;
-      roundRectPath(g, 1280 - 16 - pillW, hy + 8, pillW, 28, 8);
+      roundRectPath(g, 1280 - 16 - pillW, hy + 4, pillW, 28, 8);
       g.fillStyle = resurfaces > 0 ? C.goldBright : 'rgba(255,248,236,0.25)';
       g.fill();
       text(g, abilityRects.length ? `RESURFACE×${resurfaces}` : `RESURFACE ×${resurfaces}`,
-        1280 - 16 - pillW / 2, hy + 29, 18,
+        1280 - 16 - pillW / 2, hy + 24, 18,
         resurfaces > 0 ? '#2B1B12' : C.ivory, 'center', 800);
     }
     }

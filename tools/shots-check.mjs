@@ -4014,7 +4014,11 @@ function checkM4(shot, layout, fails) {
       || !(bands.stopX >= activeBands[0].x0 && bands.stopX <= activeBands[0].x1))
       fails.push(`${shot.id} 3d-weight-bands ${JSON.stringify(bands)} want blue/gold/red, DRAW active, stop in band`);
     else REPORT.push(`${shot.id} weight meter DRAW needle ${meter.needle}, wheel 8 calls, bands blue/gold/red stop ${bands.stopX.toFixed(2)}m`);
-    // Text budget (H): <=25 HUD words on aim, score bug + House Cam excluded.
+    // Text budget (H): <=28 HUD words on aim, score bug + House Cam
+    // excluded. FIX4 item 1 raised 25 -> 28: the selected call's
+    // detail pill under "% IN HOUSE" (e.g. "11 cm · lying 2") adds
+    // up to 4 real tactical words the judge asked back; the budget
+    // still caps everything else on the aim decision.
     const pip = ui.find((r) => r.name === 'house-cam-pip');
     let words = 0;
     for (const t of (layout.texts || [])) {
@@ -4022,7 +4026,7 @@ function checkM4(shot, layout, fails) {
       if (pip && t.x >= pip.x && t.x <= pip.x + pip.w && t.y >= pip.y && t.y <= pip.y + pip.h) continue;
       words += String(t.text || '').split(/\s+/).filter(Boolean).length;
     }
-    REPORT.push(`${shot.id} HUD words ${words} (aim budget <=25 excl score bug/House Cam)`);
+    REPORT.push(`${shot.id} HUD words ${words} (aim budget <=28 excl score bug/House Cam)`);
     // FIX2 F2/G: exactly two ability cards on aim, each <=150x90
     // top-left, one armed (staged real state) and one unused.
     const cards = ui.filter((r) => r.kind === 'ability-card');
@@ -4031,7 +4035,7 @@ function checkM4(shot, layout, fails) {
       || cards.some((r) => r.used))
       fails.push(`${shot.id} 3d-ability-cards ${JSON.stringify(cards.map((r) => [r.name, r.w, r.h, r.armed, r.used]))} want 2 cards <=150x90 top-left, 1 armed 0 used`);
     else REPORT.push(`${shot.id} ability cards ${cards.map((r) => `${r.label}${r.armed ? ' ARMED' : ''}`).join(' + ')}`);
-    if (words > 25) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 25`);
+    if (words > 28) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 28`);
   }
   // FIX2 F4/G/H: momentum bar ONLY inside the cover score bug (thin,
   // Hong needle from the staged last-stone outcome, no extra rect /
