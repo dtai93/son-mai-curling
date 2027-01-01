@@ -16,6 +16,10 @@
       background: #6A100E; color: #FFF8EC; border: 2px solid #F2D16B;
       font: 700 15px "Segoe UI", "Segoe UI Variable", Candara, sans-serif;
       padding: 4px 10px; letter-spacing: 0; line-height: 1.25; }
+    #hall-banner { position: absolute; left: 0; top: 88px; width: 1280px; height: 40px; z-index: 2;
+      background: #9A221C; color: #FFE28A; border-bottom: 3px solid #F2D16B;
+      font: 800 28px "Segoe UI", "Segoe UI Variable", Candara, "Trebuchet MS", sans-serif;
+      text-align: center; line-height: 40px; letter-spacing: 0.06em; }
     #fault { position: absolute; left: 12px; top: 100px; z-index: 3; color: #3A0C09; background: #FFF8EC;
       padding: 8px; max-width: 640px; }
   </style>
@@ -23,6 +27,7 @@
 <body>
   <canvas id="sheet-canvas" width="1280" height="800"></canvas>
   <div id="club-scoreboard-mount"></div>
+  <div id="hall-banner">8 SKIPS · 5 HALLS</div>
   <div id="end-plan-mount"></div>
   <div id="sweep-decision"></div>
   <div id="weight-meter-mount"></div>
@@ -30,11 +35,10 @@
   <p id="fault" hidden></p>
   <script type="module">
     import * as THREE from '../game/vendor/three.module.min.js';
-    import { SHEET, TEAMS } from '../game/src/config.js';
+    import { SHEET } from '../game/src/config.js';
     import { buildArenaSheet } from '../game/src/sheet-3d-ice-house-boards-and-stands.js';
     import { createStoneMesh } from '../game/src/stones-3d-granite-with-team-handles.js';
-    import { predictShotTrajectory, releaseVelocity, stepWorld } from '../game/src/physics-sim.js';
-    import { scoreEnd } from '../game/src/rules.js';
+    import { predictShotTrajectory } from '../game/src/physics-sim.js';
     import * as forecast from '../game/src/landing-forecast-monte-carlo.js';
     import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
     import { syncCurlers3D } from '../game/src/low-poly-curlers-3d-jackets-pants-two-legs.js';
@@ -47,6 +51,8 @@
     import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
     import { hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
     import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
+    import { findCoverScenario } from './fix7b-scenario-search.mjs';
+    import { buildHallAtmosphere } from '../game/src/halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
 
     const fault = document.getElementById('fault');
     function fail(err) {
@@ -57,100 +63,63 @@
     window.addEventListener('error', (event) => fail(event.error || event.message));
     window.addEventListener('unhandledrejection', (event) => fail(event.reason));
 
-    const SHOT = { aimY: 0.15, weight: 0.4, spin: 1 };
-    const THROWS = [
-      { team: 'hong', aimY: -2, weight: 0.46, spin: 1 },
-      { team: 'bach', aimY: -1.4, weight: 0.46, spin: 1 },
-      { team: 'bach', aimY: -2, weight: 0.43, spin: 1 },
-      { team: 'hong', aimY: -2, weight: 0.4, spin: 1 },
-      { team: 'bach', aimY: -2, weight: 0.37, spin: 1 },
-      { team: 'hong', aimY: -2, weight: 0.34, spin: 1 },
-    ];
-
-    function roll(aimY, weight, spin, sweepOn, stones) {
-      const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
-      const delivery = {
-        id: 'delivery', team: 'hong', x: SHEET.hackX, y: 0, vx: vel.vx, vy: vel.vy,
-        spin, handle: 0, r: SHEET.stoneR, alive: true, moving: true,
-      };
-      const sim = {
-        stones: (stones || []).map((s) => ({ ...s })),
-        delivery, phase: 'slide', sweeping: false, sweepHeat: 0, sweepPower: 1,
-        hallId: 'ha-noi', end: 7, stonesThrown: 12, seed: 1, lanes: [],
-        particles: [], impacts: [], trails: [], forecastOnly: true, fastSim: true,
-        rng: () => 0.5,
-      };
-      sim.stones.push(delivery);
-      const path = [];
-      let atHog = null;
-      for (let i = 0; i < 2200; i++) {
-        const sweep = sweepOn && delivery.x >= SHEET.hogX;
-        sim.sweeping = sweep;
-        if (sweep) sim.sweepHeat = 1;
-        stepWorld(sim, 1 / 30);
-        if (!atHog && delivery.x >= SHEET.hogX) {
-          atHog = { x: delivery.x, y: delivery.y, vx: delivery.vx, vy: delivery.vy, spin };
-        }
-        if (i % 2 === 0) path.push({ x: delivery.x, y: delivery.y });
-        if (!delivery.moving) break;
+    function aimDots(points) {
+      const g = new THREE.Group();
+      g.name = 'aim-line';
+      g.visible = false;
+      const mat = new THREE.MeshBasicMaterial({ color: '#F2D16B', toneMapped: false, depthWrite: false });
+      const dash = new THREE.BoxGeometry(0.18, 0.012, 0.05);
+      const shown = points.filter((p) => p.x >= SHEET.hogX - 0.15 && Math.abs(p.y) < SHEET.sideLine - 0.05);
+      let cursor = shown[0] ? shown[0].x - 1 : 0;
+      for (let i = 0; i < shown.length; i++) {
+        const p = shown[i];
+        if (p.x < cursor) continue;
+        const n = shown[Math.min(shown.length - 1, i + 1)];
+        const mesh = new THREE.Mesh(dash, mat);
+        mesh.position.set(p.x, 0.09, p.y);
+        const dx = n.x - p.x;
+        const dz = n.y - p.y;
+        // local +x maps to (cos θ, 0, -sin θ); θ = atan2(-dz, dx)
+        mesh.rotation.y = Math.atan2(-dz, dx);
+        mesh.renderOrder = 20;
+        g.add(mesh);
+        cursor = p.x + 0.28;
       }
-      path.push({ x: delivery.x, y: delivery.y });
-      return { x: delivery.x, y: delivery.y, alive: delivery.alive, path, atHog, stones: sim.stones };
-    }
-
-    function aimRibbon(THREE, points, width) {
-      const positions = [];
-      const indices = [];
-      for (let i = 0; i < points.length; i++) {
-        const prev = points[Math.max(0, i - 1)];
-        const next = points[Math.min(points.length - 1, i + 1)];
-        let dx = next.x - prev.x;
-        let dz = next.y - prev.y;
-        const len = Math.hypot(dx, dz) || 1;
-        dx /= len;
-        dz /= len;
-        const ox = -dz * width * 0.5;
-        const oz = dx * width * 0.5;
-        positions.push(points[i].x + ox, 0.05, points[i].y + oz);
-        positions.push(points[i].x - ox, 0.05, points[i].y - oz);
-      }
-      for (let i = 0; i < points.length - 1; i++) {
-        const a = i * 2;
-        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-      }
-      const geom = new THREE.BufferGeometry();
-      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geom.setIndex(indices);
-      const mesh = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({
-        color: '#F2D16B', toneMapped: false, side: THREE.DoubleSide, depthWrite: false,
-      }));
-      mesh.name = 'aim-line';
-      mesh.renderOrder = 13;
-      mesh.visible = false;
-      return mesh;
+      const end = shown[shown.length - 1] || points[points.length - 1];
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.16, 0.26, 28),
+        new THREE.MeshBasicMaterial({ color: '#F2D16B', side: THREE.DoubleSide, toneMapped: false, depthWrite: false }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(end.x, 0.09, end.y);
+      ring.name = 'aim-target';
+      ring.renderOrder = 14;
+      g.add(ring);
+      return g;
     }
 
     function addTrophy(scene) {
       const g = new THREE.Group();
       g.name = 'preview-trophy';
       const gold = new THREE.MeshStandardMaterial({ color: '#F2D16B', metalness: 0.65, roughness: 0.28 });
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.42, 24), gold);
-      cup.position.y = 1.15;
-      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), gold);
-      bowl.position.y = 1.32;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.55, 12), gold);
-      stem.position.y = 0.72;
-      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 24), gold);
-      foot.position.y = 0.42;
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, 0.28, 24), gold);
+      cup.position.y = 0.86;
+      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), gold);
+      bowl.position.y = 0.98;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.36, 12), gold);
+      stem.position.y = 0.54;
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.06, 24), gold);
+      foot.position.y = 0.34;
       const plinth = new THREE.Mesh(
-        new THREE.BoxGeometry(0.7, 0.38, 0.7),
+        new THREE.BoxGeometry(0.42, 0.3, 0.42),
         new THREE.MeshStandardMaterial({ color: '#7A1712', roughness: 0.45 }),
       );
-      plinth.position.y = 0.19;
+      plinth.position.y = 0.15;
       g.add(plinth, foot, stem, cup, bowl);
-      // Right of the 12-ft ring, on the ice, scaled so the cup stays under the scoreboard.
-      g.scale.setScalar(0.62);
-      g.position.set(SHEET.teeX + SHEET.houseR + 0.42, 0, -0.85);
+      // Bowl crown is local y 1.20. unitHeight 1.1 stops at the cup lip and
+      // under-measures the mesh that actually draws.
+      g.userData.unitHeight = 1.1;
+      g.userData.meshTop = 1.2;
       scene.add(g);
       return g;
     }
@@ -175,32 +144,50 @@
       scene.add(buildArenaSheet());
       const trophy = addTrophy(scene);
       trophy.visible = false;
-
-      const stones = [];
-      for (let i = 0; i < THROWS.length; i++) {
-        const spec = THROWS[i];
-        const landed = roll(spec.aimY, spec.weight, spec.spin, false, stones);
-        stones.push({
-          id: i + 1, team: spec.team, x: landed.x, y: landed.y,
-          alive: landed.alive, moving: false, r: SHEET.stoneR, vx: 0, vy: 0,
+      let hallNote = 'hook: buildHallAtmosphere not placed';
+      try {
+        const hall = buildHallAtmosphere('ha-noi');
+        hall.name = 'preview-hall';
+        // The full group includes truss and stands that cross this overhead
+        // frame. Keep it built (the hook is real) and copy only the walkway
+        // mesh onto the two cream edges.
+        let border = null;
+        hall.traverse((obj) => {
+          if (!border && obj.name === 'lacquer-walkway-back') border = obj;
         });
+        if (!border) throw new Error('lacquer-walkway-back missing');
+        for (const z of [-2.72, 2.58]) {
+          const strip = border.clone();
+          strip.position.set(SHEET.teeX - 1.2, 0.03, z);
+          strip.scale.y = 0.42;
+          strip.name = z < 0 ? 'hall-edge-far' : 'hall-edge-near';
+          scene.add(strip);
+        }
+        hallNote = 'ha-noi lacquer-walkway-back on both edges; full atmosphere kept off the overhead frame';
+      } catch (err) {
+        hallNote = `hook: ${err && err.message ? err.message : err}`;
       }
+
+      const cover = findCoverScenario();
+      const stones = cover.stones;
+      const sweptRun = cover.wet;
+      const dryRun = cover.dry;
       let minDist = Infinity;
-      for (let i = 0; i < stones.length; i++) {
-        for (let j = i + 1; j < stones.length; j++) {
-          minDist = Math.min(minDist, Math.hypot(stones[i].x - stones[j].x, stones[i].y - stones[j].y));
+      const placed = sweptRun.stones.filter((s) => s.alive).concat([{ x: dryRun.x, y: dryRun.y, alive: true }]);
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          minDist = Math.min(minDist, Math.hypot(placed[i].x - placed[j].x, placed[i].y - placed[j].y));
         }
       }
       if (minDist < SHEET.stoneR * 2 - 0.01) throw new Error(`stones overlap ${minDist.toFixed(3)}`);
-
-      const sweptRun = roll(SHOT.aimY, SHOT.weight, SHOT.spin, true, stones);
-      const dryRun = roll(SHOT.aimY, SHOT.weight, SHOT.spin, false, stones);
+      // The swept stone hits Bạch, which predictShotTrajectory does not model.
+      // The no-sweep draw does not hit, so the hog snapshot and that rest share one call.
       const forecastPts = predictShotTrajectory({
-        x: sweptRun.atHog.x, y: sweptRun.atHog.y, vx: sweptRun.atHog.vx, vy: sweptRun.atHog.vy,
-        spin: SHOT.spin, sweep: 1, hallId: 'ha-noi', end: 7, stonesThrown: 12, seed: 1,
+        x: dryRun.atHog.x, y: dryRun.atHog.y, vx: dryRun.atHog.vx, vy: dryRun.atHog.vy,
+        spin: cover.release.spin, sweep: 0, hallId: 'ha-noi', end: 7, stonesThrown: 12, seed: 1,
       });
       const forecastRest = forecastPts[forecastPts.length - 1];
-      const measured = measureRestVsForecast(forecastRest, { x: sweptRun.x, y: sweptRun.y });
+      const measured = measureRestVsForecast(forecastRest, { x: dryRun.x, y: dryRun.y });
       if (measured.cm > 8) throw new Error(measured.label);
 
       const bodyScale = readableStoneRadius() / (SHEET.stoneR * SHEET.stoneScale);
@@ -224,18 +211,17 @@
         scene.add(holder);
         return holder;
       }
-      for (let i = 0; i < stones.length; i++) placeStone(stones[i].team, stones[i].x, stones[i].y, false);
-      placeStone('hong', sweptRun.x, sweptRun.y, false);
+      for (let i = 0; i < sweptRun.stones.length; i++) {
+        const rock = sweptRun.stones[i];
+        if (!rock.alive) continue;
+        placeStone(rock.team, rock.x, rock.y, false);
+      }
       placeStone('hong', dryRun.x, dryRun.y, true);
 
       const trail = createBrushFrostTrail(THREE, scene);
       trail.load(sweptRun.path, dryRun.path);
 
-      const aimPts = predictShotTrajectory({
-        x: SHEET.hackX, y: 0, aimY: -0.55, weight: 0.42, spin: -1, sweep: 0,
-        hallId: 'ha-noi', end: 7, stonesThrown: 13, seed: 1,
-      }).filter((p) => p.x >= SHEET.hogX - 0.3 && p.x <= SHEET.backX + 0.15);
-      const aimLine = aimRibbon(THREE, aimPts, 0.1);
+      const aimLine = aimDots(dryRun.path);
       scene.add(aimLine);
 
       const ride = sweptRun.path.find((p) => p.x >= 32.4) || sweptRun.path[0];
@@ -254,8 +240,9 @@
 
       const state = {
         seed: 1, end: 7, stonesThrown: 12, thrower: 'hong', hammer: 'hong', human: 'hong',
-        personality: 'khoi', hallId: 'ha-noi', lanes: [], aimY: SHOT.aimY, weight: SHOT.weight,
-        spin: SHOT.spin, callId: 'draw', phase: 'aim', stones,
+        personality: 'khoi', hallId: 'ha-noi', lanes: [],
+        aimY: cover.release.aimY, weight: cover.release.weight, spin: cover.release.spin,
+        callId: 'draw', phase: 'aim', stones,
         endScores: [
           { hong: 2, bach: 0, blank: false, hammer: 'bach' },
           { hong: 0, bach: 1, blank: false, hammer: 'hong' },
@@ -274,18 +261,53 @@
       const meter = createWeightZoneMeter(document.getElementById('weight-meter-mount'), { predictShotTrajectory }).update(state);
       const ribbon = createEndPlanRibbon(document.getElementById('end-plan-mount'));
       ribbon.update({ steps });
-      const lies = (list) => {
-        const scored = scoreEnd(list);
-        if (!scored.team) return 'BLANK END';
-        return `${TEAMS[scored.team].short} LIES ${scored.points}`;
-      };
-      const decision = `NO SWEEP: ${lies(dryRun.stones)} · SWEEP HARD: ${lies(sweptRun.stones)}`;
+      const decision = cover.decision.text;
       document.getElementById('sweep-decision').textContent = decision;
       document.getElementById('rest-forecast').textContent = measured.label;
 
       const cam = createOverheadCam(THREE, SHEET, {
         aspect: 1280 / 800, viewWidth: 1280, viewHeight: 800, uiTop: 88 / 800, uiBottom: 0.09,
       });
+      function placeTrophy() {
+        cam.frameCelebration();
+        const camera = cam.camera;
+        // frameCelebration leaves about 1.5 m of ice right of the 12-ft, and
+        // the skip already stands at teeX + houseR + 0.5. A natural 1.1 m cup
+        // is ~40 px here, so the marker is stretched on Y (mesh crown
+        // 1.20 * 3.8) until the projected box is >= 200 px. It sits on the
+        // near-side ice, about a metre clear of that skip, under the banner.
+        // Stage 2 must not copy the stretch.
+        const x = SHEET.teeX + SHEET.houseR + 0.20;
+        const z = 1.57;
+        const scaleY = 3.8;
+        trophy.scale.set(0.85, scaleY, 0.85);
+        trophy.position.set(x, 0, z);
+        trophy.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(trophy);
+        const corners = [];
+        for (const cx of [box.min.x, box.max.x]) {
+          for (const cy of [box.min.y, box.max.y]) {
+            for (const cz of [box.min.z, box.max.z]) {
+              corners.push(new THREE.Vector3(cx, cy, cz).project(camera));
+            }
+          }
+        }
+        const screenX = (v) => (v.x + 1) * 0.5 * 1280;
+        const screenY = (v) => (1 - v.y) * 0.5 * 800;
+        const minSx = Math.min(...corners.map(screenX));
+        const maxSx = Math.max(...corners.map(screenX));
+        const minSy = Math.min(...corners.map(screenY));
+        const maxSy = Math.max(...corners.map(screenY));
+        const px = maxSy - minSy;
+        const ring = new THREE.Vector3(SHEET.teeX + SHEET.houseR, 0, 0).project(camera);
+        if (corners.some((v) => v.z < -1 || v.z > 1)) throw new Error('trophy behind camera');
+        if (minSy < 160) throw new Error(`trophy top enters banner at ${minSy.toFixed(0)} px`);
+        if (maxSy > 720 || maxSx > 1268 || minSx < 8) throw new Error('trophy leaves the frame');
+        if (minSx <= screenX(ring) + 8) throw new Error('trophy covers the house');
+        if (px < 200) throw new Error(`trophy ${px.toFixed(0)} px`);
+        return { px: Math.round(px), x, z, scale: scaleY, topPx: Math.round(minSy) };
+      }
+      const trophyFit = placeTrophy();
       function show(name) {
         if (name === 'hog') cam.frameSheetFromHog();
         else if (name === 'aim') cam.frameAim();
@@ -308,6 +330,11 @@
         ev: state.hammerExpected,
         rest: measured.label,
         meter: meter.labelText,
+        markerPct: meter.markerPct,
+        release: cover.release,
+        freeCm: cover.freeCm,
+        hall: hallNote,
+        trophyPx: trophyFit.px,
         first,
       };
       document.body.dataset.ready = '1';
