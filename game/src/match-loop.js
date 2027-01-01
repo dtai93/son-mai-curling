@@ -8,6 +8,7 @@ import { finishDelivery } from './finish-delivery-scoring.js';
 import { tickJuice } from './impact-juice-gold-leaf.js';
 import { syncHumanSweep } from './input.js';
 import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
+import { cachedAiIntentPlan } from './ai-intent-preview.js';
 import { adoptNearestCall } from './landing-forecast-monte-carlo.js';
 import { aiEnabled, isHotseat, noteHotseatThrow } from './local-two-player-hotseat.js';
 import { applyMomentumToAiPlan, momentumPressureFor, tickMomentum } from './momentum-crowd-roar.js';
@@ -107,7 +108,7 @@ export function stepMatch(state, dt) {
   state.broomPhase += step * 2;
   if (state.phase === 'aim' && !humanTurn(state) && aiEnabled(state)) {
     if (!state.pendingPlan) {
-      const plan = applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
+      const plan = cachedAiIntentPlan(state) || applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
       state.pendingPlan = plan;
       state.aimY = plan.aimY;
       state.weight = plan.weight;
@@ -133,7 +134,7 @@ export function deliverStone(state) {
 export function launchAiDelivery(state) {
   if (!state || state.phase !== 'aim') return false;
   ensureV61State(state);
-  const plan = state.pendingPlan || applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
+  const plan = state.pendingPlan || cachedAiIntentPlan(state) || applyMomentumToAiPlan(state, chooseAiShot(state, state.rng));
   state.pendingPlan = null;
   state.aimY = plan.aimY;
   state.weight = plan.weight;
