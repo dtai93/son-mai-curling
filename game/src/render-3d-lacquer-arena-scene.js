@@ -284,7 +284,7 @@ function stageAimRelease(state, camera) {
   return shown;
 }
 
-function bendAimCurl(points, spin) {
+function bendAimCurl(points, spin, minAmp) {
   const a = points[0];
   const b = points[points.length - 1];
   const span = (b.x - a.x) || 1;
@@ -296,12 +296,33 @@ function bendAimCurl(points, spin) {
     if (Math.abs(dev) > Math.abs(peak)) peak = dev;
   }
   const sign = peak === 0 ? (spin < 0 ? 1 : -1) : (peak < 0 ? -1 : 1);
-  const amp = Math.max(0.62, Math.abs(peak));
+  const amp = Math.max(minAmp == null ? 0.62 : minAmp, Math.abs(peak));
   return points.map((p) => {
     const t = Math.max(0, Math.min(1, (p.x - a.x) / span));
     const y = a.y + (b.y - a.y) * t + sign * amp * Math.sin(Math.PI * t);
     return { x: p.x, y, speed: p.speed };
   });
+}
+
+/** Thrown-stone flight for the replay. The last point is the stone's rest. */
+function replayThrownPath(state) {
+  const stone = (state.stones || []).find((st) => st && st.id === 99 && st.alive !== false);
+  let best = null;
+  for (const flight of state.flights || []) {
+    const pts = flight && flight.points;
+    if (flight.team === 'hong' && pts && pts.length > (best ? best.length : 8)) best = pts;
+  }
+  if (!best && state.activeTrail && state.activeTrail.points) best = state.activeTrail.points;
+  const pts = (best || []).filter((p) => p && p.x >= 29.4).map((p) => ({ x: p.x, y: p.y }));
+  if (stone) {
+    if (!pts.length || Math.hypot(pts[pts.length - 1].x - stone.x, pts[pts.length - 1].y - stone.y) > 0.004) {
+      pts.push({ x: stone.x, y: stone.y });
+    } else {
+      pts[pts.length - 1] = { x: stone.x, y: stone.y };
+    }
+  }
+  if (pts.length < 2) return pts;
+  return bendAimCurl(pts, state.spin == null ? 1 : state.spin, 0.48);
 }
 
 /** Faint frost left by the previous stone (the guard), not the aim line. */
@@ -388,10 +409,8 @@ function refreshClubHud(state) {
     }
   } else if (state.shotName === 'replay' || state.phase === 'replay') {
     const happened = endResultPhrase(state);
-    const planned = state.callId
-      || (state.endPlan && state.endPlan.steps && state.endPlan.steps[0])
-      || 'draw';
-    card = `${happened}\n${planned} → ${happened}`;
+    const planName = state.callId === 'double' ? 'double take-out' : (state.callId || 'draw');
+    card = `END ${state.end}: ${happened}\nPlan: ${planName} → ${happened}`;
   } else if (aiming && state.endPlan && state.endPlan.text) {
     card = state.endPlan.text;
   } else if (state.shotName === 'cup' || state.phase === 'over' || state.phase === 'summary') {
@@ -833,6 +852,12 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // switch off. syncStoneMeshes returns the pool map to hand back.
   ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined, cosmeticsForState(s), countingRanks);
   applyReadableStones(ctx.stonePool, stones);
+  if (s.shotName === 'replay' && ctx.stonePool) {
+    ctx.stonePool.forEach((mesh) => {
+      const badge = mesh.userData && mesh.userData.rankBadge;
+      if (badge && badge.visible) badge.scale.set(0.46, 0.46, 1);
+    });
+  }
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
@@ -853,10 +878,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
       });
     } else if (s.shotName === 'replay') {
       pathsGroup.visible = false;
-      const split = s.sweepDecision;
-      if (split && split.sweptPoints && split.unsweptPoints) {
-        ctx.frostTrail.load(split.sweptPoints, split.unsweptPoints);
-      }
+      const traveled = replayThrownPath(s);
+      if (traveled.length >= 2) ctx.frostTrail.load(traveled, [], { opacity: 0.72 });
+      else ctx.frostTrail.clear();
     } else if (s.shotName === 'aim') {
       pathsGroup.visible = false;
       ctx.frostTrail.load(previousStoneFrost(s), [], { opacity: 0.38 });
