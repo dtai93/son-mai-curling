@@ -1,4 +1,4 @@
-/** House Cam measures + FIX4 item 0 tactical view: centimetre distance from each stone's edge to the button, plus a clean top-down house painted over the PiP (rings, team-coloured stones numbered 1/2/3, the three plan paths as gold/red/jade arrows with their win % at the tips, measure lines and the cm summary pill). The readable 2D tactics inside the 3D shot, restoring the information density of 193edd3. */
+/** House Cam measures + FIX4 item 0 tactical view: centimetre distance from each stone's edge to the button, plus a clean top-down house painted over the PiP (rings, team-coloured stones numbered 1/2/3, the three plan paths as gold/red/jade arrows with their win % bubbles placed past the arrow end, outside the rings, clear of stones/arrows/each other (FIX5 item 6), measure lines and the cm summary pill). The readable 2D tactics inside the 3D shot, restoring the information density of 193edd3. */
 
 import { SHEET, PALETTE } from './config.js';
 
@@ -183,6 +183,182 @@ function planArrowTarget(plan, ranked, thrower) {
   return { x: BUTTON.x, y: BUTTON.y };
 }
 
+
+/** FIX5 item 6: minimum visual gap (px) between a win % bubble and
+ * everything else in the House Cam: other bubbles, stone discs,
+ * arrow strokes, the footer pill and the outer ring. */
+export const HOUSE_BUBBLE_GAP_PX = 6;
+
+function bubbleBox(cx, cy, w, h) {
+  return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy };
+}
+
+/** Distance from a point to a rect (0 when inside). */
+function distPointRect(px, py, b) {
+  const dx = Math.max(b.x - px, 0, px - (b.x + b.w));
+  const dy = Math.max(b.y - py, 0, py - (b.y + b.h));
+  return Math.hypot(dx, dy);
+}
+
+/** Separation between two rects (0 when they overlap or touch). */
+function rectGap(a, b) {
+  const dx = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), 0);
+  const dy = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h), 0);
+  return Math.hypot(dx, dy);
+}
+
+function distPointSegment(px, py, ax, ay, bx, by) {
+  const vx = bx - ax; const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 ? clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1) : 0;
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
+/** Distance from a segment to a rect (0 when they cross/touch). */
+function distSegmentRect(ax, ay, bx, by, b) {
+  if (distPointRect(ax, ay, b) === 0 || distPointRect(bx, by, b) === 0) return 0;
+  let d = Math.min(distPointRect(ax, ay, b), distPointRect(bx, by, b));
+  for (const [cx, cy] of [[b.x, b.y], [b.x + b.w, b.y],
+    [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+    d = Math.min(d, distPointSegment(cx, cy, ax, ay, bx, by));
+  }
+  // A segment can cross the rect with both ends outside and every
+  // corner far from it only by passing through; sample the middle.
+  if (distPointRect((ax + bx) / 2, (ay + by) / 2, b) === 0) return 0;
+  return d;
+}
+
+/** Sampled polyline of one plan arrow, exactly as drawn below. */
+function arrowCurvePoints(arrow) {
+  const bend = 26 * (arrow.spin >= 0 ? 1 : -1);
+  const cx = (arrow.from.x + arrow.tip.x) / 2 + bend;
+  const cy = (arrow.from.y + arrow.tip.y) / 2;
+  const pts = [];
+  for (let i = 0; i <= 24; i += 1) {
+    const t = i / 24; const u = 1 - t;
+    pts.push({
+      x: u * u * arrow.from.x + 2 * u * t * cx + t * t * arrow.tip.x,
+      y: u * u * arrow.from.y + 2 * u * t * cy + t * t * arrow.tip.y,
+    });
+  }
+  return pts;
+}
+
+/**
+ * FIX5 item 6 declutter: place each plan win % bubble at its arrow
+ * END, outside the rings, never overlapping another bubble, a stone
+ * disc, an arrow stroke, a measure line, the footer/title pill or
+ * the frame, with at least HOUSE_BUBBLE_GAP_PX of clear space.
+ *
+ * Search order per bubble (selected plan first, so the hero plan
+ * keeps the prime spot): nudge along the arrow's own line (entry
+ * point -> tip, extended past the tip) in 2 px steps until free;
+ * then the same ray shifted sideways by growing offsets; then a
+ * 4 px grid over the whole PiP ordered by distance to the ray's
+ * exit point. The first fully-free candidate wins, so a free spot
+ * is always found when one exists on the grid; if the PiP were so
+ * crowded that none exists, the least-violating grid spot is used.
+ *
+ * env: { rect, button, ringRPx, stones:[{x,y,r}], arrows:[{from,
+ * tip, spin, selected, win, label, w, h}], lines:[{from,to}],
+ * pills:[{x,y,w,h}] }. Returns one box {x,y,w,h,cx,cy,label} (or
+ * null for a plan with no win %) per arrow, in arrow order.
+ */
+export function placeHouseCamBubbles(env) {
+  const { rect, button, ringRPx } = env;
+  const gap = HOUSE_BUBBLE_GAP_PX;
+  const curves = env.arrows.map(arrowCurvePoints);
+  const placed = [];
+  const boxes = env.arrows.map(() => null);
+
+  // 0 when the box is fully clear; otherwise the summed shortfall
+  // in px, used only to rank spots when nothing is fully clear.
+  const violation = (box) => {
+    let v = 0;
+    const short = (need, have) => { if (have < need) v += need - have; };
+    short(8, box.x - rect.x);
+    short(8, box.y - rect.y);
+    short(8, (rect.x + rect.w) - (box.x + box.w));
+    short(8, (rect.y + rect.h) - (box.y + box.h));
+    // Whole bubble outside the outer ring, plus the gap.
+    short(ringRPx + gap, distPointRect(button.x, button.y, box));
+    for (const stone of env.stones) {
+      if (stone.x < rect.x - stone.r || stone.x > rect.x + rect.w + stone.r
+        || stone.y < rect.y - stone.r || stone.y > rect.y + stone.h + stone.r) continue;
+      short(stone.r + gap + 1, distPointRect(stone.x, stone.y, box));
+    }
+    env.arrows.forEach((arrow, ai) => {
+      // Gap is measured from the stroke edge, not the centreline:
+      // selected arrows paint an 8 px white under-stroke.
+      const need = gap + (arrow.selected ? 4 : 2);
+      const pts = curves[ai];
+      for (let i = 0; i + 1 < pts.length; i += 1) {
+        const d = distSegmentRect(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, box);
+        if (d < need) { v += need - d; break; }
+      }
+    });
+    for (const line of env.lines || []) {
+      short(gap + 2, distSegmentRect(line.from.x, line.from.y, line.to.x, line.to.y, box));
+    }
+    for (const pill of env.pills || []) short(gap + 1, rectGap(box, pill));
+    for (const other of placed) short(gap + 2, rectGap(box, other));
+    return v;
+  };
+
+  const order = env.arrows.map((arrow, i) => i)
+    .sort((a, b) => (env.arrows[b].selected ? 1 : 0) - (env.arrows[a].selected ? 1 : 0));
+  for (const i of order) {
+    const arrow = env.arrows[i];
+    if (arrow.win == null) continue;
+    // Direction of travel along the arrow: entry -> tip, extended
+    // past the tip so the bubble lands beyond the arrow END. The
+    // entry points are spread by aim line, so the three extensions
+    // fan out to different sides of the house instead of stacking.
+    let dx = arrow.tip.x - arrow.from.x;
+    let dy = arrow.tip.y - arrow.from.y;
+    if (Math.hypot(dx, dy) < 1) { dx = arrow.tip.x - button.x; dy = arrow.tip.y - button.y; }
+    if (Math.hypot(dx, dy) < 1) { dx = 0; dy = -1; }
+    const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+
+    let best = null;
+    const tryAt = (cx, cy) => {
+      const box = bubbleBox(cx, cy, arrow.w, arrow.h);
+      const v = violation(box);
+      if (!best || v < best.v) best = { box, v };
+      return v === 0;
+    };
+    let done = false;
+    // 1) Nudge along the arrow line until free.
+    for (let t = 14; t <= 440 && !done; t += 2) {
+      done = tryAt(arrow.tip.x + dx * t, arrow.tip.y + dy * t);
+    }
+    // 2) Same ray, shifted sideways by growing offsets.
+    for (const off of [10, -10, 18, -18, 26, -26, 36, -36, 48, -48, 64, -64, 84, -84]) {
+      if (done) break;
+      for (let t = 14; t <= 440 && !done; t += 4) {
+        done = tryAt(arrow.tip.x + dx * t - dy * off, arrow.tip.y + dy * t + dx * off);
+      }
+    }
+    // 3) Whole-PiP grid, nearest the ray exit point first.
+    if (!done) {
+      const idealX = clamp(arrow.tip.x + dx * 150, rect.x + arrow.w / 2 + 8, rect.x + rect.w - arrow.w / 2 - 8);
+      const idealY = clamp(arrow.tip.y + dy * 150, rect.y + arrow.h / 2 + 8, rect.y + rect.h - arrow.h / 2 - 8);
+      const grid = [];
+      for (let cy = rect.y + arrow.h / 2 + 8; cy <= rect.y + rect.h - arrow.h / 2 - 8; cy += 4) {
+        for (let cx = rect.x + arrow.w / 2 + 8; cx <= rect.x + rect.w - arrow.w / 2 - 8; cx += 4) {
+          grid.push([Math.hypot(cx - idealX, cy - idealY), cx, cy]);
+        }
+      }
+      grid.sort((a, b) => a[0] - b[0]);
+      for (const [, cx, cy] of grid) { if (tryAt(cx, cy)) break; }
+    }
+    best.box.label = arrow.label;
+    boxes[i] = best.box;
+    placed.push(best.box);
+  }
+  return boxes;
+}
+
 /**
  * Draw the FIX4 tactical House Cam on a 2D canvas context: a clean
  * top-down house (pale ice, blue/white/red rings, tee and centre
@@ -191,8 +367,10 @@ function planArrowTarget(plan, ranked, thrower) {
  * numbered 1/2/3 on the disc, measure lines from the button to the
  * two nearest, the three plan paths as curved arrows (come-around
  * gold, takeout red, freeze jade) ending at their real stop/target
- * with the plan win % in a pill at the tip, the HOUSE CAM title and
- * the cm summary pill (shot rock, #2 and #3). Plans come from
+ * with the plan win % in a bubble past the arrow end, outside the
+ * rings and clear of everything else (FIX5 item 6; no decorative
+ * title text inside the PiP unless a caller passes options.title),
+ * and the cm summary pill (shot rock, #2 and #3). Plans come from
  * options.plans or setHouseCamPlans (the HUD hands over the real
  * planOutcomes each frame; the renderer passes only stones).
  * Returns layout data for the sidecar: rect, summary, per-stone
@@ -201,7 +379,10 @@ function planArrowTarget(plan, ranked, thrower) {
  */
 function drawHouseCamOverlay(g, stones, options = {}) {
   const rect = options.rect || HOUSE_PIP_RECT;
-  const title = options.title == null ? 'HOUSE CAM' : String(options.title);
+  // FIX5 item 6: no decorative text inside the House Cam by default
+  // (numbered stones, % bubbles and the footer distances only); a
+  // caller may still pass options.title to draw one explicitly.
+  const title = options.title == null ? '' : String(options.title);
   const ranked = measureHouseStones(stones);
   const nearest = ranked.slice(0, 2);
   const summary = ranked.length
@@ -258,6 +439,38 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     };
   });
   const tactical = { w: rect.w, h: rect.h, stones: tacticalStones, arrows };
+
+  // FIX5 item 6: win % bubble placement (see placeHouseCamBubbles).
+  // Widths are measured on the real context when painting; without
+  // one (layout-only call) a 15 px bold estimate keeps the sidecar
+  // geometry representative. The footer pill (and an explicit title
+  // pill, if any) are obstacles, so bubbles never touch them.
+  const footerRect = { x: rect.x + 8, y: rect.y + rect.h - 34, w: rect.w - 16, h: 26 };
+  const pills = [footerRect];
+  if (title) {
+    let titleW;
+    if (g) { fitFont(g, title, 17, rect.w - 40); titleW = g.measureText(title).width + 24; }
+    else titleW = title.length * 11 + 24;
+    pills.push({ x: rect.x + 8, y: rect.y + 8, w: titleW, h: 26 });
+  }
+  const bubbleBoxes = placeHouseCamBubbles({
+    rect,
+    button: buttonPx,
+    ringRPx: SHEET.houseR * scale,
+    stones: tacticalStones,
+    lines: measures,
+    pills,
+    arrows: arrows.map((arrow) => {
+      const label = arrow.win == null ? '' : `${arrow.win}%`;
+      let w = Math.ceil(label.length * 9) + 14;
+      if (g && label) {
+        g.font = 'bold 15px system-ui, sans-serif';
+        w = g.measureText(label).width + 14;
+      }
+      return { ...arrow, label, w, h: 22 };
+    }),
+  });
+  arrows.forEach((arrow, i) => { arrow.bubble = bubbleBoxes[i]; });
 
   if (!g) return { rect: { ...rect }, title, summary, button: buttonPx, measures, tactical };
 
@@ -392,16 +605,14 @@ function drawHouseCamOverlay(g, stones, options = {}) {
   g.stroke();
   g.restore();
 
-  // Win % pill at each arrow tip, clear of the title/summary pills.
+  // Win % bubbles (FIX5 item 6): placed past each arrow end,
+  // outside the rings, clear of bubbles/stones/arrows/footer.
   for (const arrow of arrows) {
-    if (arrow.win == null) continue;
-    const label = `${arrow.win}%`;
+    if (arrow.win == null || !arrow.bubble) continue;
+    const label = arrow.bubble.label;
+    const { x, y, w, h, cx, cy } = arrow.bubble;
     g.font = 'bold 15px system-ui, sans-serif';
-    const w = g.measureText(label).width + 14;
-    const cx = clamp(arrow.tip.x + (arrow.tip.x < rect.x + rect.w / 2 ? -w / 2 - 8 : w / 2 + 8),
-      rect.x + w / 2 + 5, rect.x + rect.w - w / 2 - 5);
-    const cy = clamp(arrow.tip.y - 16, rect.y + 48, rect.y + rect.h - 48);
-    roundedRectPath(g, cx - w / 2, cy - 11, w, 22, 11);
+    roundedRectPath(g, x, y, w, h, h / 2);
     g.fillStyle = arrow.color;
     g.fill();
     g.lineWidth = 1.5;
@@ -432,7 +643,7 @@ function drawHouseCamOverlay(g, stones, options = {}) {
   // Cm summary pill along the bottom inside the frame; the whole
   // measure line always fits by shrinking, never by truncating.
   fitFont(g, summary, 17, rect.w - 36);
-  roundedRectPath(g, rect.x + 8, rect.y + rect.h - 34, rect.w - 16, 26, 13);
+  roundedRectPath(g, footerRect.x, footerRect.y, footerRect.w, footerRect.h, 13);
   g.fillStyle = 'rgba(122,23,18,0.92)';
   g.fill();
   g.lineWidth = 2;
