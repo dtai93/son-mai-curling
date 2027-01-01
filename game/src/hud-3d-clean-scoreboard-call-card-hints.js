@@ -12,6 +12,10 @@ import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cos
 import { ensureDaily } from './daily-challenge-seeded.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
+import { sweepDecisionLabel } from './sweep-decision-split.js';
+import { drawLiveSheetMinimap } from './minimap-live-stones.js';
+import { drawBrassCaliperMeasureCam } from './brass-caliper-measure-cam.js';
+import { computeAiIntentPreview, drawAiIntentPill } from './ai-intent-preview.js';
 
 export { drawHud3D, coveredArea, drawAimCallDetail };
 
@@ -811,7 +815,7 @@ function drawHud3D(g, state = {}, opts = {}) {
   // shot wheel (bottom-left, <=220px) replace the call strip + legend,
   // keeping opaque UI and HUD words inside the anti-clutter budget.
   const isAimDecision = shot === 'aim' || state.phase === 'aim';
-  const showLegend = opts.legend !== false && !isCup && !isAimDecision;
+  const showLegend = false; // FIX6 PART6: legend bar deleted, decision card carries the story
   const showCall = opts.callCard !== false && !isCup && !isAimDecision;
   const avoid = Array.isArray(opts.avoidRects) ? opts.avoidRects.filter(Boolean) : [];
   const commentary = isReplay && opts.commentary !== false
@@ -882,9 +886,14 @@ function drawHud3D(g, state = {}, opts = {}) {
     ? multicamInfoForState(state) : null;
   let multicamRect = null;
   if (multicamInfo) {
+    const sd = state.sweepDecision;
+    if (sd && sd.isSweepSave) {
+      const sg = (n) => `${n > 0 ? '+' : ''}${n}`;
+      multicamInfo.label += ` \u00b7 SWEEP SAVE (${sg(sd.carryGainCm)} cm carry \u00b7 ${sg(sd.bendDeltaCm)} cm curl)`;
+    }
     multicamRect = {
       name: 'replay-multicam-chip', kind: 'replay-multicam',
-      ...MULTICAM_CHIP_RECT, opaque: 0.94,
+      ...MULTICAM_CHIP_RECT, w: multicamInfo.label.length > 24 ? 520 : MULTICAM_CHIP_RECT.w, opaque: 0.94,
       label: multicamInfo.label,
       cam: multicamInfo.cam, camId: multicamInfo.camId,
       speed: multicamInfo.speed, slowmo: multicamInfo.slowmo,
@@ -1080,6 +1089,30 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(minimapRect);
     noteBox('main', { ...minimapRect });
   }
+  // FIX6 PART6: ONE NO SWEEP vs SWEEP HARD decision card (cover),
+  // brass caliper inset (replay / M), AI next-shot pill (aim).
+  const decisionLabel = isCover ? sweepDecisionLabel(state.sweepDecision) : null;
+  let decisionRect = null;
+  if (decisionLabel) {
+    decisionRect = { name: 'sweep-decision-card', x: 84, y: 592, w: 440, h: 76,
+      opaque: 0.84, label: `NO SWEEP ${decisionLabel.noSweep} SWEEP HARD ${decisionLabel.sweep} ${decisionLabel.delta}` };
+    uiRects.push(decisionRect);
+  }
+  let measureRect = null;
+  if (isReplay || state.measure) {
+    measureRect = { name: 'measure-cam', x: 1100, y: 500, w: 168, h: 168,
+      opaque: 0.9, label: 'MEASURE CAM' };
+    uiRects.push(measureRect);
+  }
+  let aiIntent = null; let aiPillRect = null;
+  if (isAimDecision && !isCup) {
+    try { aiIntent = computeAiIntentPreview(state); } catch (e) { aiIntent = null; }
+    if (aiIntent) {
+      aiPillRect = { name: 'ai-intent-pill', x: 1028, y: 712, w: 240, h: 38,
+        opaque: 0.88, label: `${aiIntent.skipName} NEXT: ${aiIntent.callLabel}` };
+      uiRects.push(aiPillRect);
+    }
+  }
   // FIX5 item 5: HURRY HARD! while sweeping, near the sweepers over
   // empty ice: first candidate clear of avoid rects, UI and minimap.
   const sweepingNow = !isCup && !isAimDecision
@@ -1089,6 +1122,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     const a = opts.sweepAnchor || { x: 340, y: 380 };
     const w = 308; const h = 52;
     const cands = [
+      { x: 96, y: 496, w, h },
       { x: Math.round(a.x - 64), y: Math.round(a.y + 202), w, h },
       { x: 96, y: 560, w, h },
       { x: Math.round(a.x - 330), y: Math.round(a.y + 150), w, h },
@@ -1149,7 +1183,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     && opts.coverForecast.points.length > 1
     && opts.coverForecast.ghost ? opts.coverForecast : null;
   let forecastTagRect = null;
-  if (coverForecast) {
+  if (coverForecast && coverForecast.label) {
     const label = String(coverForecast.label || '');
     let w = Math.ceil(label.length * 7.6) + 24;
     if (g) { setFont(g, 13, 800); w = Math.ceil(g.measureText(label).width) + 24; }
@@ -1214,10 +1248,17 @@ function drawHud3D(g, state = {}, opts = {}) {
       points: coverForecast.points.length, ghost: coverForecast.ghost,
       tagRect: forecastTagRect ? { x: forecastTagRect.x, y: forecastTagRect.y,
         w: forecastTagRect.w, h: forecastTagRect.h } : null } : null,
+    sweepDecisionCard: decisionRect ? { ...decisionLabel,
+      rect: { x: decisionRect.x, y: decisionRect.y, w: decisionRect.w, h: decisionRect.h } } : null,
+    measureCam: measureRect ? { rect: { x: measureRect.x, y: measureRect.y,
+      w: measureRect.w, h: measureRect.h } } : null,
+    aiIntent: aiIntent ? { skipName: aiIntent.skipName, callLabel: aiIntent.callLabel,
+      winSwingPct: aiIntent.winSwingPct, habitRead: aiIntent.habitRead,
+      rect: aiPillRect ? { x: aiPillRect.x, y: aiPillRect.y, w: aiPillRect.w, h: aiPillRect.h } : null } : null,
     sweepCall: hurryRect ? { label: 'HURRY HARD!',
       rect: { x: hurryRect.x, y: hurryRect.y, w: hurryRect.w, h: hurryRect.h } } : null,
     replayMulticam: multicamInfo
-      ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
+      ? { ...multicamInfo, rect: multicamRect ? { x: multicamRect.x, y: multicamRect.y, w: multicamRect.w, h: multicamRect.h } : { ...MULTICAM_CHIP_RECT } } : null,
     liXiShop: shopInfo,
     skins: isSkinsMode(state)
       ? { ...ensureSkins(state), stake: skinsAtStake(state) } : null,
@@ -1604,7 +1645,7 @@ function drawHud3D(g, state = {}, opts = {}) {
 
     // --- FIX5 item 7 cover forecast: glowing gold curve from the
     // moving stone to a translucent ghost at the predicted rest ---
-    if (coverForecast && forecastTagRect) {
+    if (coverForecast) {
       const pts = coverForecast.points;
       g.save();
       g.lineCap = 'round'; g.lineJoin = 'round';
@@ -1627,8 +1668,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.ellipse(gh.x, gh.y - 4, 17, 10, 0, 0, Math.PI * 2);
       g.fillStyle = 'rgba(215,38,61,0.45)'; g.fill();
       g.strokeStyle = 'rgba(43,27,18,0.55)'; g.lineWidth = 1.5; g.stroke();
-      // Leader + tag pill.
+      // Leader + tag pill (only when a label was supplied).
       const t = forecastTagRect;
+      if (t) {
       g.beginPath();
       g.moveTo(gh.x, gh.y);
       g.lineTo(t.x + t.w / 2, t.y + t.h / 2);
@@ -1637,58 +1679,35 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.fillStyle = 'rgba(58,16,12,0.94)'; g.fill();
       g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
       text(g, t.label, t.x + t.w / 2, t.y + 18, 13, C.goldBright, 'center', 800);
+      }
       g.restore();
     }
 
-    // --- FIX5 item 5 minimap: whole sheet top-down from real sim ---
+    // --- FIX6 PART6 minimap: live stones via minimap-live-stones ---
     if (minimapRect) {
+      drawLiveSheetMinimap(g, state, minimapRect);
       const r = minimapRect;
-      roundRectPath(g, r.x, r.y, r.w, r.h, 8);
-      g.fillStyle = 'rgba(16,42,66,0.88)';
-      g.fill();
+      drawnTexts.push(
+        { text: 'HOUSE', x: r.x + r.w / 2, y: r.y + 11, size: 8.5, w: 34, align: 'center',
+          bbox: { l: r.x + r.w / 2 - 17, t: r.y + 3, r: r.x + r.w / 2 + 17, b: r.y + 12 } },
+        { text: 'HACK', x: r.x + r.w / 2, y: r.y + r.h - 4, size: 8.5, w: 28, align: 'center',
+          bbox: { l: r.x + r.w / 2 - 14, t: r.y + r.h - 12, r: r.x + r.w / 2 + 14, b: r.y + r.h - 3 } });
+    }
+    if (measureRect) drawBrassCaliperMeasureCam(g, state, measureRect);
+    if (aiPillRect && aiIntent) drawAiIntentPill(g, aiIntent, aiPillRect);
+    if (decisionRect && decisionLabel) {
+      const r = decisionRect;
+      roundRectPath(g, r.x, r.y, r.w, r.h, 10);
+      g.fillStyle = 'rgba(22,16,14,0.84)'; g.fill();
       g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
-      // Sheet metres -> strip: x 0..38.62 bottom..top, y -2.22..2.22.
-      const mx = (sy) => r.x + 6 + ((sy + 2.22) / 4.44) * (r.w - 12);
-      const my = (sx) => r.y + r.h - 16 - (sx / 38.62) * (r.h - 34);
-      g.fillStyle = 'rgba(220,238,250,0.92)';
-      g.fillRect(r.x + 6, r.y + 18, r.w - 12, r.h - 34);
-      // House rings at the tee (36.02) as ellipses (strip aspect).
-      for (const [rad, col] of [[1.829, '#1F5FBF'], [1.219, '#FFFFFF'],
-        [0.61, '#D62828'], [0.152, '#FFFFFF']]) {
-        g.beginPath();
-        g.ellipse(mx(0), my(36.02), rad * (r.w - 12) / 4.44,
-          rad * (r.h - 34) / 38.62, 0, 0, Math.PI * 2);
-        g.fillStyle = col; g.fill();
-      }
-      g.strokeStyle = 'rgba(15,47,102,0.8)'; g.lineWidth = 1.5;
-      for (const lx of [7.55, 29.62]) { // hog lines
-        g.beginPath(); g.moveTo(r.x + 6, my(lx));
-        g.lineTo(r.x + r.w - 6, my(lx)); g.stroke();
-      }
-      g.beginPath(); // hack mark
-      g.moveTo(mx(-0.25), my(1.22)); g.lineTo(mx(0.25), my(1.22));
-      g.strokeStyle = '#2B1B12'; g.lineWidth = 2.5; g.stroke();
-      // Moving stone trail (real activeTrail points).
-      const trail = ((state.activeTrail && state.activeTrail.points) || [])
-        .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
-      if (trail.length > 1) {
-        g.beginPath();
-        trail.slice(-60).forEach((p, i) => (i === 0
-          ? g.moveTo(mx(p.y), my(p.x)) : g.lineTo(mx(p.y), my(p.x))));
-        g.strokeStyle = C.goldBright; g.lineWidth = 2; g.stroke();
-      }
-      for (const st of (Array.isArray(state.stones) ? state.stones : [])) {
-        if (!st || st.alive === false || !Number.isFinite(st.x)) continue;
-        const moving = state.delivery && st.id === state.delivery.id;
-        g.beginPath();
-        g.arc(mx(st.y || 0), my(st.x), moving ? 4.5 : 3.5, 0, Math.PI * 2);
-        g.fillStyle = st.team === 'bach' ? '#1FA88B' : '#D7263D';
-        g.fill();
-        g.lineWidth = moving ? 2 : 1.25;
-        g.strokeStyle = moving ? C.goldBright : '#FFFFFF'; g.stroke();
-      }
-      text(g, 'HOUSE', r.x + r.w / 2, r.y + 13, 11, C.goldBright, 'center', 800);
-      text(g, 'HACK', r.x + r.w / 2, r.y + r.h - 4, 11, C.goldBright, 'center', 800);
+      text(g, 'NO SWEEP', r.x + 16, r.y + 24, 15, '#9FB4C7', 'left', 800);
+      text(g, decisionLabel.noSweep, r.x + 16, r.y + 46, 15, C.ivory, 'left', 800, 196);
+      text(g, '\u2192', r.x + r.w / 2, r.y + 40, 22, C.goldBright, 'center', 900);
+      text(g, 'SWEEP HARD!', r.x + 248, r.y + 24, 15, C.goldBright, 'left', 800);
+      text(g, decisionLabel.sweep, r.x + 248, r.y + 46, 15, C.ivory, 'left', 800, 180);
+      const pct = selected && selected.forecast && selected.forecast.inHousePct != null
+        ? ` \u00b7 ${Math.round(selected.forecast.inHousePct)}% in house` : '';
+      text(g, decisionLabel.delta + pct, r.x + 16, r.y + 68, 13, C.goldBright, 'left', 700, r.w - 32);
     }
 
     // --- FIX5 item 5 sweep feedback: ice-shine streaks + call ---

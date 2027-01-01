@@ -282,7 +282,7 @@ function validateLayout(shot, layout) {
     bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
   }
   if (shot !== 'cup' && shot !== 'aim' && !uiNames.includes('call-card')) bad('ui call-card');
-  if (shot === 'cover' && !uiNames.includes('legend')) bad('ui legend');
+  if (shot === 'cover' && !uiNames.includes('sweep-decision-card')) bad('ui sweep-decision-card');
   if (shot === 'aim') {
     // FIX2 F1: meter + wheel replace the call strip on the aim shot.
     for (const name of ['weight-meter', 'shot-wheel']) {
@@ -306,7 +306,7 @@ function validateLayout(shot, layout) {
       bad(`weightBands ${JSON.stringify(bands)} want 3 visible bands, DRAW active`);
     }
   }
-  if (shot === 'replay' && !uiNames.includes('replay-legend')) bad('ui replay-legend');
+  if (shot === 'replay' && !uiNames.includes('measure-cam')) bad('ui measure-cam');
   if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
   if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');
   if (!Array.isArray(layout.propTypes) || new Set(layout.propTypes).size < 8) bad('propTypes >=8');

@@ -3916,9 +3916,10 @@ function checkM4(shot, layout, fails) {
     let exclCovered = 0;
     for (let i = 0; i < excl.length; i++) exclCovered += excl[i];
     const opaqueFrac = exclCovered / (FRAME_W * FRAME_H);
-    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=30% every shot)`);
-    if (opaqueFrac > 0.30)
-      fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > 30% excl House Cam`);
+    const opaqueGate = shot.kind === 'cover' ? 0.28 : 0.30; // FIX6 PART6 cover <=28%
+    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=${opaqueGate * 100}%${shot.kind === 'cover' ? ' cover' : ' every shot'})`);
+    if (opaqueFrac > opaqueGate)
+      fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > ${opaqueGate * 100}% excl House Cam`);
   }
   // iceFraction is the actual ray-sampled ice share (spec D), checked
   // against the recomputation below, never against uiFreeFraction.
@@ -3979,7 +3980,7 @@ function checkM4(shot, layout, fails) {
     if (shot.kind === 'replay' && weather.sparkles > 0)
       REPORT.push(`${shot.id} ice frost sparkles ${weather.sparkles} (Huế)`);
   }
-  if (shot.kind === 'cover' && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
+  if (shot.kind === 'cover' && !names.has('sweep-decision-card')) fails.push(`${shot.id} 3d-ui-missing sweep-decision-card`); // FIX6 PART6 legend deleted
   if (shot.kind === 'aim') {
     // FIX2 F1/G/H: weight meter (<=60px left) + shot wheel (<=220px
     // bottom-left) replace the call strip + legend on the aim shot.
@@ -4090,7 +4091,7 @@ function checkM4(shot, layout, fails) {
   }
   if (shot.kind !== 'cup' && names.has('li-xi-shop'))
     fails.push(`${shot.id} 3d-li-xi-shop present off-cup, want cup only (G budget)`);
-  if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
+  if (shot.kind === 'replay' && !names.has('measure-cam')) fails.push(`${shot.id} 3d-ui-missing measure-cam`); // FIX6 PART6 caliper inset
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {
     if (!names.has('vietnam-tour-map')) fails.push('4-cup 3d-ui-missing vietnam-tour-map');
@@ -4141,7 +4142,7 @@ function checkM4(shot, layout, fails) {
   // No second right-hand column below the House Cam on gameplay shots.
   if (shot.kind !== 'cup') {
     for (const r of ui) {
-      if (r.x >= 960 && r.w <= 320 && r.y >= 252)
+      if (r.x >= 960 && r.w <= 320 && r.y >= 252 && r.name !== 'measure-cam' && r.name !== 'ai-intent-pill') // FIX6 PART6 spec insets
         fails.push(`${shot.id} 3d-right-column ${r.name} ${r.x},${r.y} ${r.w}x${r.h} below House Cam`);
     }
   }

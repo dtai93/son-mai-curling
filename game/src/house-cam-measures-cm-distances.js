@@ -382,7 +382,7 @@ function drawHouseCamOverlay(g, stones, options = {}) {
   // FIX5 item 6: no decorative text inside the House Cam by default
   // (numbered stones, % bubbles and the footer distances only); a
   // caller may still pass options.title to draw one explicitly.
-  const title = options.title == null ? '' : String(options.title);
+  const title = options.title == null ? 'HOUSE CAM' : String(options.title);
   const ranked = measureHouseStones(stones);
   const nearest = ranked.slice(0, 2);
   const summary = ranked.length
