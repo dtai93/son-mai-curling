@@ -1,3 +1,87 @@
+/** One broadcast strip under the house, same box on shots 1–3. */
+export const TACTICAL_RAIL_RECT = Object.freeze({ x: 12, y: 646, w: 1256, h: 82 });
+
+export function createTacticalRail(root) {
+  const rail = root && root.nodeType === 1 ? root : document.createElement('div');
+  rail.className = 'tactical-rail';
+  const rect = TACTICAL_RAIL_RECT;
+  rail.style.left = `${rect.x}px`;
+  rail.style.top = `${rect.y}px`;
+  rail.style.width = `${rect.w}px`;
+  rail.style.height = `${rect.h}px`;
+  const calls = document.createElement('div');
+  calls.className = 'rail-calls';
+  const facts = document.createElement('div');
+  facts.className = 'rail-facts';
+  const tele = document.createElement('div');
+  tele.className = 'rail-tele';
+  const win = document.createElement('div');
+  win.className = 'rail-win';
+  const winText = document.createElement('div');
+  winText.className = 'rail-win-text';
+  const track = document.createElement('div');
+  track.className = 'rail-win-track';
+  const fill = document.createElement('div');
+  fill.className = 'rail-win-fill';
+  track.appendChild(fill);
+  win.appendChild(winText);
+  win.appendChild(track);
+  const read = document.createElement('div');
+  read.className = 'rail-read';
+  facts.appendChild(tele);
+  facts.appendChild(win);
+  facts.appendChild(read);
+  rail.appendChild(calls);
+  rail.appendChild(facts);
+
+  const api = {
+    element: rail,
+    rect,
+    text: '',
+    update(model) {
+      const m = model || {};
+      const list = Array.isArray(m.calls) ? m.calls : [];
+      calls.textContent = '';
+      for (let i = 0; i < list.length; i++) {
+        const call = list[i];
+        const chip = document.createElement('div');
+        chip.className = 'rail-chip' + (call.id === m.selected ? ' is-selected' : '');
+        chip.dataset.call = call.id;
+        chip.textContent = `${call.label} ${call.pct}%`;
+        calls.appendChild(chip);
+      }
+      const bits = m.bits || {};
+      tele.textContent = '';
+      const cells = [
+        ['speed', bits.speed || ''],
+        ['split', bits.hog || ''],
+        ['curl', bits.curl || ''],
+        ['sweep', bits.delta || ''],
+        ['button', bits.button || ''],
+      ];
+      for (let i = 0; i < cells.length; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'rail-cell';
+        cell.dataset.kind = cells[i][0];
+        cell.textContent = cells[i][1];
+        tele.appendChild(cell);
+      }
+      winText.textContent = bits.win || '';
+      const pct = Math.max(0, Math.min(100, Math.round(m.winPct || 0)));
+      fill.style.width = `${pct}%`;
+      read.textContent = m.read || '';
+      api.text = m.text || '';
+      rail.dataset.text = api.text;
+      rail.dataset.win = String(pct);
+      return api;
+    },
+    setHidden(hidden) {
+      rail.hidden = !!hidden;
+    },
+  };
+  return api;
+}
+
 export function createEndPlanRibbon(root) {
   ensureStyle();
   const ribbon = document.createElement('div');

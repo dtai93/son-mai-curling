@@ -32,7 +32,8 @@ import { hammerExpectedValue } from './rules/hammer-expected-value.js';
 import { endPlanFromPlanner } from './ai/end-plan-from-planner.js';
 import * as landingForecast from './landing-forecast-monte-carlo.js';
 import * as khoi from './khoi-ai-reads-your-habits.js';
-import { predictShotTrajectory } from './physics-sim.js';
+import { broadcastTelemetry, formatTacticalRail, predictShotTrajectory } from './physics-sim.js';
+import { khoiReadLine, shotCallPercents } from './ai/khoi-shot-planner.js';
 import { scoreEnd } from './rules.js';
 
 function initContext(canvas) {
@@ -441,6 +442,7 @@ function refreshClubHud(state) {
     widgets.planRibbon.element.dataset.steps = card.split('\n').length;
   }
   setWidgetHidden(widgets.planRibbon && widgets.planRibbon.element, !showCard);
+  refreshTacticalRail(state, widgets, showMeter);
   const rest = document.getElementById('rest-forecast');
   if (rest) {
     const label = !detail || state.phase === 'aim' || state.shotName
@@ -448,6 +450,72 @@ function refreshClubHud(state) {
     rest.textContent = label;
     rest.hidden = !label;
   }
+}
+
+/** Broadcast strip for shots 1–3. Every figure is a live sim or planner read. */
+function refreshTacticalRail(state, widgets, showMeter) {
+  const rail = widgets && widgets.tacticalRail;
+  if (!rail) return;
+  const shot = state.shotName;
+  const show = shot === 'cover' || shot === 'aim' || shot === 'replay';
+  rail.setHidden(!show);
+  if (!show) {
+    state.tacticalRail = null;
+    return;
+  }
+  const calls = shotCallPercents(state);
+  const tele = broadcastTelemetry(state, state.sweepDecision);
+  let buttonCm = tele.buttonCm;
+  if (showMeter && widgets.weightMeter && Number.isFinite(widgets.weightMeter.stopCm)) {
+    buttonCm = widgets.weightMeter.stopCm;
+  }
+  const odds = landingForecast.computeWinBlankSteal(state, 0);
+  const hong = odds.hammer === 'hong' ? odds.winPct : odds.stealPct;
+  const bach = odds.hammer === 'bach' ? odds.winPct : odds.stealPct;
+  const winTeam = hong >= bach ? 'Hồng' : 'Bạch';
+  const winPct = hong >= bach ? hong : bach;
+  const read = khoiReadLine(state);
+  const formatted = formatTacticalRail({
+    calls: calls.calls,
+    speed: tele.speed,
+    hog: tele.hog,
+    curlCm: tele.curlCm,
+    sweepDeltaCm: tele.sweepDeltaCm,
+    buttonCm,
+    winPct,
+    winTeam,
+    read,
+  });
+  const model = {
+    calls: calls.calls,
+    selected: calls.selected,
+    winPct,
+    winTeam,
+    read,
+    text: formatted.text,
+    bits: formatted,
+    sources: {
+      calls: 'shotCallPercents',
+      speed: 'broadcastTelemetry/releaseVelocity',
+      hog: 'measureIceTelemetry',
+      curlCm: 'measureIceTelemetry',
+      sweepDeltaCm: 'computeSweepDecisionSplit',
+      buttonCm: showMeter ? 'sampleRest' : 'computeSweepDecisionSplit',
+      winPct: 'computeWinBlankSteal',
+      read: 'analyzePlayerHabits',
+    },
+    numbers: {
+      speed: Math.round(tele.speed * 100) / 100,
+      hog: Math.round(tele.hog * 100) / 100,
+      curlCm: tele.curlCm,
+      sweepDeltaCm: tele.sweepDeltaCm,
+      buttonCm,
+      winPct,
+      calls: calls.calls.map((c) => ({ id: c.id, pct: c.pct })),
+    },
+  };
+  rail.update(model);
+  state.tacticalRail = model;
 }
 
 function setWidgetHidden(el, hidden) {
@@ -1264,6 +1332,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
       trophyPx: overheadMeasure.trophyPx || null,
     } : null,
     decisionCard: s.decisionCard || '',
+    tacticalRail: s.tacticalRail || null,
+    lacquerTag: s.lacquerTag || '',
     weightZone: s.weightZone || null,
     aimDots: ctx.aimDots ? ctx.aimDots.children.length : 0,
     ice: sheet.ice,

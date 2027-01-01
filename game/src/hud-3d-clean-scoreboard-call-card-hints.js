@@ -4,6 +4,7 @@
  * drawn, so layout gates measure exactly what is painted. */
 import { setHouseCamPlans } from './camera/house-cam.js';
 import { CLUB_BOARD_RECT } from './ui/club-scoreboard.js';
+import { TACTICAL_RAIL_RECT } from './ui/end-plan-ribbon.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
 import { drawLiXiShopPanel } from './li-xi-shop-cosmetics.js';
@@ -148,6 +149,9 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
     if (showMeter) {
       uiRects.push({ name: 'weight-meter', x: 1028, y: 736, w: 240, h: 52, opaque: 1 });
+    }
+    if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
+      uiRects.push({ name: 'tactical-rail', ...TACTICAL_RAIL_RECT, opaque: 1 });
     }
   }
 

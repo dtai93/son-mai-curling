@@ -53,6 +53,8 @@ h1 {
 #stage > #club-scoreboard,
 #stage > #end-plan-ribbon,
 #stage > #weight-meter,
+#stage > #tactical-rail,
+#stage > #lacquer-lane-tag,
 #stage > #rest-forecast {
   position: absolute;
   z-index: 5;
@@ -73,6 +75,113 @@ h1 {
   letter-spacing: 0;
 }
 #stage > #rest-forecast:empty { display: none; }
+
+/* One broadcast strip: chips, telemetry, win bar, Khói. Same box on shots 1–3. */
+#stage > #tactical-rail {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 6px;
+  background: #6E120E;
+  color: #FFF8EC;
+  border: 2px solid #F2D16B;
+  border-radius: 4px;
+  font-family: "Segoe UI", "Segoe UI Variable", Candara, "Trebuchet MS", sans-serif;
+  overflow: hidden;
+}
+#stage > #tactical-rail[hidden] { display: none; }
+#tactical-rail .rail-calls,
+#tactical-rail .rail-tele {
+  display: grid;
+  gap: 4px;
+  min-height: 0;
+}
+#tactical-rail .rail-calls { grid-template-columns: repeat(5, minmax(0, 1fr)); flex: 1 1 auto; }
+#tactical-rail .rail-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(180px, 0.7fr) minmax(0, 1.05fr);
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+}
+#tactical-rail .rail-chip,
+#tactical-rail .rail-cell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #F2D16B;
+  border-radius: 2px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#tactical-rail .rail-chip { min-height: 30px; color: #FFF8EC; }
+#tactical-rail .rail-chip[data-call="guard"] { background: #0E6E5C; }
+#tactical-rail .rail-chip[data-call="draw"] { background: #8A6A12; }
+#tactical-rail .rail-chip[data-call="freeze"] { background: #1A4E6E; }
+#tactical-rail .rail-chip[data-call="takeout"] { background: #8E1A14; }
+#tactical-rail .rail-chip[data-call="peel"] { background: #5A2E78; }
+#tactical-rail .rail-chip.is-selected {
+  background: #F2D16B;
+  color: #3A120E;
+  border-color: #FFF8EC;
+}
+#tactical-rail .rail-tele { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#tactical-rail .rail-cell {
+  min-height: 28px;
+  background: #4A0C0A;
+  color: #FFE28A;
+  font-size: 15px;
+}
+#tactical-rail .rail-win { min-width: 0; }
+#tactical-rail .rail-win-text {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #FFF8EC;
+  letter-spacing: 0;
+}
+#tactical-rail .rail-win-track {
+  margin-top: 3px;
+  height: 8px;
+  background: #3A0A08;
+  border: 1px solid #F2D16B;
+  border-radius: 2px;
+  overflow: hidden;
+}
+#tactical-rail .rail-win-fill {
+  height: 100%;
+  background: #F2D16B;
+  width: 0%;
+}
+#tactical-rail .rail-read {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #FFE28A;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stage > #lacquer-lane-tag {
+  box-sizing: border-box;
+  z-index: 6;
+  padding: 2px 8px;
+  background: #6E120E;
+  color: #FFE28A;
+  border: 2px solid #F2D16B;
+  border-radius: 2px;
+  font: 800 15px/1.2 "Segoe UI", "Segoe UI Variable", Candara, "Trebuchet MS", sans-serif;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#stage > #lacquer-lane-tag[hidden] { display: none; }
 #stage > #end-plan-ribbon #end-plan-ribbon {
   white-space: pre-line;
   max-width: 520px;

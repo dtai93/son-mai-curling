@@ -46,7 +46,7 @@ import { hotseatTurnPrompt } from './local-two-player-hotseat.js';
 import { unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
-import { createEndPlanRibbon } from './ui/end-plan-ribbon.js';
+import { createEndPlanRibbon, createTacticalRail } from './ui/end-plan-ribbon.js';
 import * as physicsSim from './physics-sim.js';
 
 export { SON_MAI_SYSTEMS } from './state-init.js';
@@ -132,11 +132,13 @@ function mountLiveWidgets() {
   const boardHost = document.getElementById('club-scoreboard');
   const meterHost = document.getElementById('weight-meter');
   const planHost = document.getElementById('end-plan-ribbon');
-  if (!boardHost || !meterHost || !planHost) return null;
+  const railHost = document.getElementById('tactical-rail');
+  if (!boardHost || !meterHost || !planHost || !railHost) return null;
   return {
     scoreboard: createClubScoreboard(boardHost),
     weightMeter: createWeightZoneMeter(meterHost, physicsSim),
     planRibbon: createEndPlanRibbon(planHost),
+    tacticalRail: createTacticalRail(railHost),
   };
 }
 

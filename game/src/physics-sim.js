@@ -134,6 +134,44 @@ export function weightZoneBounds(hall, end, stonesThrown) {
   return bounds;
 }
 
+/** Release speed, hog-to-hog split, curl and the sweep-split rests. */
+export function broadcastTelemetry(state, split) {
+  const s = state || {};
+  const weight = typeof s.weight === 'number' ? s.weight : 0.39;
+  const aimY = typeof s.aimY === 'number' ? s.aimY : 0;
+  const spin = s.spin < 0 ? -1 : 1;
+  const sweep = s.sweeping ? Math.max(0.05, Math.min(1, s.sweepHeat || 0.3)) : 0;
+  const speed = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin).speed;
+  const ice = measureIceTelemetry(weight, aimY, spin, sweep, s.hallId, s.end, s.stonesThrown);
+  const hog = ice.splitSeconds || ice.hogSeconds || 0;
+  const curlCm = Math.round(Math.abs(ice.curlMeters || 0) * 100);
+  let sweepDeltaCm = 0;
+  let buttonCm = 0;
+  const swept = split && split.sweptOutcome && split.sweptOutcome.rest;
+  const dry = split && split.unsweptOutcome && split.unsweptOutcome.rest;
+  if (swept && dry) {
+    sweepDeltaCm = Math.round(Math.hypot(swept.x - dry.x, swept.y - dry.y) * 100);
+    const rest = s.sweeping ? swept : dry;
+    buttonCm = Math.round(Math.hypot(rest.x - SHEET.teeX, rest.y) * 100);
+  } else if (s.delivery) {
+    buttonCm = Math.round(Math.hypot(s.delivery.x - SHEET.teeX, s.delivery.y) * 100);
+  }
+  return { speed, hog, curlCm, sweepDeltaCm, buttonCm };
+}
+
+/** One whitespace-separated line. Units stay glued so each figure is one word. */
+export function formatTacticalRail(parts) {
+  const chips = (parts.calls || []).map((c) => `${c.label} ${c.pct}%`).join(' ');
+  const speed = `${Number(parts.speed).toFixed(2)}m/s`;
+  const hog = `${Number(parts.hog).toFixed(2)}s`;
+  const curl = `curl${parts.curlCm}cm`;
+  const delta = `Δ${parts.sweepDeltaCm}cm`;
+  const button = `btn${parts.buttonCm}cm`;
+  const win = `WIN ${parts.winPct}% ${parts.winTeam}`;
+  const text = `${chips} ${speed} ${hog} ${curl} ${delta} ${button} ${win} ${parts.read}`;
+  return { text, speed, hog, curl, delta, button, win };
+}
+
 export function weightZone(t, hall, end, stonesThrown) {
   const bounds = weightZoneBounds(hall, end, stonesThrown);
   if (t < bounds.draw) return 'GUARD';

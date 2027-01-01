@@ -265,20 +265,26 @@ function validateLayout(shot, layout) {
   if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   const uiNames = ui.map((rect) => rect.name);
-  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter']);
-  if (ui.length > 5) bad(`ui count ${ui.length}`);
+  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter', 'tactical-rail', 'lacquer-tag']);
+  if (ui.length > 7) bad(`ui count ${ui.length}`);
   for (const name of uiNames) if (!allowed.has(name)) bad(`ui ${name}`);
   for (const name of ['scoreboard', 'house-cam-pip', 'decision-card']) {
     if (!uiNames.includes(name)) bad(`ui ${name}`);
   }
   if (shot === 'aim' && !uiNames.includes('weight-meter')) bad('ui weight-meter');
   if (shot !== 'aim' && uiNames.includes('weight-meter')) bad('weight meter off aim');
+  if (shot === 'cup' && uiNames.includes('tactical-rail')) bad('rail on cup');
+  if (shot !== 'cup' && !uiNames.includes('tactical-rail')) bad('ui tactical-rail');
   const cardRect = ui.find((rect) => rect.name === 'decision-card');
   if (cardRect && (cardRect.w > 560 || cardRect.h > 70)) bad(`decision card ${cardRect.w}x${cardRect.h}`);
   const text = String(layout.decisionCard || '');
+  const railText = layout.tacticalRail && layout.tacticalRail.text ? layout.tacticalRail.text : '';
+  if (shot !== 'cup' && !railText) bad('tactical rail text');
   const cardWords = text.split(/\s+/).filter(Boolean).length
-    + (shot === 'aim' ? String((layout.weightZone || {}).label || '').split(/\s+/).filter(Boolean).length : 0);
-  if (cardWords > 25) bad(`words outside scoreboard ${cardWords}`);
+    + (shot === 'aim' ? String((layout.weightZone || {}).label || '').split(/\s+/).filter(Boolean).length : 0)
+    + railText.split(/\s+/).filter(Boolean).length
+    + String(layout.lacquerTag || '').split(/\s+/).filter(Boolean).length;
+  if (cardWords > 45) bad(`words outside scoreboard ${cardWords}`);
   if (shot === 'cover') {
     const lines = text.split('\n');
     if (lines.length !== 2 || !lines[0].startsWith('NO SWEEP:') || !lines[1].includes('SWEEP HARD:')) bad(`cover card ${text}`);
@@ -347,7 +353,7 @@ function validateLayout(shot, layout) {
       }
     }
     const pct = area / (FRAME_W * FRAME_H) * 100;
-    const gate = shot === 'cover' ? 20 : 25;
+    const gate = 30;
     layout.hudUnionPct = Math.round(pct * 100) / 100;
     if (pct > gate) bad(`hud union ${pct.toFixed(2)}% > ${gate}%`);
   }

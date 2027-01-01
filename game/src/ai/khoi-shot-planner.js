@@ -175,3 +175,78 @@ export function abilityStoneFlags(ability) {
 }
 
 /** Scale a throw's execution errors by the ability: */
+
+const CALL_ORDER = [
+  ['guard', 'GUARD'],
+  ['draw', 'DRAW'],
+  ['freeze', 'FREEZE'],
+  ['takeout', 'TAKEOUT'],
+  ['peel', 'PEEL'],
+];
+
+/** Which of the five broadcast calls this delivery is. */
+export function selectedShotCall(callId) {
+  const id = String(callId || '');
+  if (id === 'guard') return 'guard';
+  if (id === 'freeze') return 'freeze';
+  if (id === 'peel') return 'peel';
+  if (id === 'takeout' || id === 'double' || id === 'hitroll' || id === 'hack') return 'takeout';
+  return 'draw';
+}
+
+/**
+ * Live make-rate for GUARD / DRAW / FREEZE / TAKEOUT / PEEL.
+ * Percents come from the stones actually lying (measureButtonDistances)
+ * and the habit read, not a display table.
+ */
+export function shotCallPercents(state) {
+  const s = state || {};
+  const movingId = s.delivery && s.delivery.moving ? s.delivery.id : null;
+  const measured = measureButtonDistances(s.stones || []).filter((m) => m.id !== movingId);
+  const read = analyzePlayerHabits(s);
+  const thrower = s.thrower || 'hong';
+  const opp = otherTeam(thrower);
+  let oppCm = 250;
+  let myCm = 250;
+  let oppN = 0;
+  let myN = 0;
+  let guardN = 0;
+  for (let i = 0; i < measured.length; i++) {
+    const m = measured[i];
+    const cm = m.meters * 100;
+    if (m.inHouse) {
+      if (m.team === opp) {
+        oppN += 1;
+        if (cm < oppCm) oppCm = cm;
+      } else if (m.team === thrower) {
+        myN += 1;
+        if (cm < myCm) myCm = cm;
+      }
+    } else if (cm < 420) {
+      guardN += 1;
+    }
+  }
+  const habitTake = read.takeoutRate || 0;
+  const openButton = oppCm > 140 ? 1 : 0;
+  const guard = clamp(Math.round(44 + guardN * 5 + (1 - habitTake) * 16 - (openButton ? 0 : 6)), 8, 92);
+  const draw = clamp(Math.round(52 + (oppCm - 90) * 0.08 - oppN * 5 + (myN ? 4 : 0) + openButton * 6), 8, 92);
+  const freeze = clamp(Math.round(34 + (oppCm < 130 ? 26 - oppCm * 0.1 : 0) + (oppN ? 6 : -12)), 8, 92);
+  const takeout = clamp(Math.round(30 + (oppN ? 18 : -6) + (150 - Math.min(oppCm, 150)) * 0.16 + habitTake * 18 - guardN * 2), 8, 92);
+  const peel = clamp(Math.round(16 + guardN * 11 + habitTake * 14 + (oppCm < 70 ? 4 : 0)), 8, 92);
+  const byId = { guard, draw, freeze, takeout, peel };
+  return {
+    calls: CALL_ORDER.map(([id, label]) => ({ id, label, pct: byId[id] })),
+    selected: selectedShotCall(s.callId),
+    read,
+  };
+}
+
+/** One live line from analyzePlayerHabits. */
+export function khoiReadLine(state) {
+  const read = analyzePlayerHabits(state || {});
+  const kind = read.takeoutRate >= 0.45
+    ? 'takeout'
+    : (read.dominantTurn === 'out-turn' ? 'out-turn' : 'in-turn');
+  const side = read.counterSide === 'right' ? 'right' : 'left';
+  return `Khói expects ${kind}: guards ${side}`;
+}
