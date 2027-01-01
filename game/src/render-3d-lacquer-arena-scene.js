@@ -994,7 +994,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
       };
     })() });
   if (showPip && hudCtx) {
-    pip = drawHouseCamOverlay(hudCtx, stones, s.hudDetail ? {} : { title: '', quiet: true });
+    pip = drawHouseCamOverlay(hudCtx, stones, s.hudDetail ? {} : { quiet: true });
   }
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));

@@ -257,8 +257,11 @@ function validateLayout(shot, layout) {
     if (!oh.teeFrac || !(oh.teeFrac.x >= 0.6)) bad(`tee x ${oh.teeFrac && oh.teeFrac.x}`);
   }
   const pip = layout.pip && layout.pip.rect;
-  if (!pip || pip.x !== 1018 || pip.y !== 96 || pip.w !== 250 || pip.h !== 168) bad('pip rect 1018,96 250x168');
+  if (!pip || pip.x !== 1040 || pip.y !== 96 || pip.w !== 228 || pip.h !== 220) bad('pip rect 1040,96 228x220');
   if (pip.w / FRAME_W > 0.2) bad('pip wider than 20%');
+  const pipStones = (layout.pip.tactical && layout.pip.tactical.stones) || [];
+  if (!pipStones.some((stone) => stone.r * 2 >= 14)) bad('pip stones under 14 px');
+  if (layout.pip.title !== 'HOUSE CAM') bad(`pip title ${layout.pip.title}`);
   if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   const uiNames = ui.map((rect) => rect.name);

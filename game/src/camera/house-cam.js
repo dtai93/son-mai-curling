@@ -6,11 +6,14 @@ const SHEET = {
   stoneScale: 0.49658,
 };
 
-/* FIX7 PART3: House Cam shrunk toward 250x200, docked top-right. */
-export const HOUSE_PIP_RECT = Object.freeze({ x: 1018, y: 96, w: 250, h: 168 });
+/* Stage 2B: the inset is the 12-ft house only, top-right, width <= 20% of 1280. */
+export const HOUSE_PIP_RECT = Object.freeze({ x: 1040, y: 96, w: 228, h: 220 });
 
-/** Orthographic house frustum half-height in metres (spec section 5: 2.6 m). */
-export const HOUSE_CAM_HALF_HEIGHT_M = 2.6;
+/**
+ * Orthographic half-height frames the 12-ft ring (1.829 m) plus one visual
+ * stone and a small pad, so rim stones stay inside and read at >= 14 px.
+ */
+export const HOUSE_CAM_HALF_HEIGHT_M = 1.829 + 0.292 * 0.49658 + 0.12;
 export const HOUSE_CAM_HALF_WIDTH_M = HOUSE_CAM_HALF_HEIGHT_M * (HOUSE_PIP_RECT.w / HOUSE_PIP_RECT.h);
 
 /** Button position in sheet coordinates: x along the sheet, y across it (world Z). */

@@ -3318,7 +3318,7 @@ function checkLayoutFix7b(shot, layout, fails) {
     if (!oh.houseInside) bad('house outside');
   }
   const pip = layout.pip && layout.pip.rect;
-  if (!pip || pip.x !== 1018 || pip.y !== 96 || pip.w !== 250 || pip.h !== 168) bad('pip rect');
+  if (!pip || pip.x !== 1040 || pip.y !== 96 || pip.w !== 228 || pip.h !== 220) bad('pip rect');
   if (!Array.isArray(layout.pip && layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   const names = ui.map((rect) => rect.name);

@@ -473,9 +473,13 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.strokeStyle = 'rgba(255,248,236,0.9)';
     g.stroke();
     if (stone.number != null) {
-      g.font = 'bold 17px system-ui, sans-serif';
+      const numPx = Math.max(11, Math.round(stone.r * 1.45));
+      g.font = `bold ${numPx}px system-ui, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
+      g.lineWidth = 3;
+      g.strokeStyle = '#2B1B12';
+      g.strokeText(String(stone.number), stone.x, stone.y + 1);
       g.fillStyle = '#FFFFFF';
       g.fillText(String(stone.number), stone.x, stone.y + 1);
     }
@@ -509,9 +513,21 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.fillText(label, cx, cy + 1);
   }
 
-  // Clean captures drop the title and the cm sentence so the pip
-  // stays a picture of the rings. The measures are still returned.
+  // Clean captures keep a small HOUSE CAM label and drop the cm
+  // sentence so the pip stays a picture of the rings.
   const quiet = !!options.quiet;
+  if (title && quiet) {
+    g.font = '600 11px system-ui, sans-serif';
+    const label = 'HOUSE CAM';
+    const tw = g.measureText(label).width + 12;
+    roundedRectPath(g, rect.x + 8, rect.y + 6, tw, 16, 4);
+    g.fillStyle = 'rgba(122,23,18,0.9)';
+    g.fill();
+    g.fillStyle = '#F2D16B';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(label, rect.x + 14, rect.y + 14);
+  }
   if (title && !quiet) {
     fitFont(g, title, 17, rect.w - 40);
     const w = g.measureText(title).width + 24;

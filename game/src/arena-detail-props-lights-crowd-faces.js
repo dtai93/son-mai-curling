@@ -604,14 +604,16 @@ function trussAndSpots(hallId) {
   const beamMat = hallId === 'da-lat' ? std('#6E4A2F', 0.8) : std('#39424F', 0.4, { metalness: 0.55 });
   const lampMat = std('#1B2432', 0.4, { metalness: 0.4 });
   const cones = [];
-  for (const x of [24, 30, 39.5, 44]) { // 39.5, not 36: a truss over the tee (36.02) drew a black bar through the House Cam button
-    // Cross truss over the sheet + diagonal braces.
-    g.add(limb(V3(x, 7.7, -7.5), V3(x, 7.7, 4.5), 0.09, beamMat));
-    g.add(limb(V3(x, 8.3, -7.5), V3(x, 8.3, 4.5), 0.07, beamMat));
-    for (let z = -7; z < 4.5; z += 1.9) {
+  // Truss stays behind the far boards. A beam at z 4.5 crossed the
+  // overhead view as a wooden bar through the house.
+  const farZ = -3.2;
+  for (const x of [24, 30, 39.5, 44]) {
+    g.add(limb(V3(x, 7.7, -7.5), V3(x, 7.7, farZ), 0.09, beamMat));
+    g.add(limb(V3(x, 8.3, -7.5), V3(x, 8.3, farZ), 0.07, beamMat));
+    for (let z = -7; z < farZ; z += 1.9) {
       g.add(limb(V3(x, 7.7, z), V3(x, 8.3, z + 1.9), 0.035, beamMat));
     }
-    for (const [z, warm] of [[-2.2, true], [1.6, false]]) {
+    for (const [z, warm] of [[-5.5, true], [-4.2, false]]) {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.20, 0.34, 12), lampMat);
       lamp.position.set(x, 7.45, z); lamp.name = 'spotlight';
       g.add(lamp);
@@ -631,7 +633,7 @@ function trussAndSpots(hallId) {
       cones.push(cone); g.add(cone);
     }
   }
-  for (const z of [-7.5, 4.5]) g.add(limb(V3(20, 7.7, z), V3(45, 7.7, z), 0.08, beamMat));
+  for (const z of [-7.5, farZ]) g.add(limb(V3(20, 7.7, z), V3(45, 7.7, z), 0.08, beamMat));
   g.userData.cones = cones;
   return g;
 }

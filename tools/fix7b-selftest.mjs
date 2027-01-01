@@ -5,6 +5,7 @@ import { SHEET } from '../game/src/config.js';
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import * as forecast from '../game/src/landing-forecast-monte-carlo.js';
 import { createOverheadCam } from '../game/src/camera/overhead-cam.js';
+import { HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, housePipStoneRadiusPx } from '../game/src/camera/house-cam.js';
 import { createBrushFrostTrail } from '../game/src/render/brush-frost-trail.js';
 import { applyTopDownStoneReadability } from '../game/src/render/stone-top-readability.js';
 import { createClubScoreboard } from '../game/src/ui/club-scoreboard.js';
@@ -142,6 +143,11 @@ check(cupCam.trophyPx && cupCam.trophyPx.y >= 90, `cup trophy top ${cupCam.troph
 check(cupCam.trophyPx && cupCam.trophyPx.y + cupCam.trophyPx.h <= 720, `cup trophy bottom ${cupCam.trophyPx && (cupCam.trophyPx.y + cupCam.trophyPx.h)}`);
 check(cupCam.trophyPx && cupCam.trophyPx.x >= 0 && cupCam.trophyPx.x + cupCam.trophyPx.w <= 1280, 'cup trophy inside the width');
 check(cupCam.trophyPx && cupCam.trophyPx.h < cupCam.trophyPx.w * 4, 'cup trophy is not a stretched pole');
+
+const pipStoneD = housePipStoneRadiusPx() * 2;
+check(HOUSE_PIP_RECT.w / 1280 <= 0.2, `pip width ${HOUSE_PIP_RECT.w}`);
+check(HOUSE_CAM_HALF_HEIGHT_M < SHEET.houseR + 0.4, `pip frames the 12-ft house ${HOUSE_CAM_HALF_HEIGHT_M}`);
+check(pipStoneD >= 14, `pip stone diameter ${pipStoneD}`);
 
 const scene = new THREE.Scene();
 const trail = createBrushFrostTrail(THREE, scene);
