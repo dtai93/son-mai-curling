@@ -105,19 +105,26 @@ export function buildTorso(team, cosmetics) {
     stripe.rotation.y = Math.PI / 2;
     stripe.scale.set(1, 0.7, 1);
   }
-  // Gold chest stripe down the front (+X face) so facing reads instantly.
-  const chest = mesh(group, geometry('chest-stripe', () => new THREE.BoxGeometry(0.02, 0.4, 0.045)), gold, 'chest-stripe');
-  chest.position.set(0.104, 0.28, 0);
-  chest.rotation.z = -0.06;
-  if (team === 'hong' && cosmetics && cosmetics.jacket
-    && cosmetics.jacket.pattern === 'double-band') {
-    const band2 = mesh(group, geometry('chest-band2', () => new THREE.BoxGeometry(0.02, 0.05, 0.27)), gold, 'pattern-band');
-    band2.position.set(0.1, 0.14, 0);
-  } else if (team === 'hong' && cosmetics && cosmetics.jacket
-    && cosmetics.jacket.pattern === 'band') {
-    const band2 = mesh(group, geometry('chest-band', () => new THREE.BoxGeometry(0.02, 0.07, 0.27)), gold, 'pattern-band');
-    band2.position.set(0.1, 0.18, 0);
+  // Horizontal lacquer-gold sash plus a lotus crest. A vertical bar
+  // crossed the shop "band" pattern and read as a medical cross.
+  const leaf = material(GOLD, 0.42, 0.05);
+  const sash = mesh(group, geometry('chest-sash', () => new THREE.BoxGeometry(0.012, 0.022, 0.18)), leaf, 'chest-sash');
+  sash.position.set(0.100, 0.24, 0);
+  const crest = mesh(group, geometry('team-crest', () => new THREE.CylinderGeometry(0.036, 0.036, 0.008, 12)), jacket, 'team-crest');
+  crest.position.set(0.104, 0.32, 0);
+  crest.rotation.z = Math.PI / 2;
+  const ring = mesh(group, geometry('crest-ring', () => new THREE.TorusGeometry(0.038, 0.0045, 5, 14)), leaf, 'crest-ring');
+  ring.position.set(0.110, 0.32, 0);
+  ring.rotation.y = Math.PI / 2;
+  const petalGeo = geometry('lotus-petal', () => new THREE.SphereGeometry(0.016, 6, 5));
+  for (let i = 0; i < 6; i++) {
+    const petal = mesh(group, petalGeo, leaf, 'lotus-petal');
+    const a = (i / 6) * Math.PI * 2;
+    petal.position.set(0.114, 0.32 + Math.sin(a) * 0.020, Math.cos(a) * 0.020);
+    petal.scale.set(0.45, 1.35, 0.7);
   }
+  const heart = mesh(group, geometry('lotus-heart', () => new THREE.SphereGeometry(0.008, 8, 6)), material(0xfff3c4, 0.28, 0.12), 'lotus-heart');
+  heart.position.set(0.120, 0.32, 0);
   // Two gold cloud-swirl decals on the back (-X face of the jacket).
   for (const side of [-1, 1]) {
     const swirl = mesh(group, geometry('swirl-plane', () => new THREE.PlaneGeometry(0.14, 0.14)), (cosmetics && cosmetics.swirlMaterial) || material(GOLD, 0.55), 'back-swirl');
