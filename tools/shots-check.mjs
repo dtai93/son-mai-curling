@@ -3402,9 +3402,9 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cup') {
     const tb = layout.trophy && layout.trophy.bbox;
-    if (!tb || !(tb.w > 0) || !(tb.h > 0) || tb.x < 0 || tb.y < 0
+    if (!tb || !(tb.w > 0) || !(tb.h >= 200) || tb.x < 0 || tb.y < 0
       || tb.x + tb.w > FRAME_W || tb.y + tb.h > FRAME_H)
-      fails.push(`${shot.id} 3d-trophy-bbox ${JSON.stringify(tb)} want fully in frame`);
+      fails.push(`${shot.id} 3d-trophy-bbox ${JSON.stringify(tb)} want fully in frame, h>=200 (FIX7 PART4 hero cup)`);
     else REPORT.push(`${shot.id} trophy bbox ${Math.round(tb.x)},${Math.round(tb.y)} ${Math.round(tb.w)}x${Math.round(tb.h)}`);
     const map = (layout.ui || []).find((r) => r.name === 'vietnam-tour-map');
     if (!map || map.h < 300) fails.push(`${shot.id} 3d-tour-map-height ${map && map.h} want >=300`);
@@ -3885,7 +3885,7 @@ function rectOverlapsPolygon(rect, poly) {
  * opaque rects subtracted") and must match the recorded uiFreeFraction;
  * the recorded number alone is never trusted. */
 function checkM4(shot, layout, fails) {
-  const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[shot.kind];
+  const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'hoi-an' }[shot.kind]; // FIX7 PART4 cup final = Hội An
   if (wantHall && layout.hall !== wantHall) fails.push(`${shot.id} 3d-hall ${layout.hall} want ${wantHall}`);
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   if (!ui.length) fails.push(`${shot.id} 3d-ui-missing no UI rects recorded`);

@@ -127,12 +127,14 @@ function crowdPeople() {
   // frame (y -25 at x36) and no camera tilt could show faces while
   // holding ice >= 56% and stands <= 22%; at z -2.88 the x35..38
   // segment's faces land in the cover top strip (y ~45..90).
+  // FIX7 PART4: tiers compressed and lowered (top head centre
+  // ~y1.44, was ~1.79) so complete faces sit below the top bar and
+  // the hall landmark roofline shows above the crowd.
   const rows = [
-    { z: -2.88, y: 0.02, s: 1.00, step: 0.62 },
-    { z: -4.57, y: 0.29, s: 0.98, step: 0.60 },
-    { z: -5.19, y: 0.56, s: 0.96, step: 0.58 },
-    { z: -5.81, y: 0.83, s: 0.94, step: 0.56 },
-  ];
+    { z: -2.85, y: 0.04, s: 0.86, step: 0.60 },
+    { z: -3.22, y: 0.06, s: 0.84, step: 0.58 },
+    { z: -3.59, y: 0.08, s: 0.82, step: 0.56 },
+  ]; // FIX7 PART4 three slim lowered rows: complete faces under the top bar
   const people = [];
   rows.forEach((row, ri) => {
     for (let x = 17.5 + (ri % 2) * 0.3; x <= 44.5; x += row.step) {
@@ -165,7 +167,7 @@ function buildCrowd() {
   const N = people.length;
   // Tier platforms + seat backs, bright lacquer red / teal alternating.
   const tierMats = [std('#B03A2E', 0.7), std('#148F77', 0.7)];
-  [[-3.02, 0.02], [-4.77, 0.29], [-5.39, 0.56], [-6.01, 0.83]].forEach(([z, y], i) => {
+  [[-2.99, 0.04], [-3.36, 0.06], [-3.73, 0.08]].forEach(([z, y], i) => {
     g.add(box(29, y + 0.25, 0.80, tierMats[i % 2], 31, (y - 0.25) / 2 + 0.0, z, 'stand-tier'));
     g.add(box(29, 0.09, 0.83, std('#F2C14E', 0.5), 31, y + 0.02, z, 'stand-trim'));
   });
@@ -298,40 +300,42 @@ function layoutCrowd(g, t, reaction) {
     // FIX6 PART5 slim spectator: head radius 0.75x the old chibi head
     // (0.205 -> 0.154 wide), tapered torso shoulders 0.35 / waist 0.26
     // on a longer trunk, seated cleanly on the bench tier.
+    // FIX7 PART4 slim spectator: narrower tapered torso, smaller
+    // oval head (0.256 wide vs 0.308), face features rescaled.
     setInst(parts.torso, i, ...L(0, standing ? 0.50 : 0.42, 0),
-      0.19 * s, (standing ? 0.27 : 0.24) * s, 0.125 * s);
-    setInst(parts.neck, i, ...L(0, 0.80, 0.01), 0.038 * s, 0.12 * s, 0.038 * s);
-    setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.154 * s, 0.169 * s, 0.143 * s);
+      0.165 * s, (standing ? 0.27 : 0.24) * s, 0.11 * s);
+    setInst(parts.neck, i, ...L(0, 0.78, 0.01), 0.034 * s, 0.12 * s, 0.034 * s);
+    setInst(parts.head, i, ...L(0, 1.0, 0.02), 0.128 * s, 0.146 * s, 0.12 * s);
     // Face: eyebrows, dark eyes, mouth, rosy cheeks (0.75x spacing).
     for (const side of [-1, 1]) {
       const k = i * 2 + (side < 0 ? 0 : 1);
-      setInst(parts.brows, k, ...L(side * 0.059, 1.10, 0.15), 0.042 * s, 0.011 * s, 0.010 * s, 0, 0, side * -0.12);
-      setInst(parts.eyes, k, ...L(side * 0.059, 1.045, 0.15), 0.023 * s, 0.029 * s, 0.013 * s);
-      setInst(parts.cheeks, k, ...L(side * 0.094, 0.965, 0.132), 0.034 * s, 0.021 * s, 0.011 * s);
+      setInst(parts.brows, k, ...L(side * 0.049, 1.075, 0.128), 0.036 * s, 0.010 * s, 0.010 * s, 0, 0, side * -0.12);
+      setInst(parts.eyes, k, ...L(side * 0.049, 1.025, 0.128), 0.020 * s, 0.026 * s, 0.013 * s);
+      setInst(parts.cheeks, k, ...L(side * 0.078, 0.95, 0.112), 0.029 * s, 0.019 * s, 0.011 * s);
       if (p.variant === 7) {
-        setInst(parts.glasses, k, ...L(side * 0.059, 1.045, 0.158), 0.04 * s, 0.04 * s, 0.04 * s);
+        setInst(parts.glasses, k, ...L(side * 0.049, 1.025, 0.136), 0.035 * s, 0.035 * s, 0.035 * s);
       } else setInst(parts.glasses, k, ...HIDE);
     }
     const smile = p.pose === 2 || p.pose === 5 ? 0.068 : 0.052;
-    setInst(parts.mouth, i, ...L(0, 0.935, 0.155), smile * s, 0.015 * s, 0.010 * s);
+    setInst(parts.mouth, i, ...L(0, 0.92, 0.132), smile * 0.85 * s, 0.014 * s, 0.010 * s);
     // Hair / hat / scarf variants (scale-0 hides the rest).
     const v = p.variant;
     if (v === 3) { // non la
-      setInst(parts.nonLa, i, ...L(0, 1.16, 0.01), 0.27 * s, 0.135 * s, 0.27 * s);
+      setInst(parts.nonLa, i, ...L(0, 1.13, 0.01), 0.23 * s, 0.12 * s, 0.23 * s);
       setInst(parts.hairCap, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
     } else if (v === 4) { // brim hat
       setInst(parts.nonLa, i, ...HIDE);
-      setInst(parts.hatBrim, i, ...L(0, 1.135, 0.01), 0.218 * s, 0.02 * s, 0.218 * s);
-      setInst(parts.hatTop, i, ...L(0, 1.20, 0.01), 0.139 * s, 0.10 * s, 0.139 * s);
+      setInst(parts.hatBrim, i, ...L(0, 1.11, 0.01), 0.185 * s, 0.02 * s, 0.185 * s);
+      setInst(parts.hatTop, i, ...L(0, 1.175, 0.01), 0.118 * s, 0.09 * s, 0.118 * s);
       setInst(parts.hairCap, i, ...HIDE);
     } else {
       setInst(parts.nonLa, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
       // Hair cap sits up/back so the face stays clear.
-      setInst(parts.hairCap, i, ...L(0, 1.075, -0.03), 0.16 * s, 0.173 * s, 0.15 * s);
+      setInst(parts.hairCap, i, ...L(0, 1.05, -0.03), 0.134 * s, 0.15 * s, 0.127 * s);
     }
     if (v === 1 || v === 7) setInst(parts.bun, i, ...L(0, 1.21, -0.075), 0.068 * s, 0.068 * s, 0.068 * s);
     else if (v === 6) setInst(parts.bun, i, ...L(0.083, 1.08, -0.13), 0.049 * s, 0.13 * s, 0.049 * s, 0.5, 0, -0.3);
@@ -353,7 +357,7 @@ function layoutCrowd(g, t, reaction) {
       : handTargets(p.pose, sway);
     hands.forEach(([hx, hy, hz], sideIdx) => {
       const side = sideIdx === 0 ? -1 : 1;
-      const shoulder = V3(...L(side * 0.165, 0.68, 0.02));
+      const shoulder = V3(...L(side * 0.145, 0.68, 0.02));
       const hand = V3(...L(hx, hy, hz));
       const dir = new THREE.Vector3().subVectors(hand, shoulder);
       const len = dir.length();

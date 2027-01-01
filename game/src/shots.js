@@ -106,7 +106,7 @@ export function createMatch(seed, mode) {
 }
 
 /** v7-M2 hall art identity per shot (cover Đà Lạt, aim Hà Nội,
- * replay Huế, cup Cửu Long), art-only: hallArtId/hallBadge drive
+ * replay Huế, cup Hội An), art-only: hallArtId/hallBadge drive
  * halls-art.js via render.js and never feed physics. The physics
  * hall stays whatever panelState priced the staged plan/forecast/
  * win% numbers on (Đà Lạt for aim/cover/replay); switching
@@ -629,12 +629,13 @@ function buildSummary(state) {
   }
   state.tour = { stars: [3, 3, 2, 3, 3], at: 4 };
   state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
-  // Cup art hall is Cửu Long, and no simulation runs after this
-  // builder, so the real hall fields can match the art safely.
-  state.hallId = 'cuu-long';
+  // FIX7 PART4: cup final hall is Hội An (map label HỘI AN - FINAL),
+  // and no simulation runs after this builder, so the real hall
+  // fields can match the art safely.
+  state.hallId = 'hoi-an';
   state.hall = hallById(state.hallId);
-  state.hallName = 'Cửu Long';
-  hallArt(state, 'cuu-long', 'Cửu Long');
+  state.hallName = 'Hội An';
+  hallArt(state, 'hoi-an', 'Hội An');
   state.personality = 'son';
   state.phase = 'over';
   state.matchFinal = true;
@@ -660,7 +661,7 @@ function buildSummary(state) {
     rest(3, 'hong', 35.35, 0.88, 0.8),
     rest(4, 'bach', 35.2, -0.78, 0.35),
     rest(5, 'bach', 36.78, 0.62, -0.9),
-    rest(6, 'hong', 34.55, -1.15, 0.4),
+    rest(6, 'hong', 34.85, -1.25, 0.4),
   ];
   state.summary = scoreEnd(state.stones);
   state.lanes = [

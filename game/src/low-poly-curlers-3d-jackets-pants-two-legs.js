@@ -458,8 +458,10 @@ function desiredCast(state) {
     // camera). No idle rival: the tight frame is trophy + winners
     // + house only. Spots clear the resting stones and the house
     // ring; projected heights ~185-205 px (arms up).
+    // FIX7 PART4: arc moved south/east off the far barrier so both
+    // slim legs read fully on the ice, clear of the LED board line.
     const spots = [
-      [35.7, -2.1], [36.9, -2.25], [37.9, -1.75], [38.35, -0.75], // arc east so the trophy never covers a winner's legs
+      [36.1, -1.62], [37.25, -1.78], [38.15, -1.32], [38.55, -0.42],
     ];
     spots.forEach(([x, z], i) => {
       cast.push({

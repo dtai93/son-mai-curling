@@ -283,7 +283,7 @@ const abilityRects = abilityRectsOf({ state, isAimDecision, isCup, uiRects });
 // container and opaque gates see exactly what is drawn.
 const selectedPlan = plans.find((plan) => plan.selected) || plans[0];
 let aimDetailRect = null;
-if (isAimDecision && !isCup && selectedPlan && selectedPlan.summary) {
+if (isAimDecision && !isCup && state.shotName !== 'aim' && selectedPlan && selectedPlan.summary) { // FIX7 PART4 staged aim: detail merges into the one compact forecast pill
   const tagRect = opts.forecastTagRect || { x: 496, y: 195, w: 196, h: 44 };
   let w = tagRect.w + 24;
   if (g) {

@@ -73,12 +73,12 @@ export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
  * house-cam-measures-cm-distances.js for its half-width.
  */
 export const CAMERA_RIGS = Object.freeze({
-  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.45, 9.05, 6.20], target: [35.5, 0.68, 0.5], fov: 32.5 }), // FIX6 PART7 overhead (stands<=22% gate),
+  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.45, 9.2, 6.4], target: [35.3, 0.35, 0.35], fov: 33.5 }), // FIX7 PART4 stands<=22% + ice>=52% with lowered slim crowd, pine mural/chalet beside it
   aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-4.4, 2.35, 1.95], target: [12, -1.0, -0.2], fov: 45 }),
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
-  replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [33.5, 11, 4.5], target: [35.4, 0, 0], fov: 38 }), // FIX6 PART7 top-down house,
-  cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [32.2, 4.2, 7.2], target: [35.5, 0.75, 0], fov: 40 }),
+  replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [32.9, 9.2, 6.4], target: [35.7, 0.1, -0.75], fov: 38 }), // FIX7 PART4 lower/north: citadel gate upper background, less red foreground
+  cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [31.4, 5.0, 8.4], target: [36.0, 0.65, -0.25], fov: 41.5 }), // FIX7 PART4 wider hero: trophy+winners+whole house, no cover
   house: Object.freeze({
     type: 'orthographic',
     pos: [SHEET.teeX, 12, 0.001],

@@ -435,7 +435,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   // Hall + arena detail before the first render (was after, forcing a
   // second render). Jumbotron score comes from this same state.
-  const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[s.shotName]) || s.hallId || 'da-lat';
+  const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'hoi-an' }[s.shotName]) || s.hallId || 'da-lat';
   const jumboScore = {
     hong: s.totals && Number.isFinite(s.totals.hong) ? s.totals.hong : null,
     bach: s.totals && Number.isFinite(s.totals.bach) ? s.totals.bach : null,

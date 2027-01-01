@@ -48,9 +48,20 @@ const HALL_ATMOSPHERES = Object.freeze({
     sun: Object.freeze({ color: '#FFDF9E', intensity: 2.5 }),
     accent: '#D4A238', iceTint: '#EEF6FC',
   }),
+  'hoi-an': Object.freeze({
+    id: 'hoi-an',
+    name: 'Hội An Lantern Sheet',
+    sky: '#FFC98A',
+    skyTop: '#FFD9A3',
+    skyBottom: '#FFF0D2',
+    fog: null,
+    hemisphere: Object.freeze({ sky: '#FFEFD2', ground: '#C79A5E', intensity: 1.18 }),
+    sun: Object.freeze({ color: '#FFDF9E', intensity: 2.5 }),
+    accent: '#E8B33C', iceTint: '#EEF6FC',
+  }),
   'cuu-long': Object.freeze({
     id: 'cuu-long',
-    name: 'Hội An · Cửu Long',
+    name: 'Cửu Long River Hall',
     sky: '#FFB36B',
     skyTop: '#FFB36B',
     skyBottom: '#FFE3B3',
@@ -65,7 +76,7 @@ const HALL_ALIASES = {
   dalat: 'da-lat', 'da_lat': 'da-lat', 'đà lạt': 'da-lat',
   hanoi: 'ha-noi', 'ha_noi': 'ha-noi', 'hà nội': 'ha-noi',
   'huế': 'hue',
-  hoian: 'cuu-long', 'hoi-an': 'cuu-long', 'hội an': 'cuu-long',
+  hoian: 'hoi-an', 'hội an': 'hoi-an',
   cuulong: 'cuu-long', 'cuu_long': 'cuu-long', 'cửu long': 'cuu-long',
 };
 
@@ -124,6 +135,7 @@ function paintBackdrop(ctx, w, h, hall) {
   if (hall.id === 'da-lat') paintDaLat(ctx, w, h);
   else if (hall.id === 'ha-noi') paintHaNoi(ctx, w, h);
   else if (hall.id === 'hue') paintHue(ctx, w, h);
+  else if (hall.id === 'hoi-an') paintHoiAn(ctx, w, h);
   else paintCuuLong(ctx, w, h);
 }
 
@@ -258,6 +270,40 @@ function paintHue(ctx, w, h) {
       ctx.lineTo(px + 6, wallTop + 12); ctx.closePath(); ctx.fill();
     }
     x += bw + 10;
+  }
+}
+
+/** Hội An old town: mustard shophouse walls, tiled roofs, lantern rows. */
+function paintHoiAn(ctx, w, h) {
+  const rand = seeded(20270116);
+  const sun = ctx.createRadialGradient(w * 0.72, h * 0.22, 6, w * 0.72, h * 0.22, h * 0.5);
+  sun.addColorStop(0, 'rgba(255,240,200,0.9)');
+  sun.addColorStop(1, 'rgba(255,240,200,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, w, h);
+  let x = -16;
+  while (x < w + 16) {
+    const bw = 92 + rand() * 74;
+    const wallTop = h * (0.46 + rand() * 0.12);
+    ctx.fillStyle = ['#E8B33C', '#DFA32E', '#F2C14E', '#E39A2D'][Math.floor(rand() * 4)];
+    ctx.fillRect(x, wallTop, bw, h - wallTop);
+    ctx.fillStyle = 'rgba(90,55,20,0.62)';
+    for (let wy = wallTop + 16; wy < h - 22; wy += 34) {
+      for (let wx = x + 12; wx < x + bw - 16; wx += 30) ctx.fillRect(wx, wy, 15, 21);
+    }
+    tiledRoof(ctx, x + bw / 2, wallTop - h * 0.13, bw * 1.16, h * 0.13, '#6E4A30');
+    x += bw + 5;
+  }
+  // Silk lantern strings across the old-town frontage.
+  for (const [ly, sag] of [[0.30, 0.05], [0.42, 0.04]]) {
+    for (let i = 0; i < 42; i++) {
+      const lx = (i + 0.5) * (w / 42);
+      const yy = h * (ly + Math.sin(i * 0.9) * sag);
+      ctx.fillStyle = ['#FF4B3E', '#FFC94A', '#1FA88B'][i % 3];
+      ctx.beginPath();
+      ctx.ellipse(lx, yy, 7, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -575,16 +621,15 @@ function buildHallFacade(hall) {
       ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
       for (let i = 0; i < 12; i++) pine(ctx, 16 + i * 20, h * 0.94, 90 + (i % 4) * 18, '#1A4233');
     });
-    for (const x of [21, 27, 33, 39, 44]) {
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.9),
+    // FIX7 PART4 pine-ridge mural band on the stands fascia below the
+    // slim crowd (far windows projected above the cover frame).
+    for (const x of [25, 29, 33, 37, 41]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.58),
         new THREE.MeshBasicMaterial({ map: glassTex || undefined, fog: false }));
-      win.position.set(x, 1.95, -6.88); win.name = 'dalat-window';
+      win.position.set(x, 0.55, -2.72); win.name = 'dalat-window';
       g.add(win);
-      g.add(boxMesh(3.6, 0.16, 0.12, frame, x, 2.96, -6.84));
-      g.add(boxMesh(3.6, 0.16, 0.12, frame, x, 0.34, -6.84));
-      g.add(boxMesh(0.14, 2.7, 0.12, frame, x - 1.76, 1.65, -6.84));
-      g.add(boxMesh(0.14, 2.7, 0.12, frame, x + 1.76, 1.65, -6.84));
-      g.add(boxMesh(0.09, 2.5, 0.1, frame, x, 1.65, -6.82));
+      g.add(boxMesh(3.9, 0.07, 0.08, frame, x, 0.87, -2.70));
+      g.add(boxMesh(3.9, 0.07, 0.08, frame, x, 0.23, -2.70));
     }
     // Wooden truss ceiling beam + diagonals.
     g.add(limbMesh(new THREE.Vector3(16, 3.25, -6.6), new THREE.Vector3(46, 3.25, -6.6), 0.11, frame));
@@ -777,19 +822,19 @@ function buildTrussConesFix2(hall) {
   g.name = 'truss-light-cones';
   const beam = hall.id === 'da-lat' ? stdMat('#6E4A2F', 0.8) : stdMat('#39424F', 0.4, { metalness: 0.55 });
   for (const x of [26, 44]) {
-    g.add(limbMesh(new THREE.Vector3(x, 4.1, -6.2), new THREE.Vector3(x, 4.1, 4.2), 0.08, beam));
-    g.add(limbMesh(new THREE.Vector3(x, 4.65, -6.2), new THREE.Vector3(x, 4.65, 4.2), 0.06, beam));
+    g.add(limbMesh(new THREE.Vector3(x, 5.0, -6.2), new THREE.Vector3(x, 5.0, 4.2), 0.08, beam));
+    g.add(limbMesh(new THREE.Vector3(x, 5.55, -6.2), new THREE.Vector3(x, 5.55, 4.2), 0.06, beam));
     for (let z = -6; z < 4; z += 1.7) {
-      g.add(limbMesh(new THREE.Vector3(x, 4.1, z), new THREE.Vector3(x, 4.65, z + 1.7), 0.03, beam));
+      g.add(limbMesh(new THREE.Vector3(x, 5.0, z), new THREE.Vector3(x, 5.55, z + 1.7), 0.03, beam));
     }
     for (const z of [-1.8, 1.6]) {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 0.34, 12), stdMat('#1B2432', 0.4));
-      lamp.position.set(x, 3.9, z); lamp.name = 'spotlight';
+      lamp.position.set(x, 4.8, z); lamp.name = 'spotlight';
       g.add(lamp);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.9, 24, 1, true),
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.8, 24, 1, true),
         new THREE.MeshBasicMaterial({ color: '#FFDF9E', transparent: true, opacity: 0.03,
           blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-      cone.position.set(x, 1.95, z * 0.7);
+      cone.position.set(x, 2.4, z * 0.7);
       cone.renderOrder = 3;
       cone.name = 'light-cone';
       g.add(cone);
@@ -986,11 +1031,19 @@ function buildHallAtmosphere(hallId, score) {
   // z=-8.2) + house end wall (x=44.9 facing down-sheet), bright and
   // clear of the ice in every camera rig.
   const landmarkSide = buildLandmark(hall);
-  landmarkSide.position.set(36, 0, -8.2);
+  // FIX7 PART4: side landmark scaled/placed per hall so its roofline
+  // sits in the visible band above the slim crowd (cover Đà Lạt pine
+  // ridge + chalet, replay Huế citadel gate) instead of above frame.
+  const sidePlace = { 'da-lat': [36.9, -2.9, 0.20], hue: [37.6, -4.45, 0.32],
+    'ha-noi': [36, -8.2, 1.0], 'hoi-an': [36, -4.6, 0.28] }[hall.id] || [36, -8.2, 1.0]; // da-lat chalet beside crowd, hue gate above crowd, hoi-an shophouse behind winners
+  landmarkSide.position.set(sidePlace[0], 0, sidePlace[1]);
+  landmarkSide.scale.setScalar(sidePlace[2]);
   const landmarkEnd = buildLandmark(hall);
   landmarkEnd.position.set(44.9, 0, 0);
   landmarkEnd.rotation.y = -Math.PI / 2;
-  landmarkEnd.scale.setScalar(0.84);
+  // FIX7 PART4: Hà Nội end pavilion larger so it reads clearly down
+  // the aim sheet once the forecast labels move to the bottom edge.
+  landmarkEnd.scale.setScalar(hall.id === 'ha-noi' ? 1.04 : hall.id === 'hoi-an' ? 0.9 : 0.84);
   g.add(landmarkSide, landmarkEnd);
   g.userData.landmarks = [landmarkSide, landmarkEnd];
   g.userData.ledTextures = led.userData.textures;

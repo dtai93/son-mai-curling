@@ -192,7 +192,7 @@ function buildCup(state) {
   // south-southwest. The podium base sits in front of / above the
   // near-board sightline, so no barrier covers the trophy base;
   // the old foreground board dressing is removed below.
-  const px = 33.55; const pz = 1.0; // clear of the map panel, base above the near-board sightline
+  const px = 33.08; const pz = 1.72; // FIX7 PART4 south-west of house: trophy stays hero-size, whole house+stones clear to its east
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
     podium: { x: px, z: pz },
     finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [1, 2] },
@@ -233,7 +233,7 @@ function buildCup(state) {
   trophy.scale.setScalar(1.0);
   trophy.position.set(px, 0.56, pz);
   group.add(trophy);
-  const yawToCamera = Math.atan2(32.2 - px, 7.2 - pz);
+  const yawToCamera = Math.atan2(31.4 - px, 8.4 - pz);
   // FIX5 item 2: plaque a touch wider/taller and stepped forward so
   // its whole face (left end included) clears the podium boxes and
   // gold trim that hid the second line; camera/trophy unchanged.
@@ -512,10 +512,12 @@ function buildAim(state) {
   // (z >= 5.8) and below the House Cam PiP in the aim framing.
   const neighbour = new THREE.Group();
   neighbour.name = 'neighbour-sheet-practice';
-  neighbour.add(practiceFigure(11.2, 6.3, -Math.PI / 2.3, '#D7263D', 'sweep'));
-  neighbour.add(practiceFigure(12.6, 7.9, -Math.PI / 1.8, '#D7263D', 'sweep'));
-  neighbour.add(practiceFigure(16.8, 6.6, Math.PI, '#1FA88B', 'point'));
-  neighbour.add(practiceFigure(14.6, 8.6, -Math.PI / 2, '#2B2F36', 'stand')); // coach
+  // FIX7 PART4: neighbour group shifted down-sheet/south so no
+  // figure sits under the House Cam or cropped at the right edge.
+  neighbour.add(practiceFigure(13.4, 6.6, -Math.PI / 2.3, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(14.8, 8.1, -Math.PI / 1.8, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(18.6, 6.9, Math.PI, '#1FA88B', 'point'));
+  neighbour.add(practiceFigure(16.6, 8.8, -Math.PI / 2, '#2B2F36', 'stand')); // coach
   neighbour.add(practiceStone(11.9, 7.05, '#D7263D'));
   neighbour.add(practiceStone(15.9, 7.3, '#1FA88B'));
   neighbour.add(practiceStone(17.6, 7.6, '#D7263D'));
@@ -746,21 +748,20 @@ function drawShotStagingHud(g, state, project) {
     // Carlo %), leader line to the oval; no top forecast panel.
     const fc = state.landingForecast || {};
     const pct = fc.inHousePct != null ? fc.inHousePct : 98;
-    const label = `${pct}% IN HOUSE`;
-    const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
-    const anchor = project ? project(mean.x, 0.05, mean.y) : { x: 720, y: 280 };
-    // Tag sits left of and just above the oval (FIX3 item 4, round3:
-    // was on the right, away from the landing zone it labels), clear
-    // of the cone spine/sheet centre, leader to the oval centre.
-    const lx = Math.max(430, Math.min(760, anchor.x - 222));
-    const ly = Math.max(110, anchor.y - 64);
-    g.strokeStyle = 'rgba(255,243,207,0.95)';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(lx + 188, ly + 40); g.lineTo(anchor.x, anchor.y); g.stroke();
-    panel(g, lx, ly, 196, 44, 0.95);
-    text(g, label, lx + 98, ly + 23, 24);
-    addRect('forecast-tag', lx, ly, 196, 44);
-    out.tags.push({ text: label, x: lx, y: ly, w: 196, h: 44 });
+    // FIX7 PART4: ONE compact pill near the left controls/bottom
+    // edge carrying both forecast numbers, so the Hà Nội pavilion
+    // down-sheet is fully visible (was two stacked centre labels).
+    const plans = state.planOutcomes || [];
+    const sel = plans.find((plan) => plan.selected) || plans[0] || {};
+    const detail = sel.stopCm != null && sel.lying != null
+      ? `${sel.stopCm}cm · lying ${sel.lying}` : '';
+    const label = detail ? `${pct}% IN HOUSE · ${detail}` : `${pct}% IN HOUSE`;
+    void project;
+    const lx = 232; const ly = 712; const lw = 312; const lh = 40;
+    panel(g, lx, ly, lw, lh, 0.95);
+    text(g, label, lx + lw / 2, ly + lh / 2 + 1, 21);
+    addRect('forecast-tag', lx, ly, lw, lh);
+    out.tags.push({ text: label, x: lx, y: ly, w: lw, h: lh });
   }
   return out;
 }
