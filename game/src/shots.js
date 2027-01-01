@@ -294,16 +294,20 @@ function buildSweep(state) {
   // curving around its upper side into the house. The gold swept /
   // white unswept lines diverge by ~0.46 m at the delivery stone.
   // House ring stones all clear the swept line; centres stay at
-  // least a stone-diameter apart on screen.
+  // least a stone-diameter apart on screen. FIX5 item 1: the three
+  // counting stones sit at distinct radii (1.22 / 1.29 / 1.34 m from
+  // the tee, same angles as the old 1.35 m ring) so the House Cam
+  // footer reads three different ascending distances (93 / 100 /
+  // 105 cm) matching badges 1/2/3, instead of 106 cm three times.
   const guardX = 33.40;
   const resting = [
-    rest(1, 'hong', 37.37, 0, 0.4),
-    rest(2, 'bach', 36.923, 1.003, 0.2),
+    rest(1, 'hong', 37.36, 0, 0.4),
+    rest(2, 'bach', 36.836, 0.907, 0.2),
     rest(3, 'hong', 35.879, 1.343, -0.5),
     rest(4, 'bach', 34.928, -0.794, 0.6),
     rest(5, 'hong', 35.879, -1.343, 0.3),
     rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
-    rest(8, 'bach', 36.923, -1.003, -0.4),
+    rest(8, 'bach', 36.883, -0.959, -0.4),
   ];
   // Delivery freezes at x 32.85 on the knot (see lanes below),
   // 0.55 m short of the guard, both sweepers bracketing it clear of

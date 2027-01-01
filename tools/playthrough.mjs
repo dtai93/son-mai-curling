@@ -13,6 +13,7 @@ import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../gam
 import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
 import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { drawHouseCamOverlay } from '../game/src/house-cam-measures-cm-distances.js';
 import { mulberry32 } from '../game/src/random.js';
 import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
@@ -70,6 +71,7 @@ import {
 assertInlayIce();
 assertJuiceCommentary();
 assertShotScenes();
+assertHouseCamFooter();
 assertWeightMeterShotWheel();
 assertSkipAbilityCards();
 assertIceReportHallWeather();
@@ -80,6 +82,39 @@ assertSkinsHotseat();
 assertTrial8KnotRide();
 assertTourTetSignatures();
 
+
+/**
+ * FIX5 item 1: House Cam footer distances. Three stones at known
+ * radii must list three distinct ascending cm values in badge order
+ * (1 = closest), and every staged shot footer (cover/aim/replay)
+ * must do the same instead of repeating one number.
+ */
+function assertHouseCamFooter() {
+  const known = [
+    { id: 13, team: 'hong', x: SHEET.teeX - 1.3, y: 0, r: SHEET.stoneR, alive: true },
+    { id: 11, team: 'hong', x: SHEET.teeX + 0.5, y: 0, r: SHEET.stoneR, alive: true },
+    { id: 12, team: 'bach', x: SHEET.teeX, y: 0.9, r: SHEET.stoneR, alive: true },
+  ];
+  const pip = drawHouseCamOverlay(null, known);
+  const want = 'SHOT ROCK 21 cm \u00b7 #2 61 cm \u00b7 #3 101 cm';
+  if (pip.summary !== want) {
+    throw new Error(`house cam footer "${pip.summary}" want "${want}"`);
+  }
+  const numbered = pip.tactical.stones.filter((st) => st.number != null);
+  if (JSON.stringify(numbered.map((st) => [st.number, st.id, st.cm]))
+    !== JSON.stringify([[1, 11, 21], [2, 12, 61], [3, 13, 101]])) {
+    throw new Error(`house cam badges ${JSON.stringify(numbered)} want 1/2/3 = ids 11/12/13 at 21/61/101 cm`);
+  }
+  for (const shot of ['cover', 'aim', 'replay']) {
+    const summary = drawHouseCamOverlay(null, buildShotScene(shot, 1).stones).summary;
+    const cms = [...summary.matchAll(/(\d+) cm/g)].map((m) => Number(m[1]));
+    const distinctAscending = cms.length >= 2
+      && cms.every((cm, i) => i === 0 || cm > cms[i - 1]);
+    if (!distinctAscending) {
+      throw new Error(`${shot} house cam footer "${summary}" want distinct ascending cm values`);
+    }
+  }
+}
 
 /**
  * FIX2 F1: weight meter zones + held needle, eight-call shot wheel
