@@ -1,4 +1,4 @@
-/** Clean 3D HUD overlay (3D FIX2 C): broadcast score bug (two team colour blocks, big score digits, end + hammer) in a slim top bar, cover story banner, ONE-row call strip (three plans name + big %, KHÓI read, small win graph) above the hint bar, two-chip swept/inlay legend (8 px gap, icon swatches) or one-row replay legend, replay commentator bubble and one-row hint bar. Top bar 48 + call strip 52 + hint bar 44 = 144 px = 18% of the 800 px frame. FIX3: no per-end ENDS row in the House Cam (the score bug already shows the score); the PiP keeps the house view plus its one cm caption line. Minimum text 14 px. No right-hand column below the House Cam PiP, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
+/** Clean 3D HUD overlay: broadcast score bug (two team colour blocks, score digits, 6 px momentum bar under the team names and the per-end score row, all inside the 48 px top bar), cover story banner, call strip (three plans name + big % + real detail line + forecast line, KHÓI read, win graph) above the hint bar, two-chip swept/inlay legend with the words XÀ CỪ +GLIDE · VỎ TRỨNG +CURL (8 px gap) or one-row replay legend, replay commentator bubble and one-row hint bar. FIX4 items 0/1/5/5b restore the 193edd3 information density: House Cam is the 330x240 tactical view (house-cam-measures-cm-distances.js, plans handed over via setHouseCamPlans), the strip is 80 px at alpha 0.75 and the hint bar 36 px so opaque UI excluding the House Cam stays <= 26% of frame. No right-hand column below the House Cam, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
 import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
@@ -25,7 +25,7 @@ export const HUD_LAYOUT = Object.freeze({
   // detail line, forecast line), alpha 0.75 so the taller strip plus
   // the 36 px hint bar keeps opaque UI excl. House Cam <= 26%.
   callCard: Object.freeze({ x: 8, y: 676, w: 1264, h: 80, alpha: 0.75 }),
-  legend: Object.freeze({ x: 12, w: 308, wInlays: 612, wReplay: 472, h: 36, hInlays: 36, hReplay: 30, bottomGap: 8, chipGap: 8 }),
+  legend: Object.freeze({ x: 12, w: 308, wInlays: 700, wReplay: 472, h: 36, hInlays: 36, hReplay: 30, bottomGap: 8, chipGap: 8 }),
   bubble: Object.freeze({ x: 12, y: 64, w: 268, h: 80 }),
   // FIX2 F2/G: two skip ability cards side by side top-left on the
   // aim decision only, each 150x86 (<=150x90). x 12..320, y 56..142:
@@ -978,6 +978,17 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(aimDetailRect);
   }
 
+  // FIX4 item 5b: per-end score row inside the score bug, under the
+  // momentum bar: "END 8 · TIED 5–5 · 2–0 0–1 0–2 1–0 0–2 1–0 1–0".
+  const perEndText = (() => {
+    const diff = totals.hong - totals.bach;
+    const head = diff === 0 ? `END ${end} · TIED ${totals.hong}–${totals.bach}`
+      : `END ${end} · ${diff > 0 ? 'HỒNG' : 'BẠCH'} +${Math.abs(diff)}`;
+    const scores = (rows || []).filter(Boolean)
+      .map((r) => `${r.hong}–${r.bach}`).join(' ');
+    return scores ? `${head} · ${scores}` : head;
+  })();
+
   const stripTop = callRect ? callRect.y : HUD_LAYOUT.hintBar.y;
   let legendRect = null;
   let legendChips = null;
@@ -995,9 +1006,11 @@ function drawHud3D(g, state = {}, opts = {}) {
       chipA = Math.ceil(116 + g.measureText('SWEPT').width
         + g.measureText('UNSWEPT').width);
       if (hasInlays) {
-        setFont(g, 18, 800);
-        chipB = Math.ceil(104 + g.measureText('+GLIDE').width
-          + g.measureText('+CURL').width);
+        // FIX4 item 5b: the inlay legend carries its words again,
+        // XÀ CỪ +GLIDE · VỎ TRỨNG +CURL, measured into the chip.
+        setFont(g, 16, 800);
+        chipB = Math.ceil(104 + g.measureText('XÀ CỪ +GLIDE').width
+          + g.measureText('VỎ TRỨNG +CURL').width);
       }
     } else if (!isReplay && hasInlays) {
       chipB = HUD_LAYOUT.legend.wInlays - HUD_LAYOUT.legend.w
@@ -1119,6 +1132,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       forecast: plan.forecast, selected: plan.selected,
     })),
     plansSimulated: !!plans.simulated,
+    perEnd: isCup ? null : perEndText,
     aimCallDetail: aimDetailRect
       ? { detail: aimDetailRect.label, rect: { x: aimDetailRect.x, y: aimDetailRect.y, w: aimDetailRect.w, h: aimDetailRect.h } }
       : null,
@@ -1170,10 +1184,11 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
 
     const hammerBach = String(state.hammer || 'hong').toLowerCase().startsWith('b');
-    // Centred bug x 400..880: team blocks + digits (y 3..24) with
-    // the 6 px momentum bar under the team names (y 27..33, FIX4
-    // item 5). A gold dot marks the hammer team; END pill sits
-    // right of the bug.
+    // Centred bug x 400..880, three stacked rows inside the top bar:
+    // team blocks + digits (y 3..24), the 6 px momentum bar under the
+    // team names (y 27..33, FIX4 item 5), then the per-end score row
+    // (baseline 45, FIX4 item 5b). A gold dot marks the hammer team;
+    // END pill sits right of the bug.
     roundRectPath(g, 400, 3, 238, 21, 7);
     g.fillStyle = '#C81E3A';
     g.fill();
@@ -1223,6 +1238,8 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = 'rgba(242,209,107,0.85)';
       g.strokeRect(mr.x - 0.5, mr.y - 0.5, mr.w + 1, mr.h + 1);
     }
+    // FIX4 item 5b per-end score row, centred under the momentum bar.
+    text(g, perEndText, 640, 45, 14, C.ivory, 'center', 700, 464);
     }
 
     // The tactical House Cam PiP (drawn by
@@ -1346,11 +1363,12 @@ function drawHud3D(g, state = {}, opts = {}) {
       });
     }
 
-    // --- Legend: two chips with an 8 px gap (FIX3 item 2), or the
-    // single replay legend. Icons, not sentences: gold line = SWEPT,
-    // dashed white = UNSWEPT, pearl tile = +GLIDE, crackle tile =
-    // +CURL. Every label is measured into its chip width above, so
-    // text never touches the next swatch, chip or label.
+    // --- Legend: two chips with an 8 px gap, or the single replay
+    // legend. Gold line = SWEPT, dashed white = UNSWEPT, pearl tile
+    // = XÀ CỪ +GLIDE, crackle tile = VỎ TRỨNG +CURL (FIX4 item 5b:
+    // the words are back, not only icons). Every label is measured
+    // into its chip width above, so text never touches the next
+    // swatch, chip or label.
     if (legendRect) {
       const chipPath = (r) => {
         roundRectPath(g, r.x, r.y, r.w, r.h, 8);
@@ -1417,9 +1435,10 @@ function drawHud3D(g, state = {}, opts = {}) {
           g.lineWidth = 2;
           g.strokeStyle = C.gold;
           g.stroke();
-          const glideW = text(g, '+GLIDE', chipB.x + 44, ly, 18,
+          const glideW = text(g, 'XÀ CỪ +GLIDE', chipB.x + 44, ly, 16,
             C.goldBright, 'left', 800);
-          // Eggshell crackle tile = +CURL, 16 px clear of +GLIDE.
+          // Eggshell crackle tile = VỎ TRỨNG +CURL, 16 px clear of
+          // the XÀ CỪ +GLIDE words.
           const crackCx = chipB.x + 44 + glideW + 16 + 12;
           g.beginPath();
           g.ellipse(crackCx, y + 18, 12, 8, 0.35, 0, Math.PI * 2);
@@ -1437,7 +1456,7 @@ function drawHud3D(g, state = {}, opts = {}) {
           g.lineTo(crackCx + 5, y + 15);
           g.lineTo(crackCx + 8, y + 21);
           g.stroke();
-          text(g, '+CURL', crackCx + 20, ly, 18, C.goldBright, 'left', 800);
+          text(g, 'VỎ TRỨNG +CURL', crackCx + 20, ly, 16, C.goldBright, 'left', 800);
         }
       }
     }
