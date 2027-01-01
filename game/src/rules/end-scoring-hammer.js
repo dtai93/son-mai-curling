@@ -1,4 +1,8 @@
-/** End scoring and the hammer: who scores, how many, who holds last stone. */
+/** End scoring and the hammer: who scores, how many, who holds last stone.
+ * The team that scores gives the hammer away. A blank end keeps it.
+ * A steal (the team without the hammer scores) therefore leaves it
+ * with the team that already held it. That team throws the last stone.
+ */
 const SHEET = {
   hogX: 29.62,
   teeX: 36.02,
@@ -9,6 +13,28 @@ const SHEET = {
 export function nextHammer(hammer, result) {
   if (!result || result.blank || !result.team) return hammer;
   return result.team === 'hong' ? 'bach' : 'hong';
+}
+
+/** Walk completed ends. Each returned row records who held the hammer
+ * DURING that end. The returned `hammer` is who holds it next.
+ * `opening` is the hammer in end 1. Only one team can score an end.
+ */
+export function applyHammerHistory(opening, rows) {
+  let hammer = opening === 'hong' ? 'hong' : 'bach';
+  const played = [];
+  const list = rows || [];
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i] || {};
+    const during = hammer;
+    const hong = row.hong || 0;
+    const bach = row.bach || 0;
+    const blank = !!row.blank || (hong === 0 && bach === 0);
+    const team = blank ? null : (hong > 0 ? 'hong' : 'bach');
+    const points = team ? (team === 'hong' ? hong : bach) : 0;
+    played.push({ hong, bach, blank, hammer: during });
+    hammer = nextHammer(during, { team, points, blank });
+  }
+  return { rows: played, hammer };
 }
 
 export function formatHammerEv(value) {

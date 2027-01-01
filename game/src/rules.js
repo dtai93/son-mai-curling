@@ -117,6 +117,7 @@ export function advanceEndAndHammer(state, result) {
   const row = { hong: 0, bach: 0, blank: !result || result.blank || !result.team, hammer: state.hammer };
   if (!row.blank) row[result.team] = result.points;
   state.endScores[state.end - 1] = row;
+  // Scorer gives the hammer up. Blank and steal keep it. See nextHammer.
   if (!row.blank) state.hammer = nextHammer(state.hammer, result);
   state.totals = totalsOf(state.endScores);
   state.end += 1;

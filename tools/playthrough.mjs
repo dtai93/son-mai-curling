@@ -86,20 +86,21 @@ assertTrial8KnotRide();
 assertTourTetSignatures();
 
 
-/** FIX7 PART1: cover decision must actually decide. Tied 5-5,
- * End 8, last stone: no sweep leaves BACH ahead, sweeping hard
- * saves/wins for HONG, both from computeSweepDecisionSplit on
- * the staged cover state (unchanged physics, no faked labels). */
+/** FIX7 PART1 + stage 2C: cover decision must actually decide. Tied 5-5,
+ * End 8, Bạch has the hammer and throws last. No sweep lets Hồng steal,
+ * sweeping hard scores for Bạch. Same rests as the searched shot;
+ * team labels follow the hammer rule. */
 function assertCoverSweepSave() {
   const cover = buildShotScene('cover', 1);
   if (cover.end !== 8 || cover.totals.hong !== 5 || cover.totals.bach !== 5
-    || !cover.lastStone || cover.stonesThrown !== 15)
-    throw new Error(`cover staging end=${cover.end} totals=${JSON.stringify(cover.totals)} last=${cover.lastStone} thrown=${cover.stonesThrown}`);
+    || !cover.lastStone || cover.stonesThrown !== 15
+    || cover.hammer !== 'bach' || cover.thrower !== 'bach')
+    throw new Error(`cover staging end=${cover.end} totals=${JSON.stringify(cover.totals)} last=${cover.lastStone} thrown=${cover.stonesThrown} hammer=${cover.hammer} thrower=${cover.thrower}`);
   const split = computeSweepDecisionSplit(cover, null);
   const label = sweepDecisionLabel(split);
   if (!split || split.isSweepSave !== true || !split.isLastStone
     || label.noSweep === label.sweep
-    || split.unsweptOutcome.team !== 'bach' || split.sweptOutcome.team !== 'hong')
+    || split.unsweptOutcome.team !== 'hong' || split.sweptOutcome.team !== 'bach')
     throw new Error(`cover sweep decision ${JSON.stringify({ label, dry: split && split.unsweptOutcome, wet: split && split.sweptOutcome })}`);
   console.log('COVER_SWEEP_SAVE_OK', JSON.stringify({
     noSweep: label.noSweep, sweep: label.sweep, delta: label.delta,
@@ -505,7 +506,7 @@ function assertMomentumCrowdRoar() {
   if (!(replay.momentum.value > 18 && rcReplay.standing >= 0.55
     && rcReplay.flags > 0.4 && rcReplay.phones > 0.35 && rcReplay.flash > 0.6))
     throw new Error(`replay crowd ${JSON.stringify({ m: replay.momentum, rcReplay })}`);
-  if (!(cover.momentum.value > 18 && cover.momentum.leader === 'hong'
+  if (!(cover.momentum.value < -18 && cover.momentum.leader === 'bach'
     && rcCover.standing <= 0.14 && rcCover.excitement > 0.5))
     throw new Error(`cover momentum ${JSON.stringify({ m: cover.momentum, rcCover })}`);
   // Bar geometry: thin, inside the score bug (x400..880 y5..43).
@@ -513,7 +514,7 @@ function assertMomentumCrowdRoar() {
   if (!(MOMENTUM_BAR_RECT.h <= 6 && MOMENTUM_BAR_RECT.x >= 400
     && MOMENTUM_BAR_RECT.x + MOMENTUM_BAR_RECT.w <= 880
     && MOMENTUM_BAR_RECT.y >= 5 && MOMENTUM_BAR_RECT.y + MOMENTUM_BAR_RECT.h <= 43
-    && bar.fill > 0.15 && bar.leader === 'hong'))
+    && bar.fill > 0.15 && bar.leader === 'bach'))
     throw new Error(`momentum bar ${JSON.stringify(bar)}`);
   // Roar: mock WebAudio records real nodes/envelopes; locked = silent.
   if (playCrowdRoar(0.9) !== 0) throw new Error('roar played while audio locked');
@@ -730,7 +731,7 @@ function assertLiXiShopDaily() {
   // Staged cup: wallet earned over 5 stage wins, 3 items bought+equipped.
   const cup = buildShotScene('cup', 1);
   const summary = shopSummary(cup);
-  if (summary.earned !== 1405 || summary.spent !== 540 || summary.balance !== 925
+  if (summary.earned !== 1315 || summary.spent !== 540 || summary.balance !== 835
     || summary.owned.length !== 6
     || summary.equipped.broom !== 'jade'
     || summary.equipped.jacket !== 'jade-green'
@@ -1035,7 +1036,7 @@ function assertTourTetSignatures() {
   }
   const scene = buildShotScene('cup', 1);
   const sum = tourSummary(scene);
-  if (sum.starsTotal !== 14 || sum.unlocks !== 9 || sum.feats !== 12) {
+  if (sum.starsTotal !== 14 || sum.unlocks !== 8 || sum.feats !== 12) {
     throw new Error(`tour summary ${JSON.stringify(sum)}`);
   }
   // Signature shots: a mid-end state with stones to freeze/raise/tick.

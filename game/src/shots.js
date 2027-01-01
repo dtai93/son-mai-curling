@@ -9,6 +9,7 @@ import { seedLane } from './lacquer-lanes-remember-every-path.js';
 import { releaseVelocity, stepWorld, predictShotTrajectory, stepStoneMotion } from './physics-sim.js';
 import { mulberry32 } from './random.js';
 import { scoreEnd } from './rules.js';
+import { applyHammerHistory } from './rules/end-scoring-hammer.js';
 import { analyzePlayerHabits, chooseAiShot } from './khoi-ai-reads-your-habits.js';
 import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
@@ -117,6 +118,31 @@ function hallArt(state, id, badge) {
   state.hallBadge = badge;
 }
 
+/** One match for all four screenshots. Opening hammer is Bạch.
+ * Ends: H2 steal, B1, blank, B2 steal, H2, B2, H1.
+ * After end 7 (Hồng scored) the end-8 hammer is Bạch, who throws last.
+ * Sweep hard lets that hammer team score; the cup is that result.
+ */
+const MATCH_SCORE_ROWS = [
+  { hong: 2, bach: 0 },
+  { hong: 0, bach: 1 },
+  { hong: 0, bach: 0, blank: true },
+  { hong: 0, bach: 2 },
+  { hong: 2, bach: 0 },
+  { hong: 0, bach: 2 },
+  { hong: 1, bach: 0 },
+];
+
+function matchEnds(throughEnd) {
+  const applied = applyHammerHistory('bach', MATCH_SCORE_ROWS.slice(0, throughEnd));
+  const totals = { hong: 0, bach: 0 };
+  for (let i = 0; i < applied.rows.length; i++) {
+    totals.hong += applied.rows[i].hong;
+    totals.bach += applied.rows[i].bach;
+  }
+  return { rows: applied.rows, hammer: applied.hammer, totals };
+}
+
 export function buildShotScene(name, seed) {
   const map = { sweep: 'cover', cover: 'cover', takeout: 'replay', replay: 'replay', summary: 'cup', cup: 'cup', aim: 'aim' };
   const scene = map[name] || 'aim';
@@ -132,17 +158,14 @@ export function buildShotScene(name, seed) {
 }
 
 function buildAim(state) {
+  const prior = matchEnds(5);
   state.phase = 'aim';
   state.end = 6;
-  state.endScores = [
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
-    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 1, blank: false, hammer: 'bach' },
-  ];
-  state.totals = { hong: 4, bach: 3 };
-  state.hammer = 'bach';
+  state.endScores = prior.rows;
+  state.totals = prior.totals;
+  // End 5 Hồng scored, so Bạch holds the hammer. Stone 7 is the
+  // non-hammer team's throw: Hồng, without last stone.
+  state.hammer = prior.hammer;
   state.thrower = 'hong';
   state.stonesThrown = 6;
   state.nextId = 8;
@@ -257,20 +280,14 @@ function buildAim(state) {
 }
 
 function buildSweep(state) {
+  const prior = matchEnds(7);
   state.phase = 'slide';
   state.end = 8;
-  state.endScores = [
-    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
-  ];
-  state.totals = { hong: 5, bach: 5 };
-  state.hammer = 'hong';
-  state.thrower = 'hong';
+  state.endScores = prior.rows;
+  state.totals = prior.totals;
+  // End 7 Hồng scored, so Bạch holds the hammer and throws last.
+  state.hammer = prior.hammer;
+  state.thrower = prior.hammer;
   state.lastStone = true;
   state.stonesThrown = 15;
   state.callId = 'come';
@@ -278,13 +295,12 @@ function buildSweep(state) {
   // physics (deterministic sweep over resting positions, freeze
   // point, aim, weight and spin; guard-on-the-dry-line stagings
   // never produced a save, the dry stone deflects off the guard
-  // and scores anyway). Tied 5-5, End 8, last stone: BACH shot
-  // rock lies 84 cm from the tee. The delivery freezes at
-  // (32.83, -0.07) riding toward the house under the guard at
-  // (33.50, 0.51). computeSweepDecisionSplit on this exact state:
-  // NO SWEEP rest (35.05, -0.38) 104 cm, BACH LIES 1 and wins
-  // 5-6; SWEEP HARD rest (35.49, -0.36) 64 cm, HONG LIES 1 and
-  // wins 6-5 (+45 cm carry, +1 cm curl, isSweepSave). Both
+  // and scores anyway). Tied 5-5, End 8, Bạch holds the hammer.
+  // The same searched rests, with team labels swapped so the
+  // hammer team throws: no sweep Hồng lies 1 (6-5), sweep hard
+  // Bạch lies 1 (5-6). Paths are unchanged (team is not a force).
+  // The delivery freezes at (32.83, -0.07) under the guard at
+  // (33.50, 0.51). Both
   // decision paths clear every resting stone by >= 0.62 m
   // centre-to-centre, so neither outcome is a collision fluke.
   // House Cam badges read 84 / 110 / 127 cm, distinct ascending.
@@ -295,17 +311,17 @@ function buildSweep(state) {
   const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.0, weight: 0.286, spin: -1, sweep: 0.3 });
   const guardX = 33.50;
   const resting = [
-    rest(2, 'bach', 35.735, 0.789, 0.2),
-    rest(1, 'hong', 36.905, -0.647, 0.4),
-    rest(8, 'bach', 35.522, -1.172, -0.4),
-    rest(3, 'hong', 36.918, 0.911, -0.5),
-    rest(4, 'bach', 34.611, 0.437, 0.6),
-    rest(5, 'hong', 36.356, -1.475, 0.3),
-    rest(6, 'bach', guardX, 0.51, 0.2),
+    rest(2, 'hong', 35.735, 0.789, 0.2),
+    rest(1, 'bach', 36.905, -0.647, 0.4),
+    rest(8, 'hong', 35.522, -1.172, -0.4),
+    rest(3, 'bach', 36.918, 0.911, -0.5),
+    rest(4, 'hong', 34.611, 0.437, 0.6),
+    rest(5, 'bach', 36.356, -1.475, 0.3),
+    rest(6, 'hong', guardX, 0.51, 0.2),
   ];
   // Delivery freezes at x 32.82, short of the guard, both
   // sweepers bracketing it clear of the guard and the house edge.
-  const ride = rideSwept(resting, 1.0, 0.286, -1, 0.3, 32.82);
+  const ride = rideSwept(resting, 1.0, 0.286, -1, 0.3, 32.82, 'bach');
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call
@@ -347,7 +363,7 @@ function buildSweep(state) {
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
-    thrower: 'bach',
+    thrower: 'hong',
     personality: 'khoi',
     stones: resting.map((stone) => ({ ...stone, vx: 0, vy: 0, moving: false })),
     stonesThrown: 14,
@@ -390,23 +406,19 @@ function buildSweep(state) {
   hallArt(state, 'da-lat', 'Đà Lạt');
   // F4: tied 5-5, last stone riding the knot, sweep saves the cup: the
   // needle swings Hong and the thin bar inside the score bug shows it.
-  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 64, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
+  applyShotToMomentum(state, { team: 'bach', grade: 'A', bestCm: 64, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
   panelState(state, true);
 }
 
 function buildTakeout(state) {
+  const prior = matchEnds(6);
   state.phase = 'slide';
   state.end = 7;
-  state.endScores = [
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
-    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 2, blank: false, hammer: 'hong' },
-  ];
-  state.totals = { hong: 4, bach: 5 };
-  state.hammer = 'bach';
+  state.endScores = prior.rows;
+  state.totals = prior.totals;
+  // End 6 Bạch scored, so Hồng holds the hammer for end 7 and
+  // this double is Hồng's stone.
+  state.hammer = prior.hammer;
   state.thrower = 'hong';
   state.stonesThrown = 10;
   state.callId = 'double';
@@ -619,15 +631,23 @@ function buildSummary(state) {
   // Tết Cup 2027 played through the real bracket: five stage wins
   // along the tour route, lì xì envelopes opening as stages fall.
   state.cup = createLacquerCup(state.seed);
-  const stageScores = [[7, 4], [6, 5], [7, 3], [6, 4], [6, 5]];
+  // Four stage wins, then the Hội An final is the cover's sweep-hard
+  // end: Bạch held the hammer and scored, 5-6.
+  const stageScores = [
+    { winner: 'hong', hong: 7, bach: 4 },
+    { winner: 'hong', hong: 6, bach: 5 },
+    { winner: 'hong', hong: 7, bach: 3 },
+    { winner: 'hong', hong: 6, bach: 4 },
+    { winner: 'bach', hong: 5, bach: 6 },
+  ];
   // FIX2 F6: the staged wallet is earned through the real reward
-  // formula for each stage win, then spent on real shop items that
-  // are equipped on the celebrating team / stones in this shot.
+  // formula for each stage, then spent on real shop items.
   ensureShop(state);
-  for (const [hong, bach] of stageScores) {
+  for (let i = 0; i < stageScores.length; i++) {
+    const stage = stageScores[i];
     state.liXiRewarded = false;
-    awardMatchReward(state, { winner: 'hong', hong, bach });
-    recordMatchResult(state.cup, { winner: 'hong', hong, bach });
+    awardMatchReward(state, stage);
+    recordMatchResult(state.cup, stage);
   }
   buyOrEquip(state, 'broom-jade');
   buyOrEquip(state, 'jacket-jade-green');
@@ -654,30 +674,32 @@ function buildSummary(state) {
   state.phase = 'over';
   state.matchFinal = true;
   state.end = 8;
-  state.endScores = [
-    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-  ];
-  state.totals = { hong: 6, bach: 5 };
-  state.hammer = 'bach';
-  state.thrower = 'bach';
+  const prior = matchEnds(7);
+  state.endScores = prior.rows;
+  state.hammer = prior.hammer;
+  state.thrower = prior.hammer;
   state.stonesThrown = 16;
   state.measure = false;
   state.stones = [
-    rest(1, 'hong', SHEET.teeX, 0.14, 0.2),
-    rest(2, 'bach', 36.38, -0.46, -0.5),
-    rest(3, 'hong', 35.35, 0.88, 0.8),
-    rest(4, 'bach', 35.2, -0.78, 0.35),
-    rest(5, 'bach', 36.78, 0.62, -0.9),
-    rest(6, 'hong', 34.85, -1.25, 0.4),
+    rest(1, 'bach', SHEET.teeX, 0.14, 0.2),
+    rest(2, 'hong', 36.38, -0.46, -0.5),
+    rest(3, 'bach', 35.35, 0.88, 0.8),
+    rest(4, 'hong', 35.2, -0.78, 0.35),
+    rest(5, 'hong', 36.78, 0.62, -0.9),
+    rest(6, 'bach', 34.85, -1.25, 0.4),
   ];
   state.summary = scoreEnd(state.stones);
+  const finalRow = {
+    hong: state.summary.team === 'hong' ? state.summary.points : 0,
+    bach: state.summary.team === 'bach' ? state.summary.points : 0,
+    blank: !state.summary.team,
+    hammer: prior.hammer,
+  };
+  state.endScores = prior.rows.concat([finalRow]);
+  state.totals = {
+    hong: prior.totals.hong + finalRow.hong,
+    bach: prior.totals.bach + finalRow.bach,
+  };
   state.lanes = [
     seeded(41, 'hong', bend(31.2, 0.2, 35.6, 0.1, 0.35), 1, 0.92),
     seeded(42, 'bach', bend(31.4, -0.7, 35.2, -0.4, 0.2), 2, 0.72),
@@ -692,8 +714,8 @@ function buildSummary(state) {
     bestMeters: 0.14,
     bestCall: 'come-around',
   };
-  applyShotToMomentum(state, { team: 'hong', grade: 'S', bestCm: 14, lying: true, end: 8, stonesThrown: 16, lastStone: true, scoreDiff: 1 });
-  state.message = 'Hồng Hạc wins the Tết Cup 2027 at Hội An.';
+  applyShotToMomentum(state, { team: 'bach', grade: 'S', bestCm: 14, lying: true, end: 8, stonesThrown: 16, lastStone: true, scoreDiff: 1 });
+  state.message = 'Bạch Ngọc wins the Tết Cup 2027 at Hội An.';
   state.broomPhase = 0.4;
 }
 
@@ -789,11 +811,12 @@ function yOnPath(points, x) {
   return 0;
 }
 
-function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
+function rideSwept(resting, aimY, weight, spin, sweep, stopX, team) {
+  const side = team === 'bach' ? 'bach' : 'hong';
   const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
   const delivery = {
     id: 99,
-    team: 'hong',
+    team: side,
     x: SHEET.hackX,
     y: 0,
     vx: vel.vx,
@@ -808,7 +831,7 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX) {
   };
   const stones = resting.map((stone) => ({ ...stone }));
   stones.push(delivery);
-  const trail = { points: [], team: 'hong', alpha: 1, fresh: true };
+  const trail = { points: [], team: side, alpha: 1, fresh: true };
   const dt = 1 / 40;
   let hogSweep = 0;
   let yHog = null;

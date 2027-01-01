@@ -378,7 +378,8 @@ function endResultPhrase(state) {
   let scored = null;
   try { scored = scoreEnd(alive); } catch (err) { scored = null; }
   if (!scored || !scored.team || !scored.points) return 'Blank end';
-  return `${teamName(scored.team)} scores ${scored.points}`;
+  const verb = scored.team === state.hammer ? 'scores' : 'steals';
+  return `${teamName(scored.team)} ${verb} ${scored.points}`;
 }
 
 function refreshClubHud(state) {
@@ -410,14 +411,19 @@ function refreshClubHud(state) {
   } else if (state.shotName === 'replay' || state.phase === 'replay') {
     const happened = endResultPhrase(state);
     const planName = state.callId === 'double' ? 'double take-out' : (state.callId || 'draw');
-    card = `END ${state.end}: ${happened}\nPlan: ${planName} → ${happened}`;
+    const owner = teamName(state.thrower) || 'Hồng';
+    card = `END ${state.end}: ${happened}\n${owner} plan: ${planName} → ${happened}`;
   } else if (aiming && state.endPlan && state.endPlan.text) {
-    card = state.endPlan.text;
+    const owner = teamName(state.thrower) || 'Hồng';
+    card = state.endPlan.text.replace(/^PLAN:/, `${owner} plan:`);
   } else if (state.shotName === 'cup' || state.phase === 'over' || state.phase === 'summary') {
     const totals = state.totals || {};
     const hong = Number.isFinite(totals.hong) ? totals.hong : 0;
     const bach = Number.isFinite(totals.bach) ? totals.bach : 0;
-    card = `Hội An Final · Hồng ${hong}-${bach}`;
+    const bachWon = bach > hong;
+    const name = bachWon ? 'Bạch' : 'Hồng';
+    const line = bachWon ? `${bach}-${hong}` : `${hong}-${bach}`;
+    card = `Hội An Final · ${name} ${line}`;
   }
   state.decisionCard = card;
   const showMeter = aiming && (detail || !state.shotName || state.shotName === 'aim');
@@ -923,11 +929,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
     ? { visible: false, bands: [], zone: null }
     : updateWeightZoneBands3D(ctx.bandsGroup, s);
   if (window.__sonMaiWidgets && ctx.bandsGroup) ctx.bandsGroup.visible = false;
-  // FIX2 A cup: winners are Hong Hac (RED jackets). The staged state
-  // thrower is Bach (hammer), which made the celebrating cast jade;
-  // override the cast team only, HUD/state untouched.
-  const people = syncCurlers3D(peopleGroup,
-    s.shotName === 'cup' ? { ...s, thrower: 'hong' } : s) || [];
+  // Winners wear the team that won the final. That is state.thrower,
+  // the side that held the hammer and scored the last end.
+  const people = syncCurlers3D(peopleGroup, s) || [];
 
   // Frozen shot staging (M5): replay flakes/ghosts/streak, cup trophy/
   // fireworks/plates, aim forecast. Rebuilt only when the shot changes.

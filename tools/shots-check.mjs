@@ -1747,14 +1747,14 @@ function checkV7M3(shot, layout, boxes, fails) {
   const scene = sceneFor('cup', fails);
   if (!scene) return;
   const tet = scene.tetCup || scene.cup || {};
-  if (!tet.complete || tet.champion !== 'hong') {
+  if (!tet.complete || tet.champion !== 'bach') {
     fails.push(`${shot.id} v7m3 tet-bracket-incomplete complete=${tet.complete} champion=${tet.champion}`);
   }
   if (!Array.isArray(tet.results) || tet.results.length !== 5) {
     fails.push(`${shot.id} v7m3 tet-stages ${(tet.results || []).length} != 5 bracket stages`);
   }
-  if (!Array.isArray(tet.unlocks) || tet.unlocks.length !== 9) {
-    fails.push(`${shot.id} v7m3 li-xi-unlocks ${(tet.unlocks || []).length} != 9 envelopes`);
+  if (!Array.isArray(tet.unlocks) || tet.unlocks.length !== 8) {
+    fails.push(`${shot.id} v7m3 li-xi-unlocks ${(tet.unlocks || []).length} != 8 envelopes`);
   }
   const sum = tourSummary(scene);
   if (sum.starsTotal !== 14 || sum.starsMax !== 15 || sum.at !== TOUR_STOPS.length - 1) {

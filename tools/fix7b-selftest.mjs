@@ -13,6 +13,9 @@ import { createWeightZoneMeter } from '../game/src/ui/weight-zone-meter.js';
 import { createEndPlanRibbon } from '../game/src/ui/end-plan-ribbon.js';
 import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
 import { formatHammerEv, hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
+import { applyHammerHistory, nextHammer } from '../game/src/rules/end-scoring-hammer.js';
+import { advanceEndAndHammer, scoreEnd } from '../game/src/rules.js';
+import { buildShotScene } from '../game/src/shots.js';
 import { frostRibbonWidth } from '../game/src/render/brush-frost-trail.js';
 import { readableStoneRadius } from '../game/src/render/stone-top-readability.js';
 import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
@@ -393,6 +396,63 @@ check(cover.decision.text.includes('(6-4)') && cover.decision.text.includes('(8-
 // Negative hammer EV is a steal risk, and this house's no-sweep line is that steal.
 check(cover.decision.dry.startsWith('Bạch steals'), cover.decision.dry);
 check(formatHammerEv(-1.2).includes('steal risk'), 'steal wording matches the no-sweep line');
+
+// Hammer rule: scorer gives it up, a blank keeps it, a steal keeps it
+// with the team that already held it. That team throws last stone.
+check(nextHammer('hong', { team: 'hong', points: 1, blank: false }) === 'bach', 'scored end flips hammer off Hồng');
+check(nextHammer('bach', { team: 'bach', points: 2, blank: false }) === 'hong', 'scored end flips hammer off Bạch');
+check(nextHammer('hong', { team: null, points: 0, blank: true }) === 'hong', 'blank end keeps Hồng hammer');
+check(nextHammer('bach', { blank: true }) === 'bach', 'blank end keeps Bạch hammer');
+check(nextHammer('bach', { team: 'hong', points: 1, blank: false }) === 'bach', 'steal keeps the hammer with Bạch');
+check(nextHammer('hong', { team: 'bach', points: 2, blank: false }) === 'hong', 'steal keeps the hammer with Hồng');
+
+function liveEnd(hammer, result) {
+  const state = {
+    end: 1, endScores: [], hammer, stones: [], lanes: [],
+    stonesThrown: 8, trails: [], particles: [], impacts: [],
+  };
+  advanceEndAndHammer(state, result);
+  return state;
+}
+const scoredLive = liveEnd('hong', { team: 'hong', points: 2, blank: false });
+check(scoredLive.hammer === 'bach' && scoredLive.endScores[0].hammer === 'hong'
+  && scoredLive.thrower === 'hong', `live score flip ${scoredLive.hammer} thrower ${scoredLive.thrower}`);
+const stealLive = liveEnd('bach', { team: 'hong', points: 1, blank: false });
+check(stealLive.hammer === 'bach' && stealLive.thrower === 'hong', `live steal ${stealLive.hammer}`);
+const blankLive = liveEnd('hong', { team: null, points: 0, blank: true });
+check(blankLive.hammer === 'hong' && blankLive.endScores[0].blank === true, `live blank ${blankLive.hammer}`);
+// Sixteen stones: non-hammer throws first, hammer throws the last.
+let thrower = 'hong';
+const hammerSide = 'bach';
+check(thrower !== hammerSide, 'opening throw is not the hammer');
+for (let n = 1; n < 16; n++) thrower = thrower === 'hong' ? 'bach' : 'hong';
+check(thrower === hammerSide, `last stone thrower ${thrower}`);
+
+const aimShot = buildShotScene('aim', 1);
+const replayShot = buildShotScene('replay', 1);
+const coverShot = buildShotScene('cover', 1);
+const cupShot = buildShotScene('cup', 1);
+function rowKey(rows) {
+  return (rows || []).map((row) => `${row.hong}-${row.bach}${row.blank ? 'b' : ''}/${row.hammer}`).join(',');
+}
+check(rowKey(aimShot.endScores) === rowKey(replayShot.endScores.slice(0, 5)), `aim/replay history ${rowKey(aimShot.endScores)}`);
+check(rowKey(replayShot.endScores) === rowKey(coverShot.endScores), `replay/cover history ${rowKey(replayShot.endScores)} vs ${rowKey(coverShot.endScores)}`);
+check(rowKey(coverShot.endScores) === rowKey(cupShot.endScores.slice(0, 7)), 'cover/cup history');
+const replayLying = scoreEnd((replayShot.stones || []).filter((stone) => stone && stone.alive !== false));
+const end7Row = replayShot.endScores[6];
+check(replayLying.team === 'hong' && replayLying.points === 1, `replay lies ${replayLying.team} ${replayLying.points}`);
+check(end7Row && end7Row.hong === 1 && end7Row.bach === 0, `end 7 column ${end7Row && end7Row.hong}-${end7Row && end7Row.bach}`);
+check(replayShot.hammer === 'hong' && replayShot.thrower === 'hong', `end 7 hammer ${replayShot.hammer} thrower ${replayShot.thrower}`);
+check(aimShot.end === 6 && aimShot.hammer === 'bach' && aimShot.thrower === 'hong', `aim hammer ${aimShot.hammer} thrower ${aimShot.thrower}`);
+check(aimShot.totals.hong === 4 && aimShot.totals.bach === 3, `aim totals ${aimShot.totals.hong}-${aimShot.totals.bach}`);
+check(coverShot.hammer === 'bach' && coverShot.thrower === 'bach' && coverShot.lastStone === true, `cover hammer ${coverShot.hammer}`);
+check(coverShot.totals.hong === 5 && coverShot.totals.bach === 5, 'cover tied 5-5');
+const cupEnd8 = cupShot.endScores[7];
+check(cupEnd8 && cupEnd8.hammer === 'bach' && cupEnd8.bach === 1 && cupEnd8.hong === 0, `cup end 8 ${JSON.stringify(cupEnd8)}`);
+check(cupShot.totals.hong === 5 && cupShot.totals.bach === 6, `cup final ${cupShot.totals.hong}-${cupShot.totals.bach}`);
+const chain = applyHammerHistory('bach', coverShot.endScores.map((row) => ({ hong: row.hong, bach: row.bach, blank: row.blank })));
+check(chain.hammer === 'bach', `hammer after end 7 ${chain.hammer}`);
+check(chain.rows.every((row, i) => row.hammer === coverShot.endScores[i].hammer), 'stored hammers match the rule');
 
 if (failures.length) {
   console.error(`fix7b selftest FAILED (${failures.length})`);
