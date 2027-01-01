@@ -271,48 +271,38 @@ function buildSweep(state) {
   state.lastStone = true;
   state.stonesThrown = 15;
   state.callId = 'come';
-  // v7-M0 G2 staging: the delivery freezes RIDING THROUGH the
-  // Gold-Jade Knot on the lacquer lane near frame centre (world
-  // 32.85, screen ~(535, 395) in the G1 cover camera), not in an
-  // empty corner. Weight/aim/sweep searched against the real
-  // physics: swept (0.30 heat) ends 36.18, -0.11 (27 cm from the
-  // tee, inside the 4-ft ring); unswept dies at 33.45, -0.40.
-  // Aim/weight tuned at v7-M0 integration so the dry guard sits
-  // low enough (y -0.39) for both sweepers' brushes and handles
-  // to clear it while the delivery rides the knot.
-  state.weight = 0.32;
-  state.aimY = 1.2;
+  // FIX7 PART1 cover decision, searched against the unchanged
+  // physics (deterministic sweep over resting positions, freeze
+  // point, aim, weight and spin; guard-on-the-dry-line stagings
+  // never produced a save, the dry stone deflects off the guard
+  // and scores anyway). Tied 5-5, End 8, last stone: BACH shot
+  // rock lies 84 cm from the tee. The delivery freezes at
+  // (32.83, -0.07) riding toward the house under the guard at
+  // (33.50, 0.51). computeSweepDecisionSplit on this exact state:
+  // NO SWEEP rest (35.05, -0.38) 104 cm, BACH LIES 1 and wins
+  // 5-6; SWEEP HARD rest (35.49, -0.36) 64 cm, HONG LIES 1 and
+  // wins 6-5 (+45 cm carry, +1 cm curl, isSweepSave). Both
+  // decision paths clear every resting stone by >= 0.62 m
+  // centre-to-centre, so neither outcome is a collision fluke.
+  // House Cam badges read 84 / 110 / 127 cm, distinct ascending.
+  state.weight = 0.286;
+  state.aimY = 1.0;
   state.spin = -1;
   state.personality = 'mai';
-  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0 });
-  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0.3 });
-  // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
-  // (y = yOnPath(previewDry, x) = -0.39 at x 33.40, before the dry
-  // stone would stop at 33.45), so the white dashed unswept curve
-  // terminates smoothly at the guard. The swept line at the guard's
-  // x is y 0.17: 0.56 m (61 px at 109 px/m) above the guard centre,
-  // curving around its upper side into the house. The gold swept /
-  // white unswept lines diverge by ~0.46 m at the delivery stone.
-  // House ring stones all clear the swept line; centres stay at
-  // least a stone-diameter apart on screen. FIX5 item 1: the three
-  // counting stones sit at distinct radii (1.22 / 1.29 / 1.34 m from
-  // the tee, same angles as the old 1.35 m ring) so the House Cam
-  // footer reads three different ascending distances (93 / 100 /
-  // 105 cm) matching badges 1/2/3, instead of 106 cm three times.
-  const guardX = 33.40;
+  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.0, weight: 0.286, spin: -1, sweep: 0.3 });
+  const guardX = 33.50;
   const resting = [
-    rest(1, 'hong', 37.36, 0, 0.4),
-    rest(2, 'bach', 36.836, 0.907, 0.2),
-    rest(3, 'hong', 35.879, 1.343, -0.5),
-    rest(4, 'bach', 34.928, -0.794, 0.6),
-    rest(5, 'hong', 35.879, -1.343, 0.3),
-    rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
-    rest(8, 'bach', 36.883, -0.959, -0.4),
+    rest(2, 'bach', 35.735, 0.789, 0.2),
+    rest(1, 'hong', 36.905, -0.647, 0.4),
+    rest(8, 'bach', 35.522, -1.172, -0.4),
+    rest(3, 'hong', 36.918, 0.911, -0.5),
+    rest(4, 'bach', 34.611, 0.437, 0.6),
+    rest(5, 'hong', 36.356, -1.475, 0.3),
+    rest(6, 'bach', guardX, 0.51, 0.2),
   ];
-  // Delivery freezes at x 32.85 on the knot (see lanes below),
-  // 0.55 m short of the guard, both sweepers bracketing it clear of
-  // the guard and the house edge.
-  const ride = rideSwept(resting, 1.2, 0.32, -1, 0.3, guardX - 0.55);
+  // Delivery freezes at x 32.82, short of the guard, both
+  // sweepers bracketing it clear of the guard and the house edge.
+  const ride = rideSwept(resting, 1.0, 0.286, -1, 0.3, 32.82);
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call
@@ -329,15 +319,15 @@ function buildSweep(state) {
   state.sweepClock = ride.hogSweep;
   state.yHog = ride.yHog;
   state.shotLog = [
-    shotLogFromRest('E8-14', resting[1], 'freeze', 0),
-    shotLogFromRest('E8-15', resting[5], 'guard', 0),
+    shotLogFromRest('E8-14', resting[0], 'freeze', 0),
+    shotLogFromRest('E8-15', resting[6], 'guard', 0),
   ];
   state.broomPhase = 1.15;
   // v7-M0 G2: the signature mechanic IS the focal point. Hong's
   // fresh lacquer lane follows the real swept trajectory itself
   // (sampled from previewWet, x 30.0..35.4), so the moving stone is
   // visibly RIDING the red-gold band; Bach's 4-end-old jade lane
-  // crosses it exactly at the delivery stone (32.85, ~0.30), one
+  // crosses it exactly at the delivery stone (32.83, ~-0.07), one
   // glowing Gold-Jade Knot under the stone near frame centre.
   // Lane ownership stays 74/26 (strength 1.0 vs 0.35), pricing
   // into the plan simulation as before.
@@ -349,8 +339,8 @@ function buildSweep(state) {
     seeded(31, 'hong', lanePts, 0, 1.0),
     seeded(32, 'bach', bend(30.0, 1.22, 35.6, -0.78, 0), 4, 0.35),
   ];
-  const knotY = yOnPath(previewWet, guardX - 0.55);
-  state.knots = [{ x: guardX - 0.55, y: +knotY.toFixed(3), boost: 0.22 }];
+  const knotY = yOnPath(previewWet, 32.82);
+  state.knots = [{ x: 32.82, y: +knotY.toFixed(3), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -395,9 +385,9 @@ function buildSweep(state) {
   state.rivalName = 'KHÓI';
   // Cover art hall matches the Đà Lạt physics hall panelState sets.
   hallArt(state, 'da-lat', 'Đà Lạt');
-  // F4: tied 5-5, last stone riding the knot, Hong lying shot: the
+  // F4: tied 5-5, last stone riding the knot, sweep saves the cup: the
   // needle swings Hong and the thin bar inside the score bug shows it.
-  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 27, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
+  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 64, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
   panelState(state, true);
 }
 

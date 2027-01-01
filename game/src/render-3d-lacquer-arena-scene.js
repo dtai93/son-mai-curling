@@ -237,10 +237,13 @@ function stagedLanes(s) {
   // FIX2 A cover: knot sits clear of the moving stone (ahead + far side,
   // near frame centre) so no stone/label covers its centre; sweepers are
   // offset to the sides by the cast placement.
-  const cx = d.x + 1.3; const cy = d.y - 0.85;
+  // FIX7 PART1: knot beside the delivery stone (riding it), lanes
+  // shortened so the bands stop at the house edge instead of
+  // crossing the rings under the two decision trajectories.
+  const cx = d.x + 0.35; const cy = d.y - 0.55;
   const mk = (team, sign, age, strength) => ({ ownerId: team === 'hong' ? 31 : 32, team, age, strength,
     points: Array.from({length: 9}, (_, i) => { const t = i / 8;
-      return { x: cx - 3.2 + 6.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
+      return { x: cx - 2.2 + 4.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
   return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
 }
 function pathData(s) {
@@ -283,15 +286,23 @@ function pathData(s) {
         spin: s.spin == null ? -1 : s.spin });
       s.sweepDecision = split;
       unswept = split.unsweptPoints;
-      const lastX = swept.length ? swept[swept.length - 1].x : 0;
-      swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
+      // FIX7 PART1 cover: only the two decision trajectories from
+      // the delivery stone; the recorded trail behind it is a
+      // redundant third line across the sheet.
+      if (s.shotName === 'cover') swept = split.sweptPoints;
+      else {
+        const lastX = swept.length ? swept[swept.length - 1].x : 0;
+        swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
+      }
     } catch (e) { /* trail only */ }
   }
   const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
     forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
-    labelPaths: s.shotName === 'cover',
+    // FIX7 PART1: no SWEPT/UNSWEPT label boxes on the ice; the
+    // legend lives inside the bottom-left decision card.
+    labelPaths: false,
     time: s.shotName ? 1.7 : (Number.isFinite(s.clock) ? s.clock : 0) };
 }
 /**
@@ -446,7 +457,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
-    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } } : {});
+    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } }
+      // FIX7 PART1: the two cover trajectories are the story, draw
+      // them wide: gold swept ribbon, dark slate dashed unswept.
+      : s.shotName === 'cover' ? {
+        swept: { widthM: 0.15, glowWidthM: 0.30 },
+        unswept: { widthM: 0.09, outlineWidthM: 0.15, dashM: 0.26, gapM: 0.16 },
+      } : {});
   // FIX2 F1/H: glowing weight bands on the ice + stop line + target
   // ring, only on the aim decision (cover stays clean).
   const bandsInfo = updateWeightZoneBands3D(ctx.bandsGroup, s);
@@ -690,7 +707,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,
-    coverForecast: (() => {
+    // FIX7 PART1: only the two decision trajectories on the cover;
+    // the Monte Carlo forecast curve/ghost is a redundant third line.
+    coverForecast: s.shotName === 'cover' ? null : (() => {
       // FIX5 item 7: selected plan's real Monte Carlo forecast.
       // Path = simulatePlanOutcomes plan.path from the moving stone
       // on; ghost = plan stop (stopX/stopY); tag = stopCm + the

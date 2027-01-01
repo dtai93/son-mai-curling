@@ -117,7 +117,9 @@ export function computeSweepDecisionSplit(state, activeStoneOrAim) {
   const wetRun = rollout(state, stone, aimed, true);
   const dry = outcome(state, dryRun, team);
   const wet = outcome(state, wetRun, team);
-  const thrown = (state.stonesThrown || 0) + (aimed ? 1 : 0);
+  // stonesThrown counts finished stones: the aimed or in-flight
+  // stone is always the next one, so 15 thrown = last stone live.
+  const thrown = (state.stonesThrown || 0) + 1;
   const split = {
     team, aimed, sweepFromX: wetRun.sweepFromX,
     isLastStone: thrown >= SHEET.rocksPerEnd,

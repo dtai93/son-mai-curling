@@ -1094,8 +1094,10 @@ function drawHud3D(g, state = {}, opts = {}) {
   const decisionLabel = isCover ? sweepDecisionLabel(state.sweepDecision) : null;
   let decisionRect = null;
   if (decisionLabel) {
-    decisionRect = { name: 'sweep-decision-card', x: 84, y: 592, w: 440, h: 76,
-      opaque: 0.84, label: `NO SWEEP ${decisionLabel.noSweep} SWEEP HARD ${decisionLabel.sweep} ${decisionLabel.delta}` };
+    // FIX7 PART1: clearest element after the house, docked just
+    // above the bottom call strip (y 676), legend inside the card.
+    decisionRect = { name: 'sweep-decision-card', x: 84, y: 588, w: 510, h: 80,
+      opaque: 0.94, label: `NO SWEEP UNSWEPT ${decisionLabel.noSweep} SWEEP HARD SWEPT ${decisionLabel.sweep} ${decisionLabel.delta}` };
     uiRects.push(decisionRect);
   }
   let measureRect = null;
@@ -1697,17 +1699,27 @@ function drawHud3D(g, state = {}, opts = {}) {
     if (aiPillRect && aiIntent) drawAiIntentPill(g, aiIntent, aiPillRect);
     if (decisionRect && decisionLabel) {
       const r = decisionRect;
-      roundRectPath(g, r.x, r.y, r.w, r.h, 10);
-      g.fillStyle = 'rgba(22,16,14,0.84)'; g.fill();
-      g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
-      text(g, 'NO SWEEP', r.x + 16, r.y + 24, 15, '#9FB4C7', 'left', 800);
-      text(g, decisionLabel.noSweep, r.x + 16, r.y + 46, 15, C.ivory, 'left', 800, 196);
-      text(g, '\u2192', r.x + r.w / 2, r.y + 40, 22, C.goldBright, 'center', 900);
-      text(g, 'SWEEP HARD!', r.x + 248, r.y + 24, 15, C.goldBright, 'left', 800);
-      text(g, decisionLabel.sweep, r.x + 248, r.y + 46, 15, C.ivory, 'left', 800, 180);
+      roundRectPath(g, r.x, r.y, r.w, r.h, 12);
+      g.fillStyle = 'rgba(22,16,14,0.94)'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = C.goldBright; g.stroke();
+      // Legend inside the card: slate dashed = UNSWEPT (left),
+      // gold solid = SWEPT (right), matching the two trajectories.
+      g.lineCap = 'round';
+      g.strokeStyle = '#8FA6BC'; g.lineWidth = 4; g.setLineDash([7, 5]);
+      g.beginPath(); g.moveTo(r.x + 16, r.y + 18); g.lineTo(r.x + 52, r.y + 18); g.stroke();
+      g.setLineDash([]);
+      text(g, 'UNSWEPT', r.x + 60, r.y + 24, 16, '#9FB4C7', 'left', 800);
+      text(g, 'NO SWEEP', r.x + 152, r.y + 24, 16, '#9FB4C7', 'left', 800);
+      text(g, decisionLabel.noSweep, r.x + 16, r.y + 52, 19, C.ivory, 'left', 800, 216);
+      text(g, '\u2192', r.x + r.w / 2, r.y + 46, 26, C.goldBright, 'center', 900);
+      g.strokeStyle = '#E39A00'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(r.x + 272, r.y + 18); g.lineTo(r.x + 308, r.y + 18); g.stroke();
+      text(g, 'SWEPT', r.x + 316, r.y + 24, 16, C.goldBright, 'left', 800);
+      text(g, 'SWEEP HARD!', r.x + 384, r.y + 24, 16, C.goldBright, 'left', 800);
+      text(g, decisionLabel.sweep, r.x + 272, r.y + 52, 19, C.ivory, 'left', 800, 216);
       const pct = selected && selected.forecast && selected.forecast.inHousePct != null
         ? ` \u00b7 ${Math.round(selected.forecast.inHousePct)}% in house` : '';
-      text(g, decisionLabel.delta + pct, r.x + 16, r.y + 68, 13, C.goldBright, 'left', 700, r.w - 32);
+      text(g, decisionLabel.delta + pct, r.x + 16, r.y + 72, 14, C.goldBright, 'left', 700, r.w - 32);
     }
 
     // --- FIX5 item 5 sweep feedback: ice-shine streaks + call ---
@@ -1718,7 +1730,8 @@ function drawHud3D(g, state = {}, opts = {}) {
         : [{ x: hurryRect.x + 60, y: hurryRect.y - 30 },
            { x: hurryRect.x + 150, y: hurryRect.y - 18 }];
       g.lineCap = 'round';
-      anchors.slice(0, 4).forEach((p, ai) => {
+      // FIX7 PART1: no white shine streaks on the cover ice.
+      (isCover ? [] : anchors).slice(0, 4).forEach((p, ai) => {
         for (let i = 0; i < 5; i++) {
           const sx = p.x - 34 + i * 16 + (ai % 2) * 6;
           const sy = p.y + ((i * 7 + ai * 11) % 17) - 8;

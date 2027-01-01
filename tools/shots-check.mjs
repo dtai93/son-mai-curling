@@ -224,6 +224,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { SHEET } from '../game/src/config.js';
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { computeSweepDecisionSplit, sweepDecisionLabel } from '../game/src/sweep-decision-split.js';
 import { RIVAL_SKIPS } from '../game/src/data-skips.js';
 import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
 import { inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
@@ -2974,16 +2975,26 @@ function checkCoverC(shot, house, stones, labels, boxes, paths, fails) {
     const knots = countKnots(lanes);
     if (knots < 1) fails.push(`${shot.id} C knots ${knots} < 1`);
     const guard = (scene.stones || []).find((stone) => stone.id === 6 && stone.team === 'bach');
-    const dryWorld = predictShotTrajectory({
-      x: SHEET.hackX, y: 0, aimY: scene.aimY, weight: scene.weight, spin: scene.spin, sweep: 0,
-    });
     if (!guard) {
       fails.push(`${shot.id} C guard-staging id6 bach guard missing`);
-    } else {
-      const onPath = yOnWorldPath(dryWorld, guard.x);
-      if (onPath == null || Math.abs(guard.y - onPath) > 0.02) {
-        fails.push(`${shot.id} C guard-off-dry guard y ${guard.y.toFixed(3)} dry y ${onPath == null ? 'none' : onPath.toFixed(3)} at x ${guard.x}`);
+    }
+    // FIX7 PART1: the cover decision must decide. Guard-on-the-dry
+    // -line staging never produced a save (dry stone deflects off
+    // the guard and scores), so the gate is now the real split:
+    // isSweepSave, different outcome labels, BACH ahead unswept,
+    // HONG wins swept, both paths clear of the guard.
+    const split = computeSweepDecisionSplit(scene, null);
+    const label = sweepDecisionLabel(split);
+    if (!split || split.isSweepSave !== true || label.noSweep === label.sweep
+      || split.unsweptOutcome.team !== 'bach' || split.sweptOutcome.team !== 'hong') {
+      fails.push(`${shot.id} C cover-decision ${JSON.stringify(label)} want isSweepSave with BACH unswept / HONG swept`);
+    } else if (guard) {
+      for (const [name, pts] of [['swept', split.sweptPoints], ['unswept', split.unsweptPoints]]) {
+        const mind = Math.min(...pts.map((p) => Math.hypot(p.x - guard.x, p.y - guard.y)));
+        if (mind < 2 * SHEET.stoneR + 0.03)
+          fails.push(`${shot.id} C guard-clearance ${name} path ${mind.toFixed(3)}m from guard centre, want come-around clearance`);
       }
+      REPORT.push(`${shot.id} cover decision NO SWEEP ${label.noSweep} / SWEEP HARD ${label.sweep} (${label.delta})`);
     }
   }
 }
