@@ -224,8 +224,39 @@ walk(board.element, (el) => {
   if (el.dataset && el.dataset.slot === 'hammer-ev' && el.textContent) evText = el.textContent;
   if (el.dataset && el.dataset.team === 'hong' && el.dataset.end === '1') hongCard = el.textContent;
 });
-check(hammerText === 'HAMMER', `hammer word ${hammerText}`);
-check(evText === '+0.8 pts', `ev text ${evText}`);
+check(hammerText === 'HAMMER: Hồng', `hammer word ${hammerText}`);
+check(!evText.includes('pts') && !/steal risk/.test(evText), `ev text ${evText}`);
+let end7 = '';
+let end2hong = '';
+walk(board.element, (el) => {
+  if (el.dataset && el.dataset.team === 'hong' && el.dataset.end === '7') end7 = el.textContent;
+  if (el.dataset && el.dataset.team === 'hong' && el.dataset.end === '2') end2hong = el.textContent;
+});
+check(end7 === '-', `unplayed end ${end7}`);
+check(end2hong === '0', `zero end ${end2hong}`);
+board.update({
+  end: 8, shotName: 'cup', matchFinal: true, phase: 'over', hammer: 'bach', lastStone: true,
+  endScores: [
+    { hong: 2, bach: 0, hammer: 'bach' }, { hong: 0, bach: 1, hammer: 'hong' },
+    { hong: 0, bach: 2, hammer: 'bach' }, { hong: 1, bach: 0, hammer: 'hong' },
+    { hong: 0, bach: 2, hammer: 'bach' }, { hong: 1, bach: 0, hammer: 'hong' },
+    { hong: 1, bach: 0, hammer: 'bach' }, { hong: 1, bach: 0, hammer: 'hong' },
+  ],
+  totals: { hong: 6, bach: 5 },
+  stealPct: 130,
+});
+check(board.element.dataset.end === 'FINAL', `cup header ${board.element.dataset.end}`);
+check(board.element.dataset.hammer === 'hong', `end 8 hammer ${board.element.dataset.hammer}`);
+check(board.element.dataset.score === '6-5', `final score ${board.element.dataset.score}`);
+let cupHammer = '';
+let lastHidden = true;
+walk(board.element, (el) => {
+  if (el.className === 'hammer-word') cupHammer = el.textContent;
+  if (el.dataset && el.dataset.badge === 'last-stone') lastHidden = el.hidden;
+});
+check(cupHammer === 'HAMMER: Hồng', `cup hammer line ${cupHammer}`);
+check(lastHidden === true, 'cup hides LAST STONE');
+check(!/pts|steal risk|1\.3|1\.7/.test(cupHammer), cupHammer);
 check(formatHammerEv(1.661) === '+1.7 pts', formatHammerEv(1.661));
 check(formatHammerEv(0.069) === '+0.1 pts', formatHammerEv(0.069));
 check(formatHammerEv(-1.17) === '· steal risk 1.2', formatHammerEv(-1.17));

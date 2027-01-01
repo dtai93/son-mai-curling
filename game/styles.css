@@ -58,7 +58,7 @@ h1 {
   z-index: 5;
   pointer-events: none;
 }
-#stage > #club-scoreboard { top: 0; left: 0; right: 0; }
+#stage > #club-scoreboard { top: 4px; left: 8px; right: auto; width: 700px; }
 #stage > #end-plan-ribbon { left: 12px; bottom: 12px; max-width: 52%; }
 #stage > #weight-meter { right: 12px; bottom: 12px; }
 #stage > #rest-forecast {

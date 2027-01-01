@@ -498,6 +498,20 @@ function buildTakeout(state) {
     afterStones: afterAlive.map(pose),
   };
   adopt(state, sim);
+  // The replay is the end after it is scored. End 7's column shows
+  // the same scoreEnd result the card reads, and the total includes it.
+  const scoredHong = afterScore.team === 'hong' ? afterScore.points : 0;
+  const scoredBach = afterScore.team === 'bach' ? afterScore.points : 0;
+  state.endScores = state.endScores.concat([{
+    hong: scoredHong,
+    bach: scoredBach,
+    blank: !afterScore.team,
+    hammer: state.hammer,
+  }]);
+  state.totals = {
+    hong: state.totals.hong + scoredHong,
+    bach: state.totals.bach + scoredBach,
+  };
   state.sweeping = false;
   state.sweepHeat = 0;
   state.callId = 'double';

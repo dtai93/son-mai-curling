@@ -3,6 +3,7 @@
  * module) over the 1280x800 frame and reports every UI rect and text
  * drawn, so layout gates measure exactly what is painted. */
 import { setHouseCamPlans } from './camera/house-cam.js';
+import { CLUB_BOARD_RECT } from './ui/club-scoreboard.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
 import { drawLiXiShopPanel } from './li-xi-shop-cosmetics.js';
@@ -140,7 +141,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       || state.phase === 'aim' || state.phase === 'summary' || state.phase === 'slide'
       || state.phase === 'over';
     uiRects.length = 0;
-    uiRects.push({ name: 'scoreboard', x: 0, y: 0, w: 1280, h: 88, opaque: 1 });
+    uiRects.push({ name: 'scoreboard', ...CLUB_BOARD_RECT, opaque: 1 });
     if (pip) uiRects.push(pip);
     if (showCard) {
       uiRects.push({ name: 'decision-card', x: 12, y: 736, w: 520, h: 52, opaque: 0.94 });
