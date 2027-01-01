@@ -86,6 +86,7 @@ export function simulateLandingForecast(state, options = {}) {
       end: shotEnd,
       stonesThrown: state && state.stonesThrown,
       inlayTiles,
+      iceWear: state && state.iceWear, // FIX6 PART3 wear grid (read-only)
     });
     const stop = path[path.length - 1] || { x: SHEET.hackX, y: 0 };
     const sample = { x: stop.x, y: stop.y };
@@ -576,6 +577,7 @@ function simulatePlan(state, house, callId, guard) {
       end: state && state.end,
       stonesThrown: state && state.stonesThrown,
       inlayTiles,
+      iceWear: state && state.iceWear, // FIX6 PART3 wear grid (read-only)
       broomStyle: state && state.broomStyle,
       broomStyleId: state && state.broomStyleId,
     });
@@ -860,6 +862,7 @@ function liveShotEntry(state) {
     end: state.end,
     stonesThrown: state.stonesThrown,
     inlayTiles: inlayTilesForState(state),
+    iceWear: state.iceWear, // FIX6 PART3 wear grid (read-only)
     broomStyle: state.broomStyle,
     broomStyleId: state.broomStyleId,
   });

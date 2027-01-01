@@ -7,7 +7,9 @@ import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
 import { computeSweepDecisionSplit } from './sweep-decision-split.js';
 import { SHEET } from './config.js';
-import { buildArenaSheet, updateArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
+import {
+  buildArenaSheet, buildIceWearOverlay, updateArenaSheet, updateIceWearOverlay,
+} from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes, abilityColorOf } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hints.js';
@@ -85,10 +87,11 @@ function initContext(canvas) {
   scene.add(peopleGroup);
 
   const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
+  const iceWearGroup = buildIceWearOverlay(null); scene.add(iceWearGroup);
   const bandsGroup = buildWeightZoneBands3D(THREE); scene.add(bandsGroup);
   const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
   const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null, iceWeatherGroup: null, iceWeatherKey: null, iceWeatherInfo: null };
+  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, iceWearGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null, iceWeatherGroup: null, iceWeatherKey: null, iceWeatherInfo: null };
   contexts.set(canvas, ctx);
   return ctx;
 }
@@ -433,6 +436,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
+  updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
     (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } } : {});

@@ -1,4 +1,4 @@
-/** Gold-Jade Knot: glowing 3D lacquer inlay where gold and jade memory lanes cross; the fastest ice on the sheet. Also renders the v7 lacquer inlay ice patches (mother-of-pearl +glide, eggshell +curl) from the actual game state tiles. */
+/** Gold-Jade Knot + lacquer inlay (FIX6 PART3): semi-translucent luminous lacquer embedded UNDER the ice (opacity 0.32-0.48, delicate gold filigree #E8B931, NO brown sticker rims), so house rings and stones stay razor-sharp above the sheen. Knot = emerald-gold braid where lanes cross; tiles = xà cừ pearl (+glide) / vỏ trứng eggshell (+curl) from real state. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
@@ -23,14 +23,15 @@ const LANE_WIDTH_M = 0.55;
 const LANE_Y = 0.003;
 const KNOT_DISC_R_M = 0.7;
 const KNOT_GLOW_R_M = 1.0;
-const KNOT_GLOW_Y = 0.0055;
-const KNOT_DISC_Y = 0.0065;
-// Inlay patches sit over lanes/house discs, under paths (0.0068+) and knot.
-const INLAY_Y = 0.0058;
+// Under-ice layer: below house discs (y 0.002-0.005) and lanes, above
+// the ice plane, so rings/stones render crisp over the translucent art.
+const KNOT_GLOW_Y = 0.0014;
+const KNOT_DISC_Y = 0.0016;
+const INLAY_Y = 0.0012;
+const FILIGREE = '#E8B931'; // delicate gold linework, never a brown rim
 const INLAY_STYLE = {
-  // FIX5 item 8: brighter/more saturated so patches pop on ice.
-  pearl: { color: '#F78FB8', emissive: '#F06292', rim: '#C9A227', seed: 0x9ea1 },
-  eggshell: { color: '#FFD97A', emissive: '#E8A93C', rim: '#B3261E', seed: 0xe665 },
+  pearl: { color: '#F0F7FF', emissive: '#D8ECFF', opacity: 0.42, seed: 0x9ea1 },
+  eggshell: { color: '#FFF3D6', emissive: '#F5D98A', opacity: 0.46, seed: 0xe665 },
 };
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
@@ -194,27 +195,21 @@ function rebuild(group, stateOrLanes) {
     }
   });
 
-  // v7 inlay patches: elliptical pearl/eggshell tiles on the ice,
-  // sized/rotated exactly as the physics tiles, with a coloured rim
-  // so each patch reads at broadcast distance. Legend is HUD-side:
-  // INLAY_LEGEND ("XÀ CỪ +GLIDE · VỎ TRỨNG +CURL").
+  // Inlay tiles under the ice, sized/rotated exactly as the physics
+  // tiles: translucent pearl/eggshell mosaic, hairline gold filigree
+  // edge, soft alpha fade. Legend is HUD-side: INLAY_LEGEND.
   const inlayTiles = inlayTilesOf(stateOrLanes);
   inlayTiles.forEach((tile, index) => {
     const style = INLAY_STYLE[tile.kind];
-    // Visible mother-of-pearl / eggshell tiles, not faint rings
-    // (3D FIX2 C): saturated texture, low white wash, thick rim.
     const material = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.18,
       roughness: tile.kind === 'pearl' ? 0.12 : 0.45,
-      metalness: tile.kind === 'pearl' ? 0.45 : 0.05,
+      metalness: tile.kind === 'pearl' ? 0.25 : 0.05,
       transparent: true,
-      opacity: 1,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      opacity: style.opacity, // 0.42 pearl / 0.46 eggshell, under-ice
+      depthWrite: false, // Y (0.0012) keeps it under house discs
       side: THREE.DoubleSide,
     });
     const tex = inlayTexture(tile.kind);
@@ -230,25 +225,27 @@ function rebuild(group, stateOrLanes) {
     patch.rotation.set(-Math.PI / 2, 0, -(tile.angle || 0));
     patch.scale.set(tile.rx, tile.ry, 1);
     patch.position.set(tile.x, INLAY_Y, tile.y);
-    patch.renderOrder = 4;
+    patch.renderOrder = 1;
     patch.receiveShadow = true;
     patch.userData = {
       kind: 'lacquer-inlay', inlayKind: tile.kind, id: tile.id,
       x: tile.x, y: tile.y, rx: tile.rx, ry: tile.ry, angle: tile.angle || 0,
+      opacity: style.opacity, filigree: FILIGREE,
     };
     group.add(patch);
+    // Hairline gold filigree only (3.5% of radius): no brown border.
     const rim = new THREE.Mesh(
-      new THREE.RingGeometry(0.80, 1, 48),
+      new THREE.RingGeometry(0.965, 1, 64),
       new THREE.MeshBasicMaterial({
-        color: style.rim, transparent: true, opacity: 1,
+        color: FILIGREE, transparent: true, opacity: 0.55,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
-    rim.name = `${patch.name}-rim`;
+    rim.name = `${patch.name}-filigree`;
     rim.rotation.copy(patch.rotation);
     rim.scale.copy(patch.scale);
-    rim.position.set(tile.x, INLAY_Y + 0.0004, tile.y);
-    rim.renderOrder = 4;
+    rim.position.set(tile.x, INLAY_Y + 0.0002, tile.y);
+    rim.renderOrder = 1;
     group.add(rim);
   });
 
@@ -268,7 +265,7 @@ function rebuild(group, stateOrLanes) {
     const glowMaterial = new THREE.MeshBasicMaterial({
       color: '#F2C14E',
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -279,17 +276,17 @@ function rebuild(group, stateOrLanes) {
     glow.name = `gold-jade-knot-glow-${index}`;
     glow.rotation.x = -Math.PI / 2;
     glow.position.y = KNOT_GLOW_Y;
-    glow.renderOrder = 5;
+    glow.renderOrder = 1;
     knotGroup.add(glow);
 
     const braidMaterial = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.3,
       roughness: 0.3,
       metalness: 0.3,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.48, // luminous emerald-gold braid under the ice
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -305,40 +302,43 @@ function rebuild(group, stateOrLanes) {
     disc.name = `gold-jade-knot-disc-${index}`;
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = KNOT_DISC_Y;
-    disc.renderOrder = 6;
+    disc.renderOrder = 1;
     disc.receiveShadow = true;
     knotGroup.add(disc);
 
-    // Thin gold rim so the disc edge catches light at broadcast distance.
+    // Hairline gold filigree ring, translucent like the braid.
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(KNOT_DISC_R_M, 0.018, 8, 56),
+      new THREE.TorusGeometry(KNOT_DISC_R_M, 0.006, 8, 64),
       new THREE.MeshStandardMaterial({
-        color: '#F2C14E',
+        color: FILIGREE,
         emissive: '#C9A227',
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.35,
         roughness: 0.25,
         metalness: 0.5,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
       }),
     );
-    rim.name = `gold-jade-knot-rim-${index}`;
+    rim.name = `gold-jade-knot-filigree-${index}`;
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = KNOT_DISC_Y + 0.004;
-    rim.renderOrder = 6;
+    rim.position.y = KNOT_DISC_Y + 0.002;
+    rim.renderOrder = 1;
     knotGroup.add(rim);
 
     // Bright outer ring so the knot centre reads even with the stone
     // sitting on it and sweepers offset to the sides.
     const halo = new THREE.Mesh(
-      new THREE.RingGeometry(KNOT_DISC_R_M + 0.04, KNOT_DISC_R_M + 0.13, 56),
+      new THREE.RingGeometry(KNOT_DISC_R_M + 0.02, KNOT_DISC_R_M + 0.045, 64),
       new THREE.MeshBasicMaterial({
-        color: '#FFF8EC', transparent: true, opacity: 0.85,
+        color: '#FFF8EC', transparent: true, opacity: 0.35,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
     halo.name = `gold-jade-knot-halo-${index}`;
     halo.rotation.x = -Math.PI / 2;
     halo.position.y = KNOT_DISC_Y + 0.002;
-    halo.renderOrder = 6;
+    halo.renderOrder = 1;
     knotGroup.add(halo);
 
     group.add(knotGroup);
@@ -367,8 +367,8 @@ function pulse(group, timeSec) {
   const t = Number.isFinite(timeSec) ? timeSec : 0.6;
   const wave = 0.5 + 0.5 * Math.sin((t / 2.4) * Math.PI * 2);
   for (const ref of group.userData.pulse || []) {
-    ref.braidMaterial.emissiveIntensity = 0.42 + 0.3 * wave;
-    ref.glowMaterial.opacity = 0.26 + 0.22 * wave;
+    ref.braidMaterial.emissiveIntensity = 0.24 + 0.16 * wave;
+    ref.glowMaterial.opacity = 0.15 + 0.13 * wave;
     const s = 1 + 0.05 * wave;
     ref.glow.scale.set(s, s, 1);
   }
@@ -508,8 +508,8 @@ function braidTexture() {
     const jade = '#2CC4A4';
     const jadeDeep = '#1FA88B';
     g.clearRect(0, 0, w, h);
-    // Base disc: deep lacquer so the strands sit in a dark inlay bed.
-    g.fillStyle = '#5E120E';
+    // Base disc: faint lacquer tint only, strands glow through ice.
+    g.fillStyle = 'rgba(122,23,18,0.14)';
     g.beginPath();
     g.arc(cx, cy, 126, 0, Math.PI * 2);
     g.fill();
@@ -570,14 +570,14 @@ function inlayTexture(kind) {
       // Iridescent mother-of-pearl: pink/blue/gold diagonal sheen,
       // mosaic tile seams, bright flecks.
       const grad = g.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, '#F7B8D4');
-      grad.addColorStop(0.35, '#BFE3F2');
-      grad.addColorStop(0.65, '#FBE7B8');
-      grad.addColorStop(1, '#E4C8F2');
+      grad.addColorStop(0, '#F0F7FF'); // iridescent pearl shimmer
+      grad.addColorStop(0.35, '#DFF2FF');
+      grad.addColorStop(0.65, '#FFF3D6');
+      grad.addColorStop(1, '#E9E4FF');
       g.fillStyle = grad;
       g.fillRect(0, 0, w, h);
-      const hues = ['rgba(255,140,190,0.65)', 'rgba(120,210,240,0.6)',
-        'rgba(255,215,120,0.65)', 'rgba(190,150,255,0.55)', 'rgba(255,255,255,0.8)'];
+      const hues = ['rgba(255,190,220,0.45)', 'rgba(160,225,250,0.45)',
+        'rgba(255,230,160,0.5)', 'rgba(210,190,255,0.4)', 'rgba(255,255,255,0.85)'];
       for (let i = 0; i < 320; i++) {
         g.fillStyle = hues[Math.floor(rand() * hues.length)];
         g.beginPath();
@@ -585,18 +585,18 @@ function inlayTexture(kind) {
           rand() * Math.PI, 0, Math.PI * 2);
         g.fill();
       }
-      g.strokeStyle = 'rgba(122,23,18,0.35)';
-      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(232,185,49,0.30)'; // gold filigree seams
+      g.lineWidth = 1;
       for (let i = 1; i < 6; i++) {
         g.beginPath(); g.moveTo((w / 6) * i, 0); g.lineTo((w / 6) * i, h); g.stroke();
         g.beginPath(); g.moveTo(0, (h / 6) * i); g.lineTo(w, (h / 6) * i); g.stroke();
       }
     } else {
-      // Crackle eggshell: warm shell shards, thick dark veins.
-      g.fillStyle = '#F3DFA8';
+      // Crackle eggshell: warm ivory-gold mosaic, fine gold veins.
+      g.fillStyle = '#FFF3D6';
       g.fillRect(0, 0, w, h);
       for (let i = 0; i < 110; i++) {
-        g.fillStyle = rand() < 0.5 ? 'rgba(255,246,220,0.95)' : 'rgba(232,196,130,0.95)';
+        g.fillStyle = rand() < 0.5 ? 'rgba(255,250,235,0.9)' : 'rgba(245,217,138,0.85)';
         const cx = rand() * w;
         const cy = rand() * h;
         const r = 10 + rand() * 26;
@@ -609,12 +609,21 @@ function inlayTexture(kind) {
         }
         g.closePath();
         g.fill();
-        g.strokeStyle = 'rgba(96,58,24,0.85)';
-        g.lineWidth = 2.6;
+        g.strokeStyle = 'rgba(201,162,39,0.38)'; // filigree, not brown
+        g.lineWidth = 1.2;
         g.stroke();
       }
     }
     g.restore();
+    // Feather the rim into the ice: alpha fades over the outer 18%.
+    g.globalCompositeOperation = 'destination-in';
+    const fade = g.createRadialGradient(w / 2, h / 2, w * 0.32, w / 2, h / 2, w / 2);
+    fade.addColorStop(0, 'rgba(255,255,255,1)');
+    fade.addColorStop(0.82, 'rgba(255,255,255,0.85)');
+    fade.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
   });
 }
 

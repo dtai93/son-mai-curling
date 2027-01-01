@@ -48,9 +48,11 @@ function cloneForRollout(state, active, aimed) {
     hall: state.hall, end: state.end, stonesThrown: state.stonesThrown,
     seed: state.seed, inlaySeed: state.inlaySeed,
     inlayWear: state.inlayWear, wear: state.wear,
+    // FIX6 PART3: rollout reads/stamps a clone, live grid untouched.
+    iceWear: state.iceWear ? { ...state.iceWear, cells: state.iceWear.cells.slice() } : null,
     lanes: (state.lanes || []).map((l) => (
       { ...l, points: (l.points || []).map((p) => ({ ...p })) })),
-    particles: [], impacts: [], trails: [], activeTrail: null,
+    particles: [], impacts: [], trails: [], activeTrail: null, forecastOnly: true,
     rng: () => 0.5,
   };
 }
@@ -104,6 +106,7 @@ export function computeSweepDecisionSplit(state, activeStoneOrAim) {
     q(stone.vx, 100), q(stone.vy, 100), stone.spin,
     q(state.sweepStamina, 20), q(state.broomHeat, 20), q(state.sweepHeat, 20),
     state.hallId, state.end, state.stonesThrown,
+    state.iceWear ? state.iceWear.version : -1,
     state.totals && state.totals.hong, state.totals && state.totals.bach,
     state.stones.map((s) => `${s.id}:${q(s.x, 50)},${q(s.y, 50)},${s.alive ? 1 : 0}`).join(';'),
     (state.lanes || []).length,

@@ -8,6 +8,7 @@ import { BROOM_STYLES, HALLS, RIVAL_SKIPS, broomById, hallById, skipById } from 
 import { requestNext } from './end-scoring.js';
 import { selectAiPersonality } from './khoi-ai-reads-your-habits.js';
 import { resurfaceIce } from './lacquer-lanes-remember-every-path.js';
+import { iceWearSummary, resetIceWear } from './ice-wear-end-evolution.js';
 import { adoptNearestCall } from './landing-forecast-monte-carlo.js';
 import { buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
 import { deliverStone } from './match-loop.js';
@@ -41,10 +42,11 @@ export function resurfaceNow(state) {
     state.message = 'No resurface charges left this match.';
     return false;
   }
+  resetIceWear(state); // FIX6 PART3: pebble grid back to hall baseline
   state.resurfacedThisEnd = true;
   state.stats.resurfaces = (state.stats.resurfaces || 0) + 1;
   playResurfaceScrape();
-  state.message = `Ice resurfaced — lacquer memory wiped. ${state.resurfacesLeft} charge${state.resurfacesLeft === 1 ? '' : 's'} left.`;
+  state.message = `Ice resurfaced — lacquer memory wiped, pebble fresh at ${iceWearSummary(state).avgPebbleMm.toFixed(2)} mm. ${state.resurfacesLeft} charge${state.resurfacesLeft === 1 ? '' : 's'} left.`;
   refreshTactics(state);
   return true;
 }

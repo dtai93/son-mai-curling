@@ -26,7 +26,7 @@ export {
 // Spec M3 dimensions (metres). Sheet (x, y) maps to world (x, Y, y).
 // Y stack sits above the house discs (max 0.0055) and the lane inlay
 // (0.003) but below the stone body, so stones occlude the paths correctly.
-const SWEPT_WIDTH_M = 0.085;
+const SWEPT_WIDTH_M = 0.11;
 const SWEPT_Y = 0.007;
 const SWEPT_GLOW_WIDTH_M = 0.24;
 const SWEPT_GLOW_Y = 0.0062;
@@ -60,9 +60,9 @@ function buildSweptPath3D(points, opts = {}) {
     const glow = new THREE.Mesh(
       ribbonGeometry(pts, opts.glowWidthM || SWEPT_GLOW_WIDTH_M),
       new THREE.MeshBasicMaterial({
-        color: '#F5C542',
+        color: '#E39A00',
         transparent: true,
-        opacity: 0.30,
+        opacity: 0.35,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -74,14 +74,11 @@ function buildSweptPath3D(points, opts = {}) {
     group.add(glow);
   }
 
-  const material = new THREE.MeshStandardMaterial({
-    color: '#F5C542',
-    emissive: '#D99A16',
-    emissiveIntensity: 0.55,
-    roughness: 0.3,
-    metalness: 0.3,
+  // Unlit luminous gold: lit standard washed pale over bright ice.
+  const material = new THREE.MeshBasicMaterial({
+    color: '#E39A00',
     transparent: true,
-    opacity: 0.97,
+    opacity: 0.98,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -94,7 +91,7 @@ function buildSweptPath3D(points, opts = {}) {
   ribbon.renderOrder = 8;
   group.add(ribbon);
   addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
-  addPathEndRing(group, pts, '#F5C542', 'swept-end-ring', 0.98);
+  addPathEndRing(group, pts, '#E39A00', 'swept-end-ring', 0.98);
 
   if (opts.label) addIceTag(group, pts, opts.labelText || 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);
   return group;
@@ -712,7 +709,7 @@ function addEndCaps(group, pts, radius, material, y, renderOrder) {
 function addPathEndRing(group, pts, colour, name, opacity = 0.95) {
   const end = pts[pts.length - 1];
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.30, 0.40, 40),
+    new THREE.RingGeometry(0.25, 0.42, 40),
     new THREE.MeshBasicMaterial({
       color: colour, transparent: true, opacity,
       depthWrite: false, side: THREE.DoubleSide,

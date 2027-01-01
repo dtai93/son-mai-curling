@@ -19,6 +19,7 @@ import './skins-mode-carryover.js';
 import './data-skips.js';
 import './lacquer-lanes-remember-every-path.js';
 import './lacquer-inlay-ice.js';
+import './ice-wear-end-evolution.js';
 import './sweep-decision-split.js';
 import './ice-report-hall-weather.js';
 import './rules.js';
@@ -59,6 +60,7 @@ export {
   shopBuyEquip, dailyClaim, cycleHall, toggleAbilityCard,
 } from './input-actions.js';
 export { startTrial } from './state-init.js';
+export { iceWearSummary } from './ice-wear-end-evolution.js';
 
 /** Boot a match (or a frozen ?shot= scene) on the 3D canvas. */
 export function bootSonMai(canvas) {

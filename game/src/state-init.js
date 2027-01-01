@@ -8,6 +8,7 @@ import { KNOT_ZONE_R, pathRidesKnot } from './gold-jade-knot-bends-the-stone.js'
 import { HALL_ART, hallArtForShot } from './halls-art.js';
 import { HOUSE_CAM, houseCamLabel } from './house-cam-measures-cm.js';
 import { iceReportFor, iceReportForState } from './ice-report-hall-weather.js';
+import { ensureIceWear, iceWearSummary } from './ice-wear-end-evolution.js';
 import { analyzePlayerHabits, selectAiPersonality } from './khoi-ai-reads-your-habits.js';
 import { INLAY_LEGEND, inlayTilesForState } from './lacquer-inlay-ice.js';
 import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
@@ -28,7 +29,7 @@ import { tickWeightMeter } from './weight-meter-guard-draw-takeout-zones.js';
 
 /** Headline systems registry: inlay ice, Vietnam tour, hall art, house cam and the Gold-Jade Knot, wired into state by ensureV61State. */
 export const SON_MAI_SYSTEMS = {
-  inlayLegend: INLAY_LEGEND, inlayTilesForState, simulateLandingForecast, tourRoute: TOUR_ROUTE, tourSummary, hallArt: HALL_ART, hallArtForShot, houseCam: HOUSE_CAM, houseCamLabel, knotZoneR: KNOT_ZONE_R, pathRidesKnot, applyShotWheelCall, tickWeightMeter, skipAbilities: SKIP_ABILITIES, abilityForSkip, iceReportFor, iceReportForState, ensureMomentum, applyShotToMomentum, crowdReactionFor, momentumPressureFor, playCrowdRoar, multicamCams: MULTICAM_CAMS, multicamPlan, multicamLabel, multicamInfoForState, shopItems: SHOP_ITEMS, shopSummary, buyOrEquip, cosmeticsForState, dailyChallengeForDate, claimDailyReward, ensureSkins, skinOutcome, skinsAtStake, skinsLabel, isSkinsMode, ensureHotseat, isHotseat, hotseatTurnPrompt,
+  inlayLegend: INLAY_LEGEND, inlayTilesForState, simulateLandingForecast, tourRoute: TOUR_ROUTE, tourSummary, hallArt: HALL_ART, hallArtForShot, houseCam: HOUSE_CAM, houseCamLabel, knotZoneR: KNOT_ZONE_R, pathRidesKnot, applyShotWheelCall, tickWeightMeter, skipAbilities: SKIP_ABILITIES, abilityForSkip, iceReportFor, iceReportForState, ensureIceWear, iceWearSummary, ensureMomentum, applyShotToMomentum, crowdReactionFor, momentumPressureFor, playCrowdRoar, multicamCams: MULTICAM_CAMS, multicamPlan, multicamLabel, multicamInfoForState, shopItems: SHOP_ITEMS, shopSummary, buyOrEquip, cosmeticsForState, dailyChallengeForDate, claimDailyReward, ensureSkins, skinOutcome, skinsAtStake, skinsLabel, isSkinsMode, ensureHotseat, isHotseat, hotseatTurnPrompt,
 };
 
 
@@ -86,6 +87,8 @@ export function ensureV61State(state) {
   state.houseCamLabel = houseCamLabel(state);
   state.knotZoneR = KNOT_ZONE_R;
   state.iceReport = iceReportForState(state);
+  ensureIceWear(state); // FIX6 PART3 pebble wear grid (hall baseline)
+  state.iceWearSummary = iceWearSummary(state);
   ensureMomentum(state); // F4 needle (staged shots set it from their outcome)
   const activeKey = `${state.hallId}|${state.end || 1}|${state.stonesThrown || 0}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
@@ -212,6 +215,7 @@ export function setHall(state, id) {
   state.hallId = hallById(id).id;
   state.hall = hallById(state.hallId);
   state.iceReport = iceReportForState(state);
+  ensureIceWear(state); // new hall = new sheet, fresh pebble baseline
   const activeKey = `${state.hallId}|${state.end || 1}|${state.stonesThrown || 0}`;
   if (!state.frozen && state._activeHallKey !== activeKey) {
     state._activeHallKey = activeKey;

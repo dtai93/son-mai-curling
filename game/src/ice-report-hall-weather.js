@@ -32,32 +32,32 @@ export const ICE_REPORT_RECT = Object.freeze({ x: 12, y: 100, w: 150, h: 40 });
 
 const CONDITIONS = Object.freeze({
   'da-lat': Object.freeze({
-    id: 'da-lat', name: 'Đà Lạt', icon: '❄', tempC: -6.5,
+    id: 'da-lat', name: 'Đà Lạt', icon: '❄', tempC: -6.5, basePebbleMm: 1.35,
     friction: 0.92, curl: 1.0, gloss: 1, frost: 0,
     driftTempPerEnd: 0.18, driftFrictionPerEnd: 0.004, driftCurlPerEnd: -0.002,
     note: 'cold fast ice',
   }),
   'ha-noi': Object.freeze({
-    id: 'ha-noi', name: 'Hà Nội', icon: '◆', tempC: -3.5,
+    id: 'ha-noi', name: 'Hà Nội', icon: '◆', tempC: -3.5, basePebbleMm: 1.42,
     friction: 1.0, curl: 1.0, gloss: 0.35, frost: 0.1,
     driftTempPerEnd: 0.08, driftFrictionPerEnd: 0.002, driftCurlPerEnd: 0,
     note: 'normal ice',
   }),
   hue: Object.freeze({
-    id: 'hue', name: 'Huế', icon: '✦', tempC: -1.2,
+    id: 'hue', name: 'Huế', icon: '✦', tempC: -1.2, basePebbleMm: 1.50,
     friction: 1.10, curl: 1.20, gloss: 0.1, frost: 1,
     driftTempPerEnd: 0.12, driftFrictionPerEnd: 0.006, driftCurlPerEnd: 0.008,
     note: 'humid heavy frost',
   }),
   'hoi-an': Object.freeze({
-    id: 'hoi-an', name: 'Hội An', icon: '☀', tempC: -0.6,
+    id: 'hoi-an', name: 'Hội An', icon: '☀', tempC: -0.6, basePebbleMm: 1.46,
     friction: 1.03, curl: 0.82, gloss: 0.55, frost: 0,
     driftTempPerEnd: 0.22, driftFrictionPerEnd: 0.007, driftCurlPerEnd: -0.006,
     lateFromRock: 9, lateFrictionPerRock: 0.01, lateCurlPerRock: -0.008,
     note: 'warm, straight, slow late',
   }),
   'cuu-long': Object.freeze({
-    id: 'cuu-long', name: 'Cửu Long', icon: '◆', tempC: -3.0,
+    id: 'cuu-long', name: 'Cửu Long', icon: '◆', tempC: -3.0, basePebbleMm: 1.40,
     friction: 1.0, curl: 1.0, gloss: 0.4, frost: 0.08,
     driftTempPerEnd: 0.1, driftFrictionPerEnd: 0.003, driftCurlPerEnd: 0,
     note: 'balanced opening ice',
@@ -148,6 +148,7 @@ export function iceReportFor(hall, end, stonesThrown) {
     curlArrow: curlArrow(curl),
     gloss: base.gloss,
     frost: base.frost,
+    basePebbleMm: base.basePebbleMm, // FIX6 ice-wear grid seed (mm)
     late,
   };
   report.chipText = `${report.icon} ${tempC.toFixed(1)}°C ${report.speedArrow} ${report.curlArrow}`;

@@ -2,8 +2,11 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
 import { mulberry32 } from './random.js';
+import {
+  BURNISHED_MM, ICE_WEAR_BOUNDS, ICE_WEAR_COLS, ICE_WEAR_ROWS,
+} from './ice-wear-end-evolution.js';
 
-export { buildArenaSheet, updateArenaSheet };
+export { buildArenaSheet, updateArenaSheet, buildIceWearOverlay, updateIceWearOverlay };
 
 const ICE_X0 = -2;
 const ICE_X1 = 42;
@@ -113,10 +116,10 @@ function buildIce() {
   // grain doubles as a subtle bump so the pebble catches the light.
   const tex = canvasTexture(512, 128, (ctx, w, h) => {
     const rand = mulberry32(987654321);
-    ctx.fillStyle = '#CFE9FA';
+    ctx.fillStyle = '#EEF6FC'; // bright glacial ice (FIX6 PART3)
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 9000; i++) {
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(140,195,235,0.50)' : 'rgba(255,255,255,0.75)';
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(170,210,240,0.35)' : 'rgba(255,255,255,0.8)';
       const r = 0.5 + rand() * 1.3;
       ctx.beginPath();
       ctx.arc(rand() * w, rand() * h, r, 0, Math.PI * 2);
@@ -193,30 +196,112 @@ function buildMarkings() {
 function buildHouse(teeX) {
   const g = new THREE.Group();
   g.name = `house-${teeX}`;
+  // FIX6 PART3 spec rings, opaque above the translucent under-ice
+  // inlay/wear sheen (y <= 0.0018): 12-ft blue, 8-ft white, 4-ft
+  // vermilion, gold-ringed white button, razor-sharp from above.
   const rings = [
-    [SHEET.houseR, PALETTE.houseBlue, 0.002],
-    [SHEET.ring8, PALETTE.houseWhite, 0.003],
-    [SHEET.ring4, PALETTE.houseRed, 0.004],
-    [SHEET.buttonR, PALETTE.houseWhite, 0.005],
+    [SHEET.houseR, '#1C64B8', 0.002],
+    [SHEET.ring8, '#F7FAFF', 0.003],
+    [SHEET.ring4, '#D93829', 0.004],
+    [SHEET.buttonR, '#F7FAFF', 0.005],
   ];
   for (const [r, color, y] of rings) {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 96),
-      std(color, 0.3, { emissive: color, emissiveIntensity: 0.16, flatShading: false }));
+      std(color, 0.3, {
+        emissive: color, emissiveIntensity: 0.16, flatShading: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }));
     disc.rotation.x = -Math.PI / 2;
     disc.position.set(teeX, y, 0);
+    disc.renderOrder = 2;
     disc.receiveShadow = true;
     g.add(disc);
   }
   // Gold ring around the button.
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(SHEET.buttonR, SHEET.buttonR + 0.035, 48),
-    std(PALETTE.gold, 0.35, { metalness: 0.35 }),
+    std('#E8B931', 0.35, { metalness: 0.35 }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(teeX, 0.0055, 0);
+  ring.renderOrder = 2;
   ring.receiveShadow = true;
   g.add(ring);
   return g;
+}
+
+// ------------------------------------------------------- ice wear sheen
+
+/** Translucent wear overlay (hogline->backline): burnished centre
+ * gleams warm gold, untouched frost wings (end >= 4) tint pale blue.
+ * Painted from the real ice-wear grid; repainted only on version/end
+ * change. Sits under the house rings (y 0.0018, renderOrder 1). */
+function buildIceWearOverlay(state) {
+  const group = new THREE.Group();
+  group.name = 'ice-wear-overlay';
+  const { x0, x1, y0, y1 } = ICE_WEAR_BOUNDS;
+  let canvas = null;
+  let tex = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    canvas = document.createElement('canvas');
+    canvas.width = ICE_WEAR_ROWS * 10;
+    canvas.height = ICE_WEAR_COLS * 10;
+    tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+  }
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(x1 - x0, y1 - y0),
+    new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false,
+    }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set((x0 + x1) / 2, 0.0018, 0);
+  mesh.renderOrder = 1;
+  mesh.name = 'ice-wear-sheen';
+  group.add(mesh);
+  group.userData = { canvas, tex, signature: null };
+  updateIceWearOverlay(group, state);
+  return group;
+}
+
+function updateIceWearOverlay(group, state) {
+  if (!group || !group.userData) return group;
+  const grid = state && state.iceWear && Array.isArray(state.iceWear.cells)
+    ? state.iceWear : null;
+  const end = state && Number.isFinite(state.end) ? state.end : grid ? grid.end : 1;
+  const signature = grid ? `${grid.hallId}|${grid.version}|${end}` : 'none';
+  if (group.userData.signature === signature) return group;
+  group.userData.signature = signature;
+  const { canvas, tex } = group.userData;
+  if (!canvas || !tex) return group;
+  const g = canvas.getContext('2d');
+  if (!g) return group;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (grid) {
+    const cw = canvas.width / ICE_WEAR_ROWS;
+    const ch = canvas.height / ICE_WEAR_COLS;
+    const late = end < 4 ? 0 : Math.min(1, (end - 3) / 5);
+    for (let r = 0; r < ICE_WEAR_ROWS; r++) {
+      for (let c = 0; c < ICE_WEAR_COLS; c++) {
+        const v = grid.cells[r * ICE_WEAR_COLS + c];
+        if (v < BURNISHED_MM) {
+          const a = 0.10 + 0.26 * Math.min(1, (BURNISHED_MM - v) / 0.33);
+          g.fillStyle = `rgba(232,185,49,${a.toFixed(3)})`; // gold sheen
+        } else if (v < grid.basePebbleMm - 0.08) {
+          g.fillStyle = 'rgba(232,185,49,0.07)'; // polishing channel
+        } else if (late > 0 && (c < 2 || c >= ICE_WEAR_COLS - 2)
+          && v >= grid.basePebbleMm - 0.02) {
+          g.fillStyle = `rgba(150,200,245,${(0.20 * late).toFixed(3)})`;
+        } else continue;
+        g.fillRect(r * cw - 1, c * ch - 1, cw + 2, ch + 2);
+      }
+    }
+  }
+  tex.needsUpdate = true;
+  group.userData.end = end;
+  return group;
 }
 
 // ---------------------------------------------------------------- boards

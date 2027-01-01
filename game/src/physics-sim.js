@@ -8,6 +8,7 @@ import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
 import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
 import { doubleLaneBias } from './skip-ability-cards-once-per-match.js';
 import { iceReportFor } from './ice-report-hall-weather.js';
+import { iceWearBiasAt, stampIceWear } from './ice-wear-end-evolution.js';
 
 export function computeCurlAcceleration(speed, spin, sweep, env) {
   const ice = iceProfile(env);
@@ -145,14 +146,17 @@ export function predictShotTrajectory(shot) {
       : [];
   // Forecast honours the armed ability exactly like the live throw.
   if (shot.ability) stone.ability = shot.ability;
+  // FIX6 PART3: forecast reads the real wear grid (never stamps it),
+  // so Monte Carlo prices the burnished channel / frost wings live.
+  const wearGrid = shot.iceWear || (shot.state && shot.state.iceWear) || null;
   const points = [];
   for (let i = 0; i < 1600; i++) {
     const laneBias = stone.ability && stone.ability.laneReadTwice
       ? doubleLaneBias(laneBiasCached(shot.lanes, stone))
       : laneBiasCached(shot.lanes, stone);
     const bias = mergeIceBias(
-      laneBias,
-      inlayBiasAt(inlayTiles, stone.x, stone.y),
+      mergeIceBias(laneBias, inlayBiasAt(inlayTiles, stone.x, stone.y)),
+      wearGrid ? iceWearBiasAt(wearGrid, stone.x, stone.y, shot.end) : null,
     );
     stepStoneMotion(stone, 1 / 40, sweep, bias, shotEnv(shot));
     if (i % 2 === 0) {
@@ -205,13 +209,15 @@ function stepWorldOnce(state, dt) {
       ? doubleLaneBias(cachedLaneBias(state.lanes, stone))
       : cachedLaneBias(state.lanes, stone);
     const bias = mergeIceBias(
-      laneBias,
-      inlayBiasAt(inlayTiles, stone.x, stone.y),
+      mergeIceBias(laneBias, inlayBiasAt(inlayTiles, stone.x, stone.y)),
+      iceWearBiasAt(state, stone.x, stone.y, state.end),
     );
     stepStoneMotion(stone, dt, sweep, bias, env);
     if (stone.x >= SHEET.hogX) {
       stone.crossedHog = true;
       polishFromStone(state, stone, sweep > 0.2);
+      // FIX6 PART3: stone + broom polish the pebble grid (hog->back).
+      if (!state.forecastOnly) stampIceWear(state, stone, dt, sweep); // forecasts read wear, never stamp
     }
     if (stone === delivery && sweep > 0.2) {
       recordBrushTrail(state, stone);
