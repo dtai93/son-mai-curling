@@ -246,7 +246,7 @@ function validateLayout(shot, layout) {
   // inset is gone (thrower is big in the behind-hack main view).
   if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
-    if (!rect || rect.x !== 984 || rect.y !== 64 || rect.w !== 280 || rect.h !== 180) bad('pip rect 984,64 280x180');
+    if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== 240) bad('pip rect 938,64 330x240');
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
   } else if (layout.pip) bad('pip present on cup');
   if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');

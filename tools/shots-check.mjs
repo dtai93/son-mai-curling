@@ -3311,8 +3311,8 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') {
     const pip = layout.pip;
-    if (!pip || !pip.rect || pip.rect.x !== 984 || pip.rect.y !== 64 || pip.rect.w !== 280 || pip.rect.h !== 180)
-      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 984,64 280x180`);
+    if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== 240)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x240`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
       // cm labels must equal the computed distance for every recorded
@@ -3337,7 +3337,7 @@ function checkM3(shot, layout, fails) {
           || m.to.y < pip.rect.y || m.to.y > pip.rect.y + pip.rect.h)
           fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
-      REPORT.push(`${shot.id} pip 280x180 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+      REPORT.push(`${shot.id} pip 330x240 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
     }
     // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
     // projected from the recorded camera, not from a recorded bbox.

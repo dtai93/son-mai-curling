@@ -5,6 +5,7 @@ import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
 import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
 import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
+import { setHouseCamPlans } from './house-cam-measures-cm-distances.js';
 import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
 import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
@@ -18,7 +19,7 @@ export const HUD_LAYOUT = Object.freeze({
   grid: 8,
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 48 }),
   banner: Object.freeze({ y: 56, h: 36, minW: 440, maxW: 640 }),
-  pip: Object.freeze({ x: 984, y: 64, w: 280, h: 180 }),
+  pip: Object.freeze({ x: 938, y: 64, w: 330, h: 240 }),
   // One-row strip just above the hint bar: x 8..1272, height 52.
   // 48 (top) + 52 (call) + 44 (hint) = 144 px = 18% of frame height.
   callCard: Object.freeze({ x: 8, y: 700, w: 1264, h: 52, alpha: 0.94 }),
@@ -687,6 +688,9 @@ function drawHud3D(g, state = {}, opts = {}) {
   )), 0, 100);
   const plans = plansOf(state, winPct);
   const shot = opts.shot || state.shotName || state.shot || state.scene || '';
+  // FIX4 item 0: hand the real plans to the tactical House Cam, which
+  // the renderer draws right after this HUD with only the stones.
+  setHouseCamPlans(shot === 'cup' ? null : plans, state.thrower);
   const isCover = opts.cover != null ? !!opts.cover : shot === 'cover';
   const isReplay = shot === 'replay';
   const isCup = shot === 'cup';
