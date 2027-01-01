@@ -670,7 +670,27 @@ function renderFrame3D(canvas, hudCanvas, state) {
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
-    sweepAnchor, sweepStreakAnchors });
+    sweepAnchor, sweepStreakAnchors,
+    coverForecast: (() => {
+      // FIX5 item 7: selected plan's real Monte Carlo forecast.
+      // Path = simulatePlanOutcomes plan.path from the moving stone
+      // on; ghost = plan stop (stopX/stopY); tag = stopCm + the
+      // plan forecast inHousePct, same values as the plan card.
+      if (s.shotName !== 'cover' || !s.delivery) return null;
+      const plans = Array.isArray(s.planOutcomes) ? s.planOutcomes : [];
+      const plan = plans.find((p) => p.selected || p.id === s.callId) || plans[0];
+      if (!plan || !Array.isArray(plan.path) || plan.stopX == null) return null;
+      const pts = plan.path.filter((p) => p && p.x >= s.delivery.x - 0.05);
+      if (pts.length < 2) return null;
+      const inHousePct = Math.round(plan.inHousePct != null ? plan.inHousePct
+        : (plan.forecast && plan.forecast.inHousePct) || 0);
+      return {
+        points: pts.map((p) => projectToScreen(rig.camera, p.x, 0.03, p.y)),
+        ghost: projectToScreen(rig.camera, plan.stopX, 0.03, plan.stopY),
+        stopCm: plan.stopCm, inHousePct,
+        label: `FORECAST \u00b7 ${plan.stopCm} cm \u00b7 ${inHousePct}% IN HOUSE`,
+      };
+    })() });
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));

@@ -1138,6 +1138,38 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(rect);
   }
 
+  // FIX5 item 7: cover forecast tag beside the ghost stone. Values
+  // come from opts.coverForecast (selected plan Monte Carlo, built
+  // by the renderer from state.planOutcomes); pill placed clear of
+  // avoid rects (stones/badges/house), UI, tags, minimap, hurry call.
+  const coverForecast = isCover && opts.coverForecast
+    && Array.isArray(opts.coverForecast.points)
+    && opts.coverForecast.points.length > 1
+    && opts.coverForecast.ghost ? opts.coverForecast : null;
+  let forecastTagRect = null;
+  if (coverForecast) {
+    const label = String(coverForecast.label || '');
+    let w = Math.ceil(label.length * 7.6) + 24;
+    if (g) { setFont(g, 13, 800); w = Math.ceil(g.measureText(label).width) + 24; }
+    const h = 26; const gh = coverForecast.ghost;
+    const cands = [
+      { x: Math.round(gh.x + 44), y: Math.round(gh.y - 40), w, h },
+      { x: Math.round(gh.x + 44), y: Math.round(gh.y + 26), w, h },
+      { x: Math.round(gh.x - w - 44), y: Math.round(gh.y - 40), w, h },
+      { x: Math.round(gh.x - w / 2), y: Math.round(gh.y + 52), w, h },
+      { x: Math.round(gh.x - w / 2), y: Math.round(gh.y - 84), w, h },
+      { x: Math.round(gh.x + 70), y: Math.round(gh.y - 90), w, h },
+      { x: Math.round(gh.x - 170), y: Math.round(gh.y - 132), w, h },
+      { x: Math.round(gh.x - 320), y: Math.round(gh.y + 96), w, h },
+      { x: Math.round(gh.x - 60), y: Math.round(gh.y + 150), w, h },
+    ].map((c) => ({ ...c, x: clamp(c.x, 84, 1280 - 8 - w),
+      y: clamp(c.y, 56, 676 - 8 - h) }));
+    forecastTagRect = { name: 'cover-forecast-tag',
+      ...placeClear(cands, avoid.concat(uiRects, tagRects,
+        hurryRect ? [hurryRect] : [])), opaque: 0.94, label };
+    uiRects.push(forecastTagRect);
+  }
+
   if (!isCup) uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
 
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
@@ -1175,6 +1207,11 @@ function drawHud3D(g, state = {}, opts = {}) {
         .filter((st) => st && st.alive !== false).length,
       trailPoints: ((state.activeTrail && state.activeTrail.points) || []).length,
     } : null,
+    coverForecast: coverForecast ? { label: coverForecast.label,
+      stopCm: coverForecast.stopCm, inHousePct: coverForecast.inHousePct,
+      points: coverForecast.points.length, ghost: coverForecast.ghost,
+      tagRect: forecastTagRect ? { x: forecastTagRect.x, y: forecastTagRect.y,
+        w: forecastTagRect.w, h: forecastTagRect.h } : null } : null,
     sweepCall: hurryRect ? { label: 'HURRY HARD!',
       rect: { x: hurryRect.x, y: hurryRect.y, w: hurryRect.w, h: hurryRect.h } } : null,
     replayMulticam: multicamInfo
@@ -1560,6 +1597,44 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
       text(g, tag.label, cx, tag.y + 22, 17, C.goldBright, 'center', 800, tag.w - 16);
+    }
+
+    // --- FIX5 item 7 cover forecast: glowing gold curve from the
+    // moving stone to a translucent ghost at the predicted rest ---
+    if (coverForecast && forecastTagRect) {
+      const pts = coverForecast.points;
+      g.save();
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      const trace = () => {
+        g.beginPath();
+        pts.forEach((p, i) => (i === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)));
+      };
+      g.shadowColor = 'rgba(242,193,78,0.95)'; g.shadowBlur = 12;
+      trace(); g.strokeStyle = '#F2C14E'; g.lineWidth = 4; g.stroke();
+      g.shadowBlur = 0;
+      trace(); g.strokeStyle = 'rgba(255,248,220,0.95)';
+      g.lineWidth = 1.5; g.stroke();
+      // Ghost stone: translucent ellipse + handle bar + gold rim.
+      const gh = coverForecast.ghost;
+      g.beginPath();
+      g.ellipse(gh.x, gh.y, 40, 30, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255,244,214,0.55)'; g.fill();
+      g.lineWidth = 2.5; g.strokeStyle = 'rgba(242,209,107,0.95)'; g.stroke();
+      g.beginPath();
+      g.ellipse(gh.x, gh.y - 4, 17, 10, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(215,38,61,0.45)'; g.fill();
+      g.strokeStyle = 'rgba(43,27,18,0.55)'; g.lineWidth = 1.5; g.stroke();
+      // Leader + tag pill.
+      const t = forecastTagRect;
+      g.beginPath();
+      g.moveTo(gh.x, gh.y);
+      g.lineTo(t.x + t.w / 2, t.y + t.h / 2);
+      g.strokeStyle = C.goldBright; g.lineWidth = 2; g.stroke();
+      roundRectPath(g, t.x, t.y, t.w, t.h, 8);
+      g.fillStyle = 'rgba(58,16,12,0.94)'; g.fill();
+      g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
+      text(g, t.label, t.x + t.w / 2, t.y + 18, 13, C.goldBright, 'center', 800);
+      g.restore();
     }
 
     // --- FIX5 item 5 minimap: whole sheet top-down from real sim ---
