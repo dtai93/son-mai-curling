@@ -18,6 +18,14 @@ export function hammerExpectedValue(state, planner) {
   return acc / weightSum;
 }
 
+/** One decimal, sign on the positive side: "+1.7 pts". Shared with the scoreboard. */
+export function formatHammerEv(value) {
+  if (!Number.isFinite(value)) return '';
+  const rounded = Math.round(value * 10) / 10;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(1)} pts`;
+}
+
 import { otherTeam } from '../config.js';
 import { simulatePlanOutcomes } from '../landing-forecast-monte-carlo.js';
 import { scoreEnd } from '../rules.js';
