@@ -3369,7 +3369,7 @@ function checkM3(shot, layout, fails) {
     // an honest Monte Carlo label replaces the scattered-dot fan.
     if (layout.throwerPip) fails.push(`${shot.id} 3d-thrower-pip present, want removed (FIX2 A)`);
     const fc = layout.forecast || {};
-    if (fc.kind !== 'gradient-cone') fails.push(`${shot.id} 3d-forecast-cone kind ${fc.kind} want gradient-cone`);
+    if (fc.kind !== 'curved-gradient-fan') fails.push(`${shot.id} 3d-forecast-fan kind ${fc.kind} want curved-gradient-fan`);
     if (!Number.isFinite(fc.inHousePct) || fc.inHousePct < 0 || fc.inHousePct > 100)
       fails.push(`${shot.id} 3d-forecast-pct ${fc.inHousePct} want 0..100`);
     else if (typeof fc.label !== 'string' || !fc.label.includes(`${fc.inHousePct}% IN HOUSE`))
@@ -3377,10 +3377,10 @@ function checkM3(shot, layout, fails) {
     if (!fc.mean || Math.hypot(fc.mean.x - 36.02, fc.mean.y) > 1.829)
       fails.push(`${shot.id} 3d-forecast-mean ${JSON.stringify(fc.mean)} outside house`);
     const conePts = layout.staging && layout.staging.forecastPoints;
-    if (!(conePts >= 10)) fails.push(`${shot.id} 3d-forecast-cone-points ${conePts} want >=10 spine points`);
+    if (!(conePts >= 10)) fails.push(`${shot.id} 3d-forecast-fan-points ${conePts} want >=10 spine points`);
     const pa = layout.paths || {};
     if (!pa.swept || !pa.unswept) fails.push(`${shot.id} 3d-aim-paths swept=${pa.swept} unswept=${pa.unswept} want both ribbons`);
-    else REPORT.push(`${shot.id} forecast cone ${fc.label} spine ${conePts} pts, swept/unswept ${pa.swept}/${pa.unswept} pts`);
+    else REPORT.push(`${shot.id} forecast fan ${fc.label} spine ${conePts} pts, swept/unswept ${pa.swept}/${pa.unswept} pts`);
   }
   if (shot.kind === 'replay') {
     const st = layout.staging || {};

@@ -252,7 +252,7 @@ function validateLayout(shot, layout) {
   if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');
   if (shot === 'aim') {
     const fc = layout.forecast || {};
-    if (fc.kind !== 'gradient-cone') bad(`forecast kind ${fc.kind} want gradient-cone`);
+    if (fc.kind !== 'curved-gradient-fan') bad(`forecast kind ${fc.kind} want curved-gradient-fan`);
     if (!Number.isFinite(fc.inHousePct) || fc.inHousePct < 0 || fc.inHousePct > 100) bad('forecast inHousePct');
     if (typeof fc.label !== 'string' || !fc.label.includes(`${fc.inHousePct}% IN HOUSE`)) bad('forecast label % IN HOUSE');
     if (!fc.mean || !Number.isFinite(fc.mean.x) || !Number.isFinite(fc.mean.y)) bad('forecast mean');

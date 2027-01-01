@@ -429,13 +429,15 @@ function practiceStone(x, z, colour) {
 }
 
 function buildAim(state) {
-  // FIX3 item 4: BOLD smooth gradient forecast cone on the ice from
-  // the hack stone to an oval landing zone at the far house. It sits
-  // ABOVE the F1 weight bands (renderOrder 6 vs bands 1-3, y 0.055)
-  // and below the swept/unswept ribbons (renderOrder 8), alpha 0.92
-  // gold -> red-orange, with a bright edge so it can never read as
-  // missing. Swept (solid gold) / unswept (dashed white) ribbons are
-  // drawn by swept-vs-unswept-paths from render pathData.
+  // FIX4 item 2: curved Monte-Carlo gradient FAN following the curl
+  // (not a straight lane). The spine is the real predicted
+  // trajectory bowed laterally so the curl reads at the far house;
+  // across the fan the colour runs gold core -> red edge and down
+  // the sheet gold -> orange -> red, alpha >= 0.5 everywhere,
+  // ending in a concentric gold-core / red-edge oval landing zone
+  // at the forecast mean. The "% IN HOUSE" label is drawn beside
+  // the oval by drawShotStagingHud (label hook: info.forecast
+  // .labelAnchor = oval centre, info.forecast.label = the text).
   const group = new THREE.Group();
   group.name = 'shot-staging-aim-cone';
   const fc = state.landingForecast || {};
@@ -450,10 +452,7 @@ function buildAim(state) {
       end: state.end, stonesThrown: state.stonesThrown,
       lanes: state.lanes, seed: state.seed }) || [];
   } catch (e) { pts = []; }
-  // Dense sampling for a smooth cone; always start at the hack stone
-  // and finish exactly at the oval centre even if the raw trajectory
-  // stops short of the forecast mean.
-  let sampled = pts.filter((_, i) => i % 4 === 0);
+  let sampled = pts.filter((_, i) => i % 3 === 0);
   if (pts.length && sampled[sampled.length - 1] !== pts[pts.length - 1]) {
     sampled.push(pts[pts.length - 1]);
   }
@@ -464,64 +463,96 @@ function buildAim(state) {
   if (Math.hypot(lastPt.x - mean.x, lastPt.y - mean.y) > 0.35) {
     sampled.push({ x: mean.x, y: mean.y });
   }
-  if (sampled.length > 2) {
+  // Bow the spine against the curl direction so the fan visibly
+  // curves: zero at the hack stone and at the oval, max ~0.95 m
+  // of lateral bow mid-sheet (spin sign flips the bow).
+  const spinSign = (state.spin == null ? 1 : state.spin) >= 0 ? 1 : -1;
+  const bowM = 0.95;
+  const spine = sampled.map((pt, i) => {
+    const t = sampled.length > 1 ? i / (sampled.length - 1) : 0;
+    return { x: pt.x, y: pt.y - spinSign * bowM * Math.sin(Math.PI * Math.pow(t, 0.92)) };
+  });
+  spine[0] = { x: SHEET.hackX, y: 0 };
+  spine[spine.length - 1] = { x: mean.x, y: mean.y };
+  if (spine.length > 2) {
+    const ACROSS = [-1, -0.55, 0, 0.55, 1]; // edge .. core .. edge
     const positions = [];
     const colors = [];
     const indices = [];
-    const cNear = new THREE.Color('#FF9E00'); // saturated gold-orange at the stone (round2: pale gold vanished on ice)
-    const cFar = new THREE.Color('#E83A1E'); // red at the landing oval
+    const gold = new THREE.Color('#FFC93D');
+    const orange = new THREE.Color('#FF7A1E');
+    const red = new THREE.Color('#E83A1E');
     const edgeL = [];
     const edgeR = [];
-    sampled.forEach((pt, i) => {
-      const t = i / (sampled.length - 1);
-      const next = sampled[Math.min(sampled.length - 1, i + 1)];
-      const prev = sampled[Math.max(0, i - 1)];
+    spine.forEach((pt, i) => {
+      const t = i / (spine.length - 1);
+      const next = spine[Math.min(spine.length - 1, i + 1)];
+      const prev = spine[Math.max(0, i - 1)];
       let dx = next.x - prev.x; let dz = next.y - prev.y;
       const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
-      const half = 0.24 + Math.pow(t, 1.1) * 1.78; // round2: wider cone, reads at distance
-      const lx = pt.x - dz * half; const lz = pt.y + dx * half;
-      const rx = pt.x + dz * half; const rz = pt.y - dx * half;
-      positions.push(lx, 0.055, lz, rx, 0.055, rz);
-      edgeL.push({ x: lx, y: lz });
-      edgeR.push({ x: rx, y: rz });
-      const c = cNear.clone().lerp(cFar, Math.pow(t, 0.65)); // red arrives sooner down-sheet
-      colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      const half = 0.20 + Math.pow(t, 1.15) * 1.62;
+      // Down-sheet colour: gold at the stone, red at the house.
+      const along = t < 0.55
+        ? gold.clone().lerp(orange, t / 0.55)
+        : orange.clone().lerp(red, (t - 0.55) / 0.45);
+      ACROSS.forEach((a) => {
+        const vx = pt.x - dz * half * a;
+        const vz = pt.y + dx * half * a;
+        positions.push(vx, 0.055, vz);
+        // Across colour: gold core -> red edge; alpha core 0.90,
+        // edge 0.55 (always >= 0.5 per spec).
+        const c = along.clone().lerp(red, Math.pow(Math.abs(a), 1.4) * 0.85);
+        if (Math.abs(a) < 0.1) c.lerp(gold, 0.55 * (1 - t * 0.6));
+        colors.push(c.r, c.g, c.b, 0.90 - Math.abs(a) * 0.35);
+        if (a === -1) edgeL.push({ x: vx, y: vz });
+        if (a === 1) edgeR.push({ x: vx, y: vz });
+      });
       if (i > 0) {
-        const a = (i - 1) * 2;
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        const a0 = (i - 1) * ACROSS.length;
+        for (let k = 0; k < ACROSS.length - 1; k++) {
+          indices.push(a0 + k, a0 + k + 1, a0 + ACROSS.length + k,
+            a0 + k + 1, a0 + ACROSS.length + k + 1, a0 + ACROSS.length + k);
+        }
       }
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
     geo.setIndex(indices);
-    const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.92,
+    const fan = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 1,
       depthWrite: false, side: THREE.DoubleSide,
     }));
-    cone.name = 'forecast-cone';
-    cone.renderOrder = 6; // above weight bands (1-3), below paths (8)
-    cone.layers.set(1); // main view only: House Cam stays a clean house
-    group.add(cone);
-    // Bright cone edges so the fan outline reads at 0.6 scale too.
+    fan.name = 'forecast-fan';
+    fan.renderOrder = 6; // above weight bands (1-3), below paths (8)
+    fan.layers.set(1); // main view only: House Cam stays a clean house
+    group.add(fan);
     for (const edge of [edgeL, edgeR]) {
-      const rim = ribbon(edge, 0.1, 0.066, basic('#FFF3CF', 0.98));
+      const rim = ribbon(edge, 0.09, 0.066, basic('#FFF3CF', 0.95));
       rim.traverse((o) => { o.renderOrder = 7; o.layers.set(1); });
       group.add(rim);
     }
   }
-  // Oval landing zone at the forecast mean, same layer as the cone.
-  const oval = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
-    basic('#E83A1E', 0.78));
-  oval.rotation.x = -Math.PI / 2;
-  oval.scale.set(1.6, 0.9, 1);
-  oval.position.set(mean.x, 0.06, mean.y);
-  oval.name = 'forecast-oval';
-  oval.renderOrder = 6;
-  oval.layers.set(1);
-  group.add(oval);
-  const ovalRing = flatRing(1, 0.04, basic('#FFF3CF', 0.98), mean.x, 0.065, mean.y);
-  ovalRing.scale.set(1.6, 0.9, 1);
+  // Concentric oval landing zone at the forecast mean: red edge
+  // (alpha 0.55) -> orange -> gold core (alpha 0.92), cream ring.
+  const ovalLayers = [
+    { sx: 1.95, sz: 1.08, colour: '#E83A1E', alpha: 0.55, y: 0.058 },
+    { sx: 1.38, sz: 0.76, colour: '#FF7A1E', alpha: 0.70, y: 0.062 },
+    { sx: 0.80, sz: 0.45, colour: '#FFC93D', alpha: 0.92, y: 0.066 },
+  ];
+  for (const layer of ovalLayers) {
+    const oval = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
+      basic(layer.colour, layer.alpha));
+    oval.rotation.x = -Math.PI / 2;
+    oval.scale.set(layer.sx, layer.sz, 1);
+    oval.position.set(mean.x, layer.y, mean.y);
+    oval.name = 'forecast-oval';
+    oval.renderOrder = 6;
+    oval.layers.set(1);
+    group.add(oval);
+  }
+  const ovalRing = flatRing(1, 0.04, basic('#FFF3CF', 0.98), mean.x, 0.07, mean.y);
+  ovalRing.scale.set(1.95, 1.08, 1);
   ovalRing.renderOrder = 7;
   ovalRing.traverse((o) => o.layers.set(1));
   group.add(ovalRing);
@@ -545,8 +576,11 @@ function buildAim(state) {
   return { group, info: {
     forecastPoints: sampled.length, arrowheads: 0,
     neighbourSheet: { players: 3, coach: 1, stones: 4 },
-    forecast: { kind: 'gradient-cone', mean, alpha: 0.92,
+    forecast: { kind: 'curved-gradient-fan', mean, alpha: 0.9, alphaMin: 0.55,
+      curved: true, bowM, coreColour: '#FFC93D', edgeColour: '#E83A1E',
       coneFrom: { x: SHEET.hackX, y: 0 }, oval: { x: mean.x, y: mean.y },
+      ovalRadii: { x: 1.95, z: 1.08 },
+      labelAnchor: { x: mean.x, y: mean.y },
       inHousePct: fc.inHousePct != null ? fc.inHousePct : null,
       label: fc.inHousePct != null ? `${fc.inHousePct}% IN HOUSE` : 'IN HOUSE' },
   } };
