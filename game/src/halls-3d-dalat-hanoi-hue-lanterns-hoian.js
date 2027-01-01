@@ -1035,7 +1035,7 @@ function buildHallAtmosphere(hallId, score) {
   // sits in the visible band above the slim crowd (cover Đà Lạt pine
   // ridge + chalet, replay Huế citadel gate) instead of above frame.
   const sidePlace = { 'da-lat': [36.9, -2.9, 0.20], hue: [37.6, -4.45, 0.32],
-    'ha-noi': [36, -8.2, 1.0], 'hoi-an': [36, -4.6, 0.28] }[hall.id] || [36, -8.2, 1.0]; // da-lat chalet beside crowd, hue gate above crowd, hoi-an shophouse behind winners
+    'ha-noi': [36, -8.2, 1.0], 'hoi-an': [31.2, -3.15, 0.24] }[hall.id] || [36, -8.2, 1.0]; // da-lat chalet beside crowd, hue gate above crowd, hoi-an yellow wall above the cup banner
   landmarkSide.position.set(sidePlace[0], 0, sidePlace[1]);
   landmarkSide.scale.setScalar(sidePlace[2]);
   const landmarkEnd = buildLandmark(hall);

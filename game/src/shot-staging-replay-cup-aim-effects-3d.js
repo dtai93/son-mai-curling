@@ -249,10 +249,10 @@ function buildCup(state) {
   // in the bottom-left corner and the frame cut it to "027".
   group.add(plate(['TẾT CUP', '2027'], 0.40, 0.14, px, 0.46, pz + 0.14, 0));
 
-  // A short Hội An lantern row in the far band, above the banner and
-  // left of the house cam. The shophouse strings sit above this frame.
+  // Silk lanterns on the Hội An wall, in the strip above the far
+  // banner (the wall itself is the hoi-an side landmark).
   const lanternColours = ['#E23B2F', '#F2C14E', '#1FA88B'];
-  [[29.6, 0.78, -2.12], [31.2, 0.68, -2.20], [32.8, 0.80, -2.08]].forEach(([x, y, z], i) => {
+  [[29.9, 0.58, -2.86], [31.2, 0.64, -2.92], [32.5, 0.56, -2.84]].forEach(([x, y, z], i) => {
     const colour = lanternColours[i];
     const bulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 12, 10),
