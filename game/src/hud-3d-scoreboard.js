@@ -8,7 +8,7 @@ export const HUD_LAYOUT = Object.freeze({
   grid: 8,
   topBar: Object.freeze({ x: 0, y: 0, w: 1280, h: 48 }),
   banner: Object.freeze({ y: 56, h: 36, minW: 400, maxW: 640 }),
-  pip: Object.freeze({ x: 1018, y: 64, w: 250, h: 200 }),
+  pip: Object.freeze({ x: 1018, y: 96, w: 250, h: 168 }),
   // FIX7 PART3: bottom strip is ONE compact row just above the hint
   // bar (call % + AI intent on cover, replay comparison on replay).
   callCard: Object.freeze({ x: 8, y: 724, w: 1264, h: 36, alpha: 0.75 }),

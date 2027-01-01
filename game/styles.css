@@ -73,3 +73,17 @@ h1 {
   letter-spacing: 0;
 }
 #stage > #rest-forecast:empty { display: none; }
+#stage > #end-plan-ribbon #end-plan-ribbon {
+  white-space: pre-line;
+  max-width: 520px;
+  font-size: 14px;
+  line-height: 1.25;
+  padding: 4px 8px;
+}
+#stage > #weight-meter #weight-zone-meter {
+  width: 240px;
+  padding: 4px 6px;
+}
+#stage > #weight-meter #weight-zone-meter .zone-bar { height: 16px; }
+#stage > #weight-meter #weight-zone-meter .zone-seg { font-size: 9px; letter-spacing: 0; }
+#stage > #weight-meter #weight-zone-meter .zone-label { font-size: 12px; margin-top: 2px; }

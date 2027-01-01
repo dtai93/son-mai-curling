@@ -223,18 +223,40 @@ function refreshClubHud(state) {
   }
   widgets.scoreboard.update(state);
   const aiming = state.phase === 'aim' || state.shotName === 'aim';
-  if (aiming) widgets.weightMeter.update(state);
-  if (widgets.weightMeter.element) widgets.weightMeter.element.hidden = !aiming;
-  const showPlan = !aiming && (state.shotName === 'replay' || state.shotName === 'cover'
-    || state.phase === 'summary' || state.phase === 'replay' || state.phase === 'over');
-  if (state.endPlan) widgets.planRibbon.update(state.endPlan);
-  if (widgets.planRibbon.element) widgets.planRibbon.element.hidden = !showPlan;
+  const detail = !!state.hudDetail;
+  const splitLabel = sweepDecisionLabel(state.sweepDecision);
+  let card = '';
+  if (state.shotName === 'cover' || (state.phase === 'slide' && splitLabel)) {
+    if (splitLabel) card = `NO SWEEP: ${splitLabel.noSweep}\nSWEEP HARD: ${splitLabel.sweep}`;
+  } else if (aiming && state.endPlan && state.endPlan.text) {
+    card = state.endPlan.text;
+  } else if (state.endPlan && state.endPlan.text
+    && (state.shotName === 'replay' || state.shotName === 'cup'
+      || state.phase === 'summary' || state.phase === 'over')) {
+    card = state.endPlan.text;
+  }
+  const showMeter = aiming && (detail || !state.shotName || state.shotName === 'aim');
+  const showCard = !!card && (detail || state.shotName !== 'cup' || !!state.endPlan);
+  if (showMeter) widgets.weightMeter.update(state);
+  setWidgetHidden(widgets.weightMeter && widgets.weightMeter.element, !showMeter);
+  if (showCard && widgets.planRibbon) {
+    widgets.planRibbon.element.textContent = card;
+    widgets.planRibbon.element.dataset.steps = card.split('\n').length;
+  }
+  setWidgetHidden(widgets.planRibbon && widgets.planRibbon.element, !showCard);
   const rest = document.getElementById('rest-forecast');
   if (rest) {
-    const label = state.phase === 'aim' || state.shotName ? '' : (state.restForecastLabel || '');
+    const label = !detail || state.phase === 'aim' || state.shotName
+      ? '' : (state.restForecastLabel || '');
     rest.textContent = label;
     rest.hidden = !label;
   }
+}
+
+function setWidgetHidden(el, hidden) {
+  if (!el) return;
+  el.hidden = hidden;
+  if (el.parentElement && el.parentElement.id !== 'stage') el.parentElement.hidden = hidden;
 }
 
 
@@ -795,7 +817,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const crowdReaction = crowdReactionFor(s, bobT);
   if (ctx.hallGroup) {
     updateArenaDetail(ctx.hallGroup, bobT, {
-      celebrate: s.shotName === 'cup', crowd: crowdReaction,
+      celebrate: s.shotName === 'cup' && !!s.hudDetail, crowd: crowdReaction,
     });
   }
   const crowdDrawn = (ctx.hallGroup && ctx.hallGroup.userData.crowdReaction) || crowdReaction;
@@ -804,8 +826,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // FIX2 A: House Cam top-right on cover/aim/replay; the aim thrower
   // inset is removed (the thrower is big in the main behind-hack view).
   const showPip = (s.shotName === 'cover' || s.shotName === 'aim'
-    || s.shotName === 'replay' || !s.shotName)
-    && !s.shopOpen && s.phase !== 'over'; // F6 shop panel owns top-right
+    || s.shotName === 'replay' || s.shotName === 'cup' || !s.shotName)
+    && !(s.hudDetail && s.shopOpen)
+    && (s.phase !== 'over' || s.shotName === 'cup');
   const showThrowerPip = false;
   const renderPips = () => {
     if (showPip) {
@@ -928,8 +951,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));
-  const stagingHud = drawShotStagingHud(hudCtx, s,
-    (x, y, z) => projectToScreen(rig.camera, x, y, z));
+  const stagingHud = s.hudDetail
+    ? drawShotStagingHud(hudCtx, s, (x, y, z) => projectToScreen(rig.camera, x, y, z))
+    : { rects: [], tags: [], opaqueArea: 0, texts: [] };
   if (showThrowerPip && hudCtx) {
     const r = THROWER_PIP_RECT;
     hudCtx.strokeStyle = '#C9A227';

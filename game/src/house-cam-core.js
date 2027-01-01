@@ -3,7 +3,7 @@
 import { SHEET, PALETTE } from './config.js';
 
 /* FIX7 PART3: House Cam shrunk toward 250x200, docked top-right. */
-export const HOUSE_PIP_RECT = Object.freeze({ x: 1018, y: 64, w: 250, h: 200 });
+export const HOUSE_PIP_RECT = Object.freeze({ x: 1018, y: 96, w: 250, h: 168 });
 
 /** Orthographic house frustum half-height in metres (spec section 5: 2.6 m). */
 export const HOUSE_CAM_HALF_HEIGHT_M = 2.6;

@@ -310,8 +310,12 @@ function buildCup(state) {
     confetti.setColorAt(i, cCol.set(i % 6 === 0 ? '#C81E3A' : confCols[i % confCols.length]));
   }
   confetti.name = 'cup-confetti-li-xi';
-  group.add(confetti);
-  info.confetti = 70;
+  if (state && state.hudDetail) {
+    group.add(confetti);
+    info.confetti = 70;
+  } else {
+    info.confetti = 0;
+  }
 
   // FIX4 items 3b/5d: the big red foreground board dressing (emblem
   // plate, peach sprigs, li xi row at z 4.72) is REMOVED, and the

@@ -83,7 +83,12 @@ function drawHud3D(g, state = {}, opts = {}) {
   // FIX4 item 0: hand the real plans to the tactical House Cam, which
   // the renderer draws right after this HUD with only the stones.
   // FIX7 PART3: no plan arrows (aiming controls) on replay or cup.
-  setHouseCamPlans(shot === 'cup' || shot === 'replay' ? null : plans, state.thrower);
+  // Clean captures show the house inset without the three plan arrows.
+  // Tab (state.hudDetail) brings the full tactical overlay back.
+  setHouseCamPlans(
+    state.hudDetail && shot !== 'cup' && shot !== 'replay' ? plans : null,
+    state.thrower,
+  );
   const isCover = opts.cover != null ? !!opts.cover : shot === 'cover';
   const isReplay = shot === 'replay';
   const isCup = shot === 'cup';
@@ -126,7 +131,24 @@ function drawHud3D(g, state = {}, opts = {}) {
     decisionRect, measureRect, aiIntent, aiPillRect, sweepingNow, hurryRect,
     tagRects, coverForecast, forecastTagRect,
   } = geo;
-  if (!isCup) uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  const detail = !!state.hudDetail;
+  if (!isCup && detail) uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  if (!detail) {
+    const pip = uiRects.find((r) => r.name === 'house-cam-pip');
+    const showMeter = state.phase === 'aim' || shot === 'aim';
+    const showCard = shot === 'cover' || shot === 'replay' || shot === 'aim' || shot === 'cup'
+      || state.phase === 'aim' || state.phase === 'summary' || state.phase === 'slide'
+      || state.phase === 'over';
+    uiRects.length = 0;
+    uiRects.push({ name: 'scoreboard', x: 0, y: 0, w: 1280, h: 88, opaque: 1 });
+    if (pip) uiRects.push(pip);
+    if (showCard) {
+      uiRects.push({ name: 'decision-card', x: 12, y: 736, w: 520, h: 52, opaque: 0.94 });
+    }
+    if (showMeter) {
+      uiRects.push({ name: 'weight-meter', x: 1028, y: 736, w: 240, h: 52, opaque: 1 });
+    }
+  }
 
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
   const texts = resetDrawnTexts();
@@ -193,8 +215,21 @@ function drawHud3D(g, state = {}, opts = {}) {
       x: r.x, y: r.y, w: r.w, h: r.h, opaque: r.opaque,
     })),
   };
+  if (!detail) {
+    result.liXiShop = null;
+    result.shopButtons = [];
+    result.minimap = null;
+    result.iceReport = null;
+    result.sweepCall = null;
+    result.aimCallDetail = null;
+    result.aiIntent = null;
+    result.momentum = null;
+    result.replayMulticam = null;
+    result.weightMeter = null;
+    result.shotWheel = null;
+  }
   if (!g) {
-    if (showShop) {
+    if (showShop && detail) {
       const panel = drawLiXiShopPanel(null, state, shopOpts(state, totals, isCup));
       result.liXiShop = panel.info;
       result.shopButtons = panel.buttons;
@@ -212,14 +247,16 @@ function drawHud3D(g, state = {}, opts = {}) {
   };
   g.save();
   try {
-    if (!opts.clubScoreboard) drawScoreboard(h);
-    drawBannerIceMulticam(h);
-    drawCallStrip(h);
-    drawLegendBubbleTagsForecast(h);
-    drawMinimapMeasureAi(h);
-    drawSweepDecisionCard(h);
-    drawHurryCall(h);
-    drawAimShopHint(h);
+    if (detail) {
+      if (!opts.clubScoreboard) drawScoreboard(h);
+      drawBannerIceMulticam(h);
+      drawCallStrip(h);
+      drawLegendBubbleTagsForecast(h);
+      drawMinimapMeasureAi(h);
+      drawSweepDecisionCard(h);
+      drawHurryCall(h);
+      drawAimShopHint(h);
+    }
   } finally {
     g.restore();
   }

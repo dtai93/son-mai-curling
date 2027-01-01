@@ -213,6 +213,11 @@ export function createInputActions(box, unlock) {
 export function bindShortcutKeys(box) {
   window.addEventListener('keydown', (event) => {
     const state = box.state;
+    if (event.code === 'Tab') {
+      event.preventDefault();
+      state.hudDetail = !state.hudDetail;
+      return;
+    }
     if (state.frozen || state.phase === 'title') return;
     if (event.code === 'KeyR') {
       event.preventDefault(); event.stopPropagation();
@@ -225,6 +230,7 @@ export function bindShortcutKeys(box) {
     else if (event.code === 'KeyE') toggleAbilityCard(state);
     else if (event.code === 'KeyS') {
       state.shopOpen = !state.shopOpen;
+      if (state.shopOpen) state.hudDetail = true;
       if (state.shopOpen) {
         const daily = ensureDaily(state);
         state.message = `Lì xì shop · balance ${ensureShop(state).balance} · daily: ${daily.goal} (${daily.progress}/${daily.target}) +${daily.reward}.`;
