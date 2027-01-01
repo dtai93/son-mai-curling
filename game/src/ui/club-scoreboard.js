@@ -2,11 +2,11 @@ export function createClubScoreboard(root) {
   ensureStyle();
   const board = document.createElement('div');
   board.id = 'club-scoreboard';
-  board.style.height = '86px';
+  board.style.height = '88px';
   const ends = SHEET.ends;
 
-  const hongName = cell('div', 'team-name', TEAMS.hong.name);
-  const bachName = cell('div', 'team-name', TEAMS.bach.name);
+  const hongName = namePlate(TEAMS.hong.name, '#FF8A96');
+  const bachName = namePlate(TEAMS.bach.name, '#7EEDD4');
   const endLabel = cell('div', 'end-label', 'END 1');
   const lastBadge = cell('div', 'last-stone', 'LAST STONE');
   lastBadge.dataset.badge = 'last-stone';
@@ -103,33 +103,36 @@ export function createClubScoreboard(root) {
 }
 
 import { SHEET, TEAMS } from '../config.js';
+import { formatHammerEv } from '../rules/hammer-expected-value.js';
+
+const FONT = '"Segoe UI","Segoe UI Variable",Candara,"Trebuchet MS",sans-serif';
+const COLS = '168px repeat(8,minmax(0,1fr)) 72px 280px';
 
 const CSS = [
-  '#club-scoreboard{box-sizing:border-box;height:86px;width:100%;display:flex;flex-direction:column;',
+  '#club-scoreboard{box-sizing:border-box;position:relative;height:88px;width:100%;display:flex;flex-direction:column;',
   'background:linear-gradient(#9A221C,#6A100E);color:#F4E9D8;border-bottom:3px solid #F2D16B;',
-  'font-family:Georgia,"Times New Roman",serif;overflow:hidden;}',
+  `font-family:${FONT};letter-spacing:0;overflow:visible;}`,
   '#club-scoreboard .team-row,#club-scoreboard .end-row{display:grid;',
-  'grid-template-columns:148px repeat(8,1fr) 46px 228px;align-items:center;min-height:0;}',
-  '#club-scoreboard .team-row{flex:1;}',
-  '#club-scoreboard .end-row{height:22px;background:#4A0C0A;color:#F2D16B;}',
-  '#club-scoreboard .team-name{font-weight:700;font-size:15px;letter-spacing:0.04em;padding-left:10px;white-space:nowrap;}',
-  '#club-scoreboard .hong .team-name{color:#FF8A96;}',
-  '#club-scoreboard .bach .team-name{color:#7EEDD4;}',
-  '#club-scoreboard .end-number{text-align:center;font-size:13px;font-weight:700;}',
-  '#club-scoreboard .point-card{margin:2px auto;width:22px;height:20px;line-height:20px;text-align:center;',
-  'font-weight:700;font-size:14px;color:transparent;}',
+  `grid-template-columns:${COLS};align-items:center;min-height:0;}`,
+  '#club-scoreboard .team-row{flex:1 1 30px;}',
+  '#club-scoreboard .end-row{height:28px;background:#7A120E;color:#F2D16B;',
+  'border-top:2px solid #F2D16B;border-bottom:2px solid #F2D16B;}',
+  '#club-scoreboard .team-name{display:block;width:158px;height:28px;margin-left:6px;}',
+  '#club-scoreboard .end-number{text-align:center;font-size:16px;font-weight:700;letter-spacing:0;}',
+  '#club-scoreboard .point-card{justify-self:center;align-self:center;width:26px;height:24px;line-height:24px;text-align:center;',
+  'font-weight:700;font-size:16px;color:transparent;letter-spacing:0;}',
   '#club-scoreboard .point-card.on{background:#FFF8EC;color:#2B1B12;border:1px solid #C9A227;box-shadow:0 1px 0 #F2D16B;}',
-  '#club-scoreboard .total{text-align:center;font-size:20px;font-weight:700;color:#FFF8EC;}',
+  '#club-scoreboard .total{text-align:center;font-size:40px;line-height:30px;font-weight:800;color:#FFF8EC;letter-spacing:0;}',
   '#club-scoreboard .mid-meta{padding-left:8px;display:flex;gap:6px;align-items:center;}',
-  '#club-scoreboard .end-label{font-size:15px;font-weight:700;color:#F2D16B;letter-spacing:0.06em;}',
-  '#club-scoreboard .last-stone{font-size:11px;font-weight:700;color:#2B1B12;background:#F2D16B;padding:0 4px;}',
-  '#club-scoreboard .hammer-slot{display:flex;align-items:center;gap:4px;padding-right:6px;white-space:nowrap;}',
+  '#club-scoreboard .end-label{font-size:30px;line-height:28px;font-weight:800;color:#F2D16B;letter-spacing:0;}',
+  '#club-scoreboard .last-stone{font-size:12px;font-weight:800;color:#2B1B12;background:#F2D16B;padding:1px 4px;letter-spacing:0;}',
+  '#club-scoreboard .hammer-slot{display:flex;align-items:center;gap:6px;padding-right:8px;white-space:nowrap;}',
   '#club-scoreboard .hammer-slot[hidden]{display:none;}',
-  '#club-scoreboard .hammer-icon{width:14px;height:14px;flex:0 0 14px;background:',
-  'linear-gradient(#F2D16B,#F2D16B) 0 1px/14px 5px no-repeat,',
-  'linear-gradient(#FFF8EC,#FFF8EC) 5px 6px/4px 8px no-repeat;}',
-  '#club-scoreboard .hammer-word{font-size:13px;font-weight:700;letter-spacing:0.08em;color:#F2D16B;}',
-  '#club-scoreboard .ev-slot{font-size:12px;font-weight:700;color:#FFF8EC;}',
+  '#club-scoreboard .hammer-icon{width:18px;height:18px;flex:0 0 18px;background:',
+  'linear-gradient(#F2D16B,#F2D16B) 0 2px/18px 6px no-repeat,',
+  'linear-gradient(#FFF8EC,#FFF8EC) 7px 8px/5px 10px no-repeat;}',
+  '#club-scoreboard .hammer-word{font-size:26px;line-height:30px;font-weight:800;letter-spacing:0;color:#F2D16B;}',
+  '#club-scoreboard .ev-slot{font-size:20px;font-weight:800;color:#FFF8EC;letter-spacing:0;}',
 ].join('');
 
 function ensureStyle() {
@@ -140,6 +143,25 @@ function ensureStyle() {
   style.textContent = CSS;
   const parent = document.head || document.body || document.documentElement;
   if (parent && parent.appendChild) parent.appendChild(style);
+}
+
+function namePlate(text, color) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'team-name';
+  canvas.width = 360;
+  canvas.height = 64;
+  canvas.dataset.fullName = text;
+  canvas.setAttribute('aria-label', text);
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, 0, 32);
+  }
+  return canvas;
 }
 
 function cell(tag, cls, text) {
@@ -186,7 +208,5 @@ function readEv(state) {
 }
 
 function formatEv(value) {
-  if (!Number.isFinite(value)) return '';
-  const sign = value > 0 ? '+' : '';
-  return `${sign}${value.toFixed(1)} pts exp.`;
+  return formatHammerEv(value);
 }
