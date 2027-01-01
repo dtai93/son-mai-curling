@@ -16,6 +16,7 @@ import { formatHammerEv, hammerExpectedValue } from '../game/src/rules/hammer-ex
 import { applyHammerHistory, nextHammer } from '../game/src/rules/end-scoring-hammer.js';
 import { advanceEndAndHammer, scoreEnd } from '../game/src/rules.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { syncCurlers3D } from '../game/src/low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { frostRibbonWidth } from '../game/src/render/brush-frost-trail.js';
 import { readableStoneRadius } from '../game/src/render/stone-top-readability.js';
 import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
@@ -63,6 +64,17 @@ function installDom() {
       },
       setAttribute(key, value) { el.attributes[key] = String(value); },
       getAttribute(key) { return el.attributes[key]; },
+      getContext() {
+        const ctx = {
+          clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+          stroke() {}, fill() {}, arc() {}, fillRect() {}, strokeRect() {},
+          fillText() {}, measureText() { return { width: 40 }; },
+        };
+        for (const key of ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'font', 'textAlign', 'textBaseline']) {
+          Object.defineProperty(ctx, key, { writable: true, value: '' });
+        }
+        return ctx;
+      },
     };
     all.push(el);
     return el;
@@ -453,6 +465,30 @@ check(cupShot.totals.hong === 5 && cupShot.totals.bach === 6, `cup final ${cupSh
 const chain = applyHammerHistory('bach', coverShot.endScores.map((row) => ({ hong: row.hong, bach: row.bach, blank: row.blank })));
 check(chain.hammer === 'bach', `hammer after end 7 ${chain.hammer}`);
 check(chain.rows.every((row, i) => row.hammer === coverShot.endScores[i].hammer), 'stored hammers match the rule');
+
+const cupPeople = syncCurlers3D(new THREE.Group(), cupShot);
+check(cupPeople.length === 4, `cup winners ${cupPeople.length}`);
+check(cupPeople.every((person) => person.team === 'bach'), 'cup winners are Bạch');
+const stoneR = 0.18;
+const stoneH = 0.24;
+function boxesOverlap(a, b) {
+  return a.min[0] < b.max[0] && a.max[0] > b.min[0]
+    && a.min[1] < b.max[1] && a.max[1] > b.min[1]
+    && a.min[2] < b.max[2] && a.max[2] > b.min[2];
+}
+for (const person of cupPeople) {
+  check(person.bboxWorld.min[1] < 0.12, `cup ${person.x} shoes off the ice`);
+  check(person.x > SHEET.hogX && person.x < SHEET.teeX - SHEET.houseR, `cup winner x ${person.x} not between hog and house`);
+  for (const stone of cupShot.stones) {
+    const sb = {
+      min: [stone.x - stoneR, 0, stone.y - stoneR],
+      max: [stone.x + stoneR, stoneH, stone.y + stoneR],
+    };
+    check(!boxesOverlap(person.bboxWorld, sb), `cup winner intersects stone ${stone.id}`);
+  }
+}
+const tallest = Math.max(...cupPeople.map((person) => person.heightM));
+check(0.80 <= tallest * 0.55, `trophy 0.80 m vs player ${tallest}`);
 
 if (failures.length) {
   console.error(`fix7b selftest FAILED (${failures.length})`);

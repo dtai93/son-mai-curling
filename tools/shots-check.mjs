@@ -3506,8 +3506,8 @@ function checkM3(shot, layout, fails) {
     if (!map || map.h < 300) fails.push(`${shot.id} 3d-tour-map-height ${map && map.h} want >=300`);
     else REPORT.push(`${shot.id} vietnam tour map ${map.w}x${map.h}`);
     const celebrating = (layout.people || []).filter((person) => person.role === 'celebrating');
-    if (celebrating.length < 3 || celebrating.some((person) => person.team !== 'hong'))
-      fails.push(`${shot.id} 3d-cup-winners ${celebrating.map((person) => person.team).join(',')} want >=3 hong (red) celebrating`);
+    if (celebrating.length < 4 || celebrating.some((person) => person.team !== 'bach'))
+      fails.push(`${shot.id} 3d-cup-winners ${celebrating.map((person) => person.team).join(',')} want 4 bach celebrating`);
   }
   if (shot.kind === 'replay') {
     const badTags = (layout.tags || []).filter((t) => t.text === 'BEFORE' || t.text === 'AFTER');
@@ -4258,7 +4258,7 @@ function checkM4(shot, layout, fails) {
         || !(layout.texts || []).some((t) => String(t.text) === '2P')
         || !shop.cosmetics || !shop.cosmetics.broom || !shop.cosmetics.jacket
         || !shop.cosmetics.handle
-        || celebrating.some((person) => person.jacketPattern !== shop.cosmetics.jacket.id)
+        || celebrating.some((person) => person.team === 'hong' && person.jacketPattern !== shop.cosmetics.jacket.id)
         || overlap(panel, mapRect)
         || !(layout.texts || []).some((t) => String(t.text).includes('LI XI SHOP') || String(t.text).includes('LÌ XÌ SHOP'))
         || !(layout.texts || []).some((t) => daily.short && String(t.text).includes(daily.short)))

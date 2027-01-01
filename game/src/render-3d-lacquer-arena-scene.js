@@ -843,9 +843,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
   // FIX4 items 3/5c: numbered badges on the counting stones.
-  // Cover/replay: closest three stones in the house numbered 1/2/3;
-  // cup: closest two (the final scoring read beside the podium).
-  const rankCount = s.shotName === 'cup' ? 2 : 3;
+  // Cover/replay: closest three stones in the house numbered 1/2/3.
+  // Cup hides the badges: the winners stand in front of the house and
+  // a depth-test-off sprite would float across their bodies.
+  const rankCount = s.shotName === 'cup' ? 0 : 3;
   const countingRanks = new Map(stones
     .filter((st) => st && st.alive !== false
       && Math.hypot(st.x - SHEET.teeX, st.y) <= SHEET.houseR)

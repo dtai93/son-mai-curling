@@ -190,35 +190,44 @@ function buildCup(state) {
   const group = new THREE.Group();
   group.name = 'shot-staging-cup';
   const ladder = (state.cup && state.cup.ladder) || [];
-  // FIX4 items 3/3b/5d: podium BESIDE the final house (west edge,
-  // on the ice inside the near board), tight hero camera from the
-  // south-southwest. The podium base sits in front of / above the
-  // near-board sightline, so no barrier covers the trophy base;
-  // the old foreground board dressing is removed below.
-  const px = 33.08; const pz = 1.72; // FIX7 PART4 south-west of house: trophy stays hero-size, whole house+stones clear to its east
+  // ~0.80 m cup on a 0.90 m table on the near walkway, beside the
+  // sheet (not on the ice). Keep this box in step with CUP_TROPHY_BOX
+  // in camera/overhead-cam.js. The box is the cup, not the table.
+  const px = 31.50;
+  const pz = 2.78;
+  const tableTop = 0.90;
+  const cupH = 0.80;
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
     podium: { x: px, z: pz },
-    finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [1, 2] },
-    trophyBox: { min: [px - 1.02, 0, pz - 0.72], max: [px + 1.02, 2.40, pz + 0.72] } };
+    finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [] },
+    trophyBox: {
+      min: [31.20, tableTop, 2.59],
+      max: [31.81, tableTop + cupH, 2.97],
+    } };
   const lacquerMat = std('#B3261E', 0.4, 0.08);
   const goldMat = std(GOLD, 0.22, 0.85, { emissive: GOLD_DEEP, emissiveIntensity: 0.28 });
-  group.add(box(1.9, 0.18, 1.2, lacquerMat, px, 0.09, pz));
-  group.add(box(1.5, 0.18, 0.95, std(LACQUER, 0.4, 0.08), px, 0.27, pz));
-  group.add(box(1.1, 0.2, 0.72, lacquerMat, px, 0.46, pz));
-  group.add(box(1.94, 0.05, 1.24, goldMat, px, 0.2, pz));
+  const legMat = std('#5C241C', 0.6, 0.06);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      group.add(box(0.05, 0.84, 0.05, legMat, px + sx * 0.16, 0.42, pz + sz * 0.07));
+    }
+  }
+  group.add(box(0.50, 0.05, 0.22, lacquerMat, px, 0.86, pz));
+  group.add(box(0.54, 0.02, 0.26, goldMat, px, tableTop, pz));
 
-  // Procedural gold trophy: lathe cup, stem, foot, twin handles, red gems.
+  // Procedural gold trophy. Scale 1.08 brings the finial to ~0.80 m,
+  // about 0.44 of a 1.83 m winner, under the 0.55 cap.
   const trophy = new THREE.Group();
   const profile = [
-    [0.001, 0], [0.42, 0], [0.44, 0.08], [0.16, 0.16], [0.13, 0.42],
-    [0.3, 0.58], [0.52, 0.78], [0.6, 1.12], [0.62, 1.34], [0.56, 1.4], [0.001, 1.4],
+    [0.001, 0], [0.10, 0], [0.11, 0.025], [0.045, 0.05], [0.04, 0.14],
+    [0.08, 0.22], [0.13, 0.32], [0.155, 0.46], [0.165, 0.56], [0.14, 0.60], [0.001, 0.60],
   ].map(([x, y]) => new THREE.Vector2(x, y));
-  const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 44), goldMat);
+  const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), goldMat);
   cupMesh.castShadow = true;
   trophy.add(cupMesh);
   for (const side of [-1, 1]) {
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 12, 28, Math.PI), goldMat);
-    handle.position.set(side * 0.62, 1.05, 0);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 10, 22, Math.PI), goldMat);
+    handle.position.set(side * 0.18, 0.42, 0);
     handle.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     handle.castShadow = true;
     trophy.add(handle);
@@ -226,21 +235,37 @@ function buildCup(state) {
   const gemMat = std('#D7263D', 0.2, 0.2, { emissive: '#D7263D', emissiveIntensity: 0.55 });
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 12), gemMat);
-    gem.position.set(Math.cos(a) * 0.58, 1.22, Math.sin(a) * 0.58);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), gemMat);
+    gem.position.set(Math.cos(a) * 0.15, 0.50, Math.sin(a) * 0.15);
     trophy.add(gem);
   }
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), goldMat);
-  star.position.y = 1.62;
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.055), goldMat);
+  star.position.y = 0.68;
   trophy.add(star);
-  trophy.scale.setScalar(1.0);
-  trophy.position.set(px, 0.56, pz);
+  trophy.scale.setScalar(1.08);
+  trophy.position.set(px, tableTop, pz);
   group.add(trophy);
-  const yawToCamera = Math.atan2(31.4 - px, 8.4 - pz);
-  // FIX5 item 2: plaque a touch wider/taller and stepped forward so
-  // its whole face (left end included) clears the podium boxes and
-  // gold trim that hid the second line; camera/trophy unchanged.
-  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.78, 0.48, px - 0.1, 0.31, pz + 0.82, yawToCamera));
+  // Small plate on the table's near face. The old 1.78 m plaque sat
+  // in the bottom-left corner and the frame cut it to "027".
+  group.add(plate(['TẾT CUP', '2027'], 0.40, 0.14, px, 0.46, pz + 0.14, 0));
+
+  // A short Hội An lantern row in the far band, above the banner and
+  // left of the house cam. The shophouse strings sit above this frame.
+  const lanternColours = ['#E23B2F', '#F2C14E', '#1FA88B'];
+  [[29.6, 0.78, -2.12], [31.2, 0.68, -2.20], [32.8, 0.80, -2.08]].forEach(([x, y, z], i) => {
+    const colour = lanternColours[i];
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 10),
+      std(colour, 0.35, 0.08, { emissive: colour, emissiveIntensity: 0.55 }),
+    );
+    bulb.position.set(x, y, z);
+    bulb.name = 'cup-hall-lantern';
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.05, 8), goldMat);
+    cap.position.set(x, y + 0.16, z);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.28, 6), std('#3A2616', 0.8));
+    cord.position.set(x, y + 0.30, z);
+    group.add(bulb, cap, cord);
+  });
 
   // FIX4 item 3b: the eight 3D skip plates along the far boards are
   // removed from the tight hero frame (the HUD skip roster strip at

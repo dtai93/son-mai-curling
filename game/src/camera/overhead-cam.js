@@ -185,26 +185,26 @@ function celebrationTarget(S, viewWidth, viewHeight, insets) {
   };
 }
 
-/** Podium in buildCup: (33.08, 1.72), mesh crown about 2.4 m. */
+/** Cup mesh in buildCup: ~0.80 m lathe on the walkway table at (31.50, 2.78).
+ * The box is the cup only (handles included), not the 0.90 m table. */
 const CUP_TROPHY_BOX = Object.freeze({
-  min: [33.08 - 1.02, 0, 1.72 - 0.72],
-  max: [33.08 + 1.02, 2.4, 1.72 + 0.72],
+  min: [31.20, 0.90, 2.59],
+  max: [31.81, 1.70, 2.97],
 });
 
 function applyCupClose(THREE, api, S, viewWidth, viewHeight) {
   const camera = api.camera;
-  // Pitch 34.5° (inside 20–35). fov 17 and this look point put the
-  // near ice edge at ~92% of the frame and the far edge at ~22%, so
-  // the sheet fills the picture and the hall stays behind it. The
-  // unscaled 2.4 m cup then reads at about 630 px, clear of the
-  // scoreboard above and the result card below.
-  const pitchDeg = 34.5;
+  // Pitch 32.5° (inside 20–35). The look point sits on the group
+  // (walkway trophy + winners between the hog and the house) so the
+  // 0.80 m cup still clears 240 px while staying shorter than a
+  // standing player. The sheet still fills the frame.
+  const pitchDeg = 32.5;
   const pitch = pitchDeg * Math.PI / 180;
-  camera.fov = 17;
+  camera.fov = 19;
   camera.aspect = viewWidth / viewHeight;
-  const lookX = 34.35;
-  const lookZ = -0.15;
-  const height = 8;
+  const lookX = 32.15;
+  const lookZ = -0.18;
+  const height = 6;
   placeCamera(camera, lookX, lookZ, height, pitch);
   const proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
   api.bounds = {

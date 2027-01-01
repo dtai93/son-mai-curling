@@ -32,6 +32,7 @@ export { syncCurlers3D, createCurler3D };
 //   style. Teams: hong jacket #E8112D, bach jacket #00A67E (saturated, slight emissive), gold trim, shoulder pads, thicker sleeves, palm+fingers+thumb hands.
 
 const UP = new THREE.Vector3(0, 1, 0);
+const FINGER = new THREE.Vector3(1, 0, 0);
 const tmpDir = new THREE.Vector3();
 const tmpMid = new THREE.Vector3();
 
@@ -83,23 +84,22 @@ function buildArm(team, sideName, cosmetics) {
   const group = new THREE.Group();
   group.name = sideName + 'Arm';
   const jacket = jacketMaterial(team);
-  // Slim sleeves that still read at small size (upper r 0.046, fore r 0.040).
-  const upper = capsule(group, 0.046, 0.28, jacket, 'upper-arm');
-  const fore = capsule(group, 0.040, 0.26, jacket, 'forearm');
-  const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.044, 10, 8)), jacket, 'elbow');
-  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.047, 0.047, 0.045, 10)), accentMaterial(team, cosmetics), 'gold-cuff');
-  cuff.userData.nominal = 0.045;
-  // Hand as a group: flattened palm, finger block and thumb, skin tone
-  // against the saturated sleeve and gold cuff.
+  // Slim sleeves (upper r 0.032, fore r 0.028), about 30% under the old caps.
+  const upper = capsule(group, 0.032, 0.28, jacket, 'upper-arm');
+  const fore = capsule(group, 0.028, 0.26, jacket, 'forearm');
+  const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.03, 10, 8)), jacket, 'elbow');
+  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.034, 0.034, 0.032, 10)), accentMaterial(team, cosmetics), 'gold-cuff');
+  cuff.userData.nominal = 0.032;
+  // Hands ~40% smaller than the old 0.046 palm so they stop reading as blocks.
   const hand = new THREE.Group();
   hand.name = 'hand';
   const skin = material(SKIN, 0.5, 0.08);
-  const palm = mesh(hand, geometry('palm', () => new THREE.SphereGeometry(0.046, 10, 8)), skin, 'palm');
-  palm.scale.set(1.15, 0.78, 0.92);
-  const fingers = mesh(hand, geometry('fingers', () => new THREE.BoxGeometry(0.055, 0.032, 0.07)), skin, 'fingers');
-  fingers.position.set(0.045, -0.008, 0);
-  const thumb = mesh(hand, geometry('thumb', () => new THREE.SphereGeometry(0.02, 8, 6)), skin, 'thumb');
-  thumb.position.set(0.02, 0.01, sideName === 'left' ? 0.045 : -0.045);
+  const palm = mesh(hand, geometry('palm', () => new THREE.SphereGeometry(0.028, 10, 8)), skin, 'palm');
+  palm.scale.set(1.05, 0.72, 0.85);
+  const fingers = mesh(hand, geometry('fingers', () => new THREE.BoxGeometry(0.032, 0.018, 0.04)), skin, 'fingers');
+  fingers.position.set(0.028, -0.004, 0);
+  const thumb = mesh(hand, geometry('thumb', () => new THREE.SphereGeometry(0.012, 8, 6)), skin, 'thumb');
+  thumb.position.set(0.012, 0.006, sideName === 'left' ? 0.026 : -0.026);
   group.add(hand);
   return { group, upper, fore, elbowPad, cuff, hand };
 }
@@ -229,18 +229,23 @@ function skeleton(pose, phaseAngle) {
       broom: { brush, dir },
     };
   }
-  if (pose === 'celebrating') {
-    // Cup celebration: both arms raised in a V, slight bounce pitch,
-    // broom planted in the left hand is dropped (no broom).
+  if (pose === 'celebrating' || pose === 'lifting-left' || pose === 'lifting-right') {
+    // Cup: both feet planted. Outsiders throw both arms up. The two
+    // beside the table reach the near arm forward onto the cup and
+    // keep the other arm up. Local +X is the figure front.
+    const reach = pose === 'lifting-left' ? 1 : pose === 'lifting-right' ? -1 : 0;
+    const upArm = { elbow: v(0.08, 1.52, 0.26), hand: v(0.1, 1.78, 0.34) };
+    const upArmR = { elbow: v(0.08, 1.52, -0.26), hand: v(0.1, 1.78, -0.34) };
+    const hold = { elbow: v(0.22, 1.18, reach * 0.12), hand: v(0.46, 1.22, reach * 0.16) };
     return {
-      hip: v(0, 0.94, 0), pitch: -4, twist: 0, headTwist: 0,
+      hip: v(0, 0.94, 0), pitch: 2, twist: reach * -6, headTwist: 0,
       legs: {
-        left: { hip: v(0, 0.93, 0.1), knee: v(0.02, 0.5, 0.12), ankle: v(0.04, 0.07, 0.14), footAngle: 0.2, footPitch: 0, slider: false },
-        right: { hip: v(0, 0.93, -0.1), knee: v(-0.02, 0.5, -0.12), ankle: v(-0.04, 0.07, -0.14), footAngle: -0.2, footPitch: 0, slider: false },
+        left: { hip: v(0, 0.93, 0.09), knee: v(0.02, 0.50, 0.10), ankle: v(0.03, 0.07, 0.11), footAngle: 0.08, footPitch: 0, slider: false },
+        right: { hip: v(0, 0.93, -0.09), knee: v(-0.01, 0.50, -0.10), ankle: v(-0.02, 0.07, -0.11), footAngle: -0.08, footPitch: 0, slider: false },
       },
       arms: {
-        left: { elbow: v(0.06, 1.6, 0.34), hand: v(0.1, 1.88, 0.44) },
-        right: { elbow: v(0.06, 1.6, -0.34), hand: v(0.1, 1.88, -0.44) },
+        left: reach > 0 ? hold : upArm,
+        right: reach < 0 ? hold : upArmR,
       },
       broom: null,
     };
@@ -303,6 +308,7 @@ function applyPose(figure, pose, phaseAngle, broomStyleId) {
     arm.cuff.position.copy(wrist);
     arm.cuff.quaternion.setFromUnitVectors(UP, tmpDir);
     arm.hand.position.copy(spec.hand);
+    arm.hand.quaternion.setFromUnitVectors(FINGER, tmpDir);
     const leg = side === 'left' ? parts.leftLeg : parts.rightLeg;
     const legSpec = skel.legs[side];
     setSegment(leg.thigh, legSpec.hip, legSpec.knee);
@@ -449,16 +455,20 @@ function desiredCast(state) {
   if (shot === 'cup') {
     // Cup camera sits on the near side (+Z) looking toward -Z.
     // Local +X is the figure front; yaw -π/2 sends that front to world
-    // +Z, toward the camera. Four winners stand just east of the
-    // podium (x ends 34.10) on the near ice, clear of the 12-ft ring.
+    // +Z, toward the camera. Four winners stand on the ice between
+    // the hog (29.62) and the house (34.19), clear of every stone.
+    // The two inner curl ers flank the walkway trophy and reach for it.
     const spots = [
-      [34.60, 1.82], [35.15, 2.00], [35.70, 1.76], [36.25, 2.00],
+      { x: 30.45, z: 1.88, pose: 'celebrating' },
+      { x: 31.05, z: 2.14, pose: 'lifting-right' },
+      { x: 31.95, z: 2.14, pose: 'lifting-left' },
+      { x: 32.60, z: 1.90, pose: 'celebrating' },
     ];
-    spots.forEach(([x, z], i) => {
+    spots.forEach((spot, i) => {
       cast.push({
         key: 'celebrating:' + throwerTeam + ':' + i, role: 'celebrating',
-        team: throwerTeam, pose: 'celebrating',
-        x, z, yaw: -Math.PI / 2, phaseAngle: 0,
+        team: throwerTeam, pose: spot.pose,
+        x: spot.x, z: spot.z, yaw: -Math.PI / 2, phaseAngle: 0,
       });
     });
     return cast;

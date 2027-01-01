@@ -75,11 +75,11 @@ export function buildTorso(team, cosmetics) {
   const gold = accentMaterial(team, cosmetics);
   // Jacket as a lathe: profile radius is half the width (shoulder
   const profile = [
-    [0.17, 0.0], [0.166, 0.05], [WAIST_W / 2, 0.18], [0.164, 0.32],
-    [0.19, 0.47], [0.184, 0.52], [0.125, 0.55], [0.001, 0.56],
+    [0.155, 0.0], [0.15, 0.05], [WAIST_W / 2 * 0.92, 0.16], [0.145, 0.30],
+    [0.155, 0.40], [0.11, 0.46], [0.001, 0.48],
   ].map((p) => new THREE.Vector2(p[0], p[1]));
   const body = mesh(group, geometry('jacket', () => new THREE.LatheGeometry(profile, 12)), jacket, 'jacket');
-  body.scale.set(0.58, 1, 1);
+  body.scale.set(0.48, 1, 0.86);
   // Hips under the hem (standing Y 0.86..0.94), pants colour.
   const hips = mesh(group, geometry('hips', () => new THREE.SphereGeometry(0.155, 10, 8)), material(PANTS, 0.8), 'hips');
   hips.position.set(0, -0.02, 0);
@@ -87,23 +87,23 @@ export function buildTorso(team, cosmetics) {
   // Gold hem stripe, 0.02 tall.
   const hem = mesh(group, geometry('hem', () => new THREE.CylinderGeometry(0.173, 0.173, 0.02, 12)), gold, 'gold-hem');
   hem.position.y = 0.012;
-  hem.scale.set(0.58, 1, 1);
+  hem.scale.set(0.48, 1, 0.86);
   // Gold collar ring at the neck and the neck itself (Y 1.47..1.53).
-  const collar = mesh(group, geometry('collar', () => new THREE.TorusGeometry(0.082, 0.02, 6, 12)), gold, 'gold-collar');
-  collar.position.y = 0.545;
+  const collar = mesh(group, geometry('collar', () => new THREE.TorusGeometry(0.07, 0.014, 6, 12)), gold, 'gold-collar');
+  collar.position.y = 0.455;
   collar.rotation.x = Math.PI / 2;
-  collar.scale.set(0.8, 1, 1);
-  const neck = mesh(group, geometry('neck', () => new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8)), material(SKIN, 0.55), 'neck');
-  neck.position.y = 0.585;
-  // Shoulder pads: slim athlete line, outer edge at SHOULDER_W/2 =
+  collar.scale.set(0.72, 1, 0.86);
+  const neck = mesh(group, geometry('neck', () => new THREE.CylinderGeometry(0.04, 0.044, 0.16, 8)), material(SKIN, 0.55), 'neck');
+  neck.position.y = 0.56;
+  // Shoulder pads sit inside a narrower line than the old 0.46 m span.
   for (const side of [-1, 1]) {
-    const pad = mesh(group, geometry('shoulder-pad', () => new THREE.SphereGeometry(0.065, 10, 8)), jacket, 'shoulder-pad');
-    pad.position.set(0, 0.475, side * 0.165);
-    pad.scale.set(0.85, 0.72, 1.0);
-    const stripe = mesh(group, geometry('shoulder-stripe', () => new THREE.TorusGeometry(0.058, 0.010, 6, 14)), gold, 'shoulder-stripe');
-    stripe.position.set(0, 0.475, side * 0.16);
+    const pad = mesh(group, geometry('shoulder-pad', () => new THREE.SphereGeometry(0.048, 10, 8)), jacket, 'shoulder-pad');
+    pad.position.set(0, 0.40, side * 0.125);
+    pad.scale.set(0.8, 0.7, 0.9);
+    const stripe = mesh(group, geometry('shoulder-stripe', () => new THREE.TorusGeometry(0.042, 0.008, 6, 14)), gold, 'shoulder-stripe');
+    stripe.position.set(0, 0.40, side * 0.12);
     stripe.rotation.y = Math.PI / 2;
-    stripe.scale.set(1, 0.78, 1);
+    stripe.scale.set(1, 0.7, 1);
   }
   // Gold chest stripe down the front (+X face) so facing reads instantly.
   const chest = mesh(group, geometry('chest-stripe', () => new THREE.BoxGeometry(0.02, 0.4, 0.045)), gold, 'chest-stripe');
@@ -140,12 +140,24 @@ export function buildHead() {
   // Bun at the back top and a red band with gold trim.
   const bun = mesh(group, geometry('bun', () => new THREE.SphereGeometry(0.045, 8, 8)), material(HAIR, 0.8), 'hair-bun');
   bun.position.set(-0.088, 0.078, 0);
-  const band = mesh(group, geometry('band', () => new THREE.TorusGeometry(0.108, 0.013, 6, 14)), material(0xc4162a, 0.55), 'hair-band');
-  band.position.set(-0.008, 0.038, 0);
-  band.rotation.x = Math.PI / 2 - 0.42;
-  const bandTrim = mesh(group, geometry('band-trim', () => new THREE.TorusGeometry(0.108, 0.005, 5, 14)), material(GOLD, 0.55), 'hair-band-gold');
-  bandTrim.position.set(-0.014, 0.052, 0);
-  bandTrim.rotation.x = Math.PI / 2 - 0.42;
+  // Horizontal forehead band, above the eyes. A tilted band at y 0.04
+  // crossed the eye line and read as a blindfold.
+  const band = mesh(group, geometry('band', () => new THREE.TorusGeometry(0.100, 0.016, 6, 14)), material(0xc4162a, 0.55), 'hair-band');
+  band.position.set(0.016, 0.062, 0);
+  band.rotation.x = Math.PI / 2;
+  const bandTrim = mesh(group, geometry('band-trim', () => new THREE.TorusGeometry(0.100, 0.006, 5, 14)), material(GOLD, 0.55), 'hair-band-gold');
+  bandTrim.position.set(0.018, 0.080, 0);
+  bandTrim.rotation.x = Math.PI / 2;
+  const eyeMat = material(0x1a120c, 0.35);
+  for (const side of [-1, 1]) {
+    const eye = mesh(group, geometry('eye', () => new THREE.SphereGeometry(0.022, 8, 6)), eyeMat, 'eye');
+    eye.position.set(0.100, 0.012, side * 0.040);
+    const catchlight = mesh(group, geometry('eye-light', () => new THREE.SphereGeometry(0.007, 6, 5)), material(0xfff6e8, 0.25), 'eye-light');
+    catchlight.position.set(0.118, 0.022, side * 0.032);
+  }
+  const smile = mesh(group, geometry('smile', () => new THREE.TorusGeometry(0.042, 0.010, 5, 14, Math.PI)), material(0x5a2e28, 0.5), 'smile');
+  smile.position.set(0.102, -0.040, 0);
+  smile.rotation.set(Math.PI, Math.PI / 2, 0);
   return group;
 }
 
