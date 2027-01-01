@@ -89,6 +89,7 @@ function buildSweptPath3D(points, opts = {}) {
   ribbon.renderOrder = 8;
   group.add(ribbon);
   addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
+  addPathEndRing(group, pts, '#F2C14E', 'swept-end-ring');
 
   if (opts.label) addIceTag(group, pts, 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);
   return group;
@@ -156,6 +157,7 @@ function buildUnsweptPath3D(points, opts = {}) {
     addEndCaps(group, dash, (opts.widthM || UNSWEPT_WIDTH_M) / 2, material, mesh.position.y, 8);
   }
 
+  addPathEndRing(group, pts, '#FFFFFF', 'unswept-end-ring');
   if (opts.label) addIceTag(group, pts, 'UNSWEPT', '#1F5FBF', '#FFFFFF', opts.labelSide || -1);
   return group;
 }
@@ -553,6 +555,28 @@ function addEndCaps(group, pts, radius, material, y, renderOrder) {
     cap.name = 'path-end-cap';
     group.add(cap);
   }
+}
+
+/**
+ * End ring marking where a forecast path dies (FIX4 item 5c). The
+ * unswept forecast can end on a guard stone, whose team-coloured
+ * cap now hides the last dashes; a ring just above cap height
+ * keeps the end point readable from the raised cover camera.
+ */
+function addPathEndRing(group, pts, colour, name) {
+  const end = pts[pts.length - 1];
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.30, 0.40, 40),
+    new THREE.MeshBasicMaterial({
+      color: colour, transparent: true, opacity: 0.95,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(end.x, 0.13, end.y);
+  ring.renderOrder = 9;
+  ring.name = name;
+  group.add(ring);
 }
 
 /**

@@ -63,11 +63,17 @@ export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
  *   trophy on its podium west of the house, four red winners in an
  *   arc north/east of the house, house ~440 px wide, winners
  *   ~190 px tall (arms up), all between the map and shop panels.
+ * - broadcast cover pitch (FIX4 item 5c): pos y 8.5 -> 8.92 and
+ *   z 6.0 -> 6.10 raises the pitch to ~55.5 degrees down (spec
+ *   55-60) so stone caps read from above; z stays >= 6.0, inside
+ *   the near-stands volume as before (z 5.72 put the camera in
+ *   front of its fascia wall, which filled the frame top).
+ *   House stays ~445 px wide (>= 360), people keep their size.
  * House is the orthographic top-down PiP camera; see
  * house-cam-measures-cm-distances.js for its half-width.
  */
 export const CAMERA_RIGS = Object.freeze({
-  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.5, 8.5, 6.0], target: [35.5, 0.68, 0.5], fov: 34 }),
+  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.45, 8.92, 6.10], target: [35.5, 0.68, 0.5], fov: 32.5 }),
   aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-4.4, 2.35, 1.95], target: [12, -1.0, -0.2], fov: 45 }),
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),

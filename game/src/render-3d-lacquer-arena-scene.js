@@ -368,7 +368,7 @@ function buildIceWeather3D(report, seed) {
         new THREE.PlaneGeometry(len, 0.34 + (i % 2) * 0.22),
         new THREE.MeshBasicMaterial({
           color: '#DFF6FF', transparent: true,
-          opacity: report.gloss >= 0.8 ? 0.20 : 0.11,
+          opacity: report.gloss >= 0.8 ? 0.13 : 0.09, // FIX4 5c: streaks alpha <= 0.15
           depthWrite: false, blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
         }),
@@ -408,9 +408,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
   ctx.rig = rig;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
-  // FIX4 item 3: numbered badges on the cup final-house counting
-  // stones (closest two, the scoring read beside the podium).
-  const rankCount = s.shotName === 'cup' ? 2 : 0;
+  // FIX4 items 3/5c: numbered badges on the counting stones.
+  // Cover/replay: closest three stones in the house numbered 1/2/3;
+  // cup: closest two (the final scoring read beside the podium).
+  const rankCount = s.shotName === 'cup' ? 2 : 3;
   const countingRanks = new Map(stones
     .filter((st) => st && st.alive !== false
       && Math.hypot(st.x - SHEET.teeX, st.y) <= SHEET.houseR)
@@ -798,8 +799,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
           world: ctx.stagingInfo.trophyBox } : null,
-    // FIX4 cup metrics for the coordinator gates (items 3/3b/5d).
+    // FIX4 scene metrics for the coordinator gates (items 3/3b/5c).
     countingRanks: [...countingRanks.entries()].map(([id, rank]) => ({ id, rank })),
+    coverPitchDeg: Math.round(Math.atan2(rig.pos[1] - rig.target[1],
+      Math.hypot(rig.pos[0] - rig.target[0], rig.pos[2] - rig.target[2])) * 1800 / Math.PI) / 10,
     cupMetrics: s.shotName === 'cup' ? {
       houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
       trophyHeightPx: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)

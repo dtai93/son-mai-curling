@@ -1,4 +1,4 @@
-/** Granite curling stones in 3D: polished lathe body, darker striking band and a team-coloured gooseneck handle. */
+/** Granite curling stones in 3D: polished lathe body, darker striking band, fully team-coloured cap with a dark outline (FIX4 item 5c), team-coloured gooseneck handle and numbered rank badges on the counting stones. */
 import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
 
@@ -104,7 +104,10 @@ function parts() {
   shared = {
     bodyGeo: new THREE.LatheGeometry(profile, 48),
     bandGeo: new THREE.CylinderGeometry(RADIUS + 0.002, RADIUS + 0.002, 0.03, 48, 1, true),
-    topGeo: new THREE.CircleGeometry(0.24, 48),
+    topGeo: new THREE.CircleGeometry(0.315, 48), // FIX4 5c: cap covers the whole shoulder
+    capOutlineGeo: new THREE.TorusGeometry(0.318, 0.014, 10, 64),
+    capOutlineMat: new THREE.MeshStandardMaterial({ color: '#1A1420', roughness: 0.5 }),
+    capMats: {},
     badgeMats: {},
     baseGeo: new THREE.CylinderGeometry(0.095, 0.11, 0.022, 32),
     postGeo: new THREE.CylinderGeometry(0.02, 0.024, 0.05, 12),
@@ -181,6 +184,20 @@ function teamMaterial(team, handleColour) {
 }
 
 /** One stone group, origin at the ice under its centre, handle along +X. */
+/** Fully team-coloured cap material (never the shop handle cosmetic). */
+function capMaterial(team) {
+  const p = parts();
+  const colour = TEAM_COLOURS[team] || TEAM_COLOURS.hong;
+  if (!p.capMats[team]) {
+    p.capMats[team] = new THREE.MeshPhysicalMaterial({
+      color: colour, roughness: 0.28, metalness: 0.05,
+      clearcoat: 0.8, clearcoatRoughness: 0.18,
+      emissive: colour, emissiveIntensity: 0.12,
+    });
+  }
+  return p.capMats[team];
+}
+
 /** Numbered rank badge sprite material (white disc, dark outline,
  * team ring, black numeral), cached per team+rank. */
 function badgeMaterial(team, rank) {
@@ -221,10 +238,17 @@ function createStoneMesh(team, handleColour) {
   const body = new THREE.Mesh(p.bodyGeo, p.granite);
   const band = new THREE.Mesh(p.bandGeo, p.band);
   band.position.y = HEIGHT / 2;
-  const top = new THREE.Mesh(p.topGeo, p.polished);
+  // FIX4 item 5c: the whole cap is team-coloured with a dark
+  // outline ring, so ownership reads from the raised cover camera.
+  const top = new THREE.Mesh(p.topGeo, capMaterial(team));
   top.rotation.x = -Math.PI / 2;
-  top.position.y = HEIGHT + 0.001;
-  stone.add(body, band, top);
+  top.position.y = HEIGHT + 0.002; // above the lathe top, else the cap is buried in the shoulder
+  top.name = 'team-cap';
+  const capOutline = new THREE.Mesh(p.capOutlineGeo, p.capOutlineMat);
+  capOutline.rotation.x = Math.PI / 2;
+  capOutline.position.y = HEIGHT - 0.004;
+  capOutline.name = 'cap-dark-outline';
+  stone.add(body, band, top, capOutline);
   // FIX4 items 3/5c: numbered badge for counting stones, shown by
   // syncStoneMeshes when the renderer passes a rank for this stone.
   // Layer 1 = main view only, so the House Cam PiP stays clean for
