@@ -3,7 +3,7 @@
  * real house-cam measure hypot(x-teeX,y)-stoneR,shown to 0.1 cm. */
 
 import { PALETTE,SHEET,TEAMS } from './config.js';
-import { BUTTON,measureHouseStones } from './house-cam-core.js';
+import { BUTTON,measureHouseStones } from './camera/house-cam.js';
 
 /* FIX7 PART3: 190x190, clear of House Cam above and strip below. */
 export const MEASURE_CAM_RECT = Object.freeze({ x: 1078,y: 518,w: 190,h: 190 });

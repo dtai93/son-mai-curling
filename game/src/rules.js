@@ -3,7 +3,7 @@ import { SHEET, otherTeam } from './config.js';
 import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
 import {
   shotRock, measureButtonDistances, evaluateFreeGuardZone, scoreEnd,
-  totalsOf, snapshotStones, isFreeGuard,
+  totalsOf, snapshotStones, isFreeGuard, nextHammer,
 } from './rules-core.js';
 
 export {
@@ -117,7 +117,7 @@ export function advanceEndAndHammer(state, result) {
   const row = { hong: 0, bach: 0, blank: !result || result.blank || !result.team, hammer: state.hammer };
   if (!row.blank) row[result.team] = result.points;
   state.endScores[state.end - 1] = row;
-  if (!row.blank) state.hammer = otherTeam(result.team);
+  if (!row.blank) state.hammer = nextHammer(state.hammer, result);
   state.totals = totalsOf(state.endScores);
   state.end += 1;
   state.stones = [];

@@ -1,5 +1,5 @@
-/** Core 3D renderer: WebGL context, bright hall lighting with soft */
-import * as THREE from '../vendor/three.module.min.js';
+/** Sheet 3D renderer: WebGL context, hall light, and the ice sheet scene. */
+import * as THREE from '../../vendor/three.module.min.js';
 
 export const contexts = new WeakMap();
 

@@ -1,4 +1,16 @@
 /** Sơn Mài Curling 3D entry: boot wiring only. Match logic lives in */
+import './physics/stone-curl-sim.js';
+import './physics/sweep-friction.js';
+import './physics/stone-collisions.js';
+import './rules/end-scoring-hammer.js';
+import './ai/khoi-shot-planner.js';
+import './ai/landing-forecast.js';
+import './render/sheet-3d-renderer.js';
+import './render/brush-frost-trail.js';
+import './camera/overhead-cam.js';
+import './camera/house-cam.js';
+import { createClubScoreboard } from './ui/club-scoreboard.js';
+import { createWeightZoneMeter } from './ui/weight-zone-meter.js';
 import './config.js';
 import './random.js';
 import './data-skips.js';
@@ -12,12 +24,10 @@ import './rules-core.js';
 import './collisions-core.js';
 import './physics-core.js';
 import './sweep-decision-split.js';
-import './house-cam-core.js';
 import './brass-caliper-measure-cam.js';
 import './khoi-ai-core.js';
 import './landing-forecast-core.js';
 import './momentum-core.js';
-import './core-3d-renderer.js';
 import './curler-3d-body.js';
 import './swept-paths-core.js';
 import './replay-multicam-core.js';
@@ -36,8 +46,6 @@ import { hotseatTurnPrompt } from './local-two-player-hotseat.js';
 import { unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
-import { createClubScoreboard } from './ui/club-scoreboard.js';
-import { createWeightZoneMeter } from './ui/weight-zone-meter.js';
 import { createEndPlanRibbon } from './ui/end-plan-ribbon.js';
 import * as physicsSim from './physics-sim.js';
 

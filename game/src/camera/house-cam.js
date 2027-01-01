@@ -1,6 +1,10 @@
-/** House Cam core: centimetre measures to the button, the PiP
- * projection and the plan-arrow targets the tactical overlay draws. */
-import { SHEET, PALETTE } from './config.js';
+/** House camera: the top-right PiP and centimetre measures to the button. */
+const SHEET = {
+  teeX: 36.02,
+  houseR: 1.829,
+  stoneR: 0.292,
+  stoneScale: 0.49658,
+};
 
 /* FIX7 PART3: House Cam shrunk toward 250x200, docked top-right. */
 export const HOUSE_PIP_RECT = Object.freeze({ x: 1018, y: 96, w: 250, h: 168 });

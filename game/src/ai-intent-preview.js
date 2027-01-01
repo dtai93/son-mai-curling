@@ -1,7 +1,7 @@
 /** FIX6 PART4: live AI next-shot intent. Real chooseAiShot on a */
 import { SHEET,otherTeam } from './config.js';
 import { skipById } from './data-skips.js';
-import { measureHouseStones } from './house-cam-core.js';
+import { measureHouseStones } from './camera/house-cam.js';
 import { chooseAiShot } from './khoi-ai-core.js';
 import { computeWinBlankSteal } from './landing-forecast-monte-carlo.js';
 import { applyMomentumToAiPlan } from './momentum-core.js';

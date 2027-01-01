@@ -3,10 +3,10 @@ export function createClubScoreboard(root) {
   const board = document.createElement('div');
   board.id = 'club-scoreboard';
   board.style.height = '88px';
-  const ends = SHEET.ends;
+  const ends = 8;
 
-  const hongName = namePlate(TEAMS.hong.name, '#FF8A96');
-  const bachName = namePlate(TEAMS.bach.name, '#7EEDD4');
+  const hongName = namePlate('HỒNG HẠC', '#FF8A96');
+  const bachName = namePlate('BẠCH NGỌC', '#7EEDD4');
   const endLabel = cell('div', 'end-label', 'END 1');
   const lastBadge = cell('div', 'last-stone', 'LAST STONE');
   lastBadge.dataset.badge = 'last-stone';
@@ -102,8 +102,6 @@ export function createClubScoreboard(root) {
   return api;
 }
 
-import { SHEET, TEAMS } from '../config.js';
-import { formatHammerEv } from '../rules/hammer-expected-value.js';
 
 const FONT = '"Segoe UI","Segoe UI Variable",Candara,"Trebuchet MS",sans-serif';
 const COLS = '168px repeat(8,minmax(0,1fr)) 72px 280px';
@@ -208,5 +206,9 @@ function readEv(state) {
 }
 
 function formatEv(value) {
-  return formatHammerEv(value);
+  if (!Number.isFinite(value)) return '';
+  const rounded = Math.round(value * 10) / 10;
+  if (rounded < 0) return `· steal risk ${Math.abs(rounded).toFixed(1)}`;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(1)} pts`;
 }

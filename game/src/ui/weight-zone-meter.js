@@ -67,8 +67,15 @@ export function createWeightZoneMeter(root, physics) {
   return api;
 }
 
-import { SHEET } from '../config.js';
-import { WEIGHT_MAX, WEIGHT_MIN } from '../weight-meter-guard-draw-takeout-zones.js';
+const WEIGHT_MIN = 0.06;
+const WEIGHT_MAX = 0.98;
+const SHEET = {
+  hackX: 1.22,
+  teeX: 36.02,
+  backX: 37.85,
+  backBoard: 38.62,
+  houseR: 1.829,
+};
 
 const CSS = [
   '#weight-zone-meter{box-sizing:border-box;width:460px;background:#2B1B12;color:#FFF8EC;',

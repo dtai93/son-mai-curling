@@ -2,7 +2,7 @@
  * sweep decision card, ability cards and panels (each in its own
  * module) over the 1280x800 frame and reports every UI rect and text
  * drawn, so layout gates measure exactly what is painted. */
-import { setHouseCamPlans } from './house-cam-core.js';
+import { setHouseCamPlans } from './camera/house-cam.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
 import { drawLiXiShopPanel } from './li-xi-shop-cosmetics.js';

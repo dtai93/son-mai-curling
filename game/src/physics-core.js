@@ -2,25 +2,16 @@
 import { laneBiasFor, polishFromStone, findLacquerKnots, LANE_HALF, segmentDistance } from './lacquer-lanes-core.js';
 import { generateInlayTiles, inlayBiasAt, inlayTilesForState, mergeIceBias } from './lacquer-inlay-ice.js';
 import { HALLS, BROOM_STYLES } from './data-skips.js';
-import { PHYSICS, SHEET, weightToSpeed, doubleLaneBias } from './config.js';
+import { PHYSICS, SHEET, doubleLaneBias } from './config.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions-core.js';
-import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
+import { recordBrushTrail, spawnFrostParticles } from './sweeping-cuts-friction-and-curl.js';
+import { bindCurlIce, computeCurlAcceleration, releaseVelocity, stepStoneMotion } from './physics/stone-curl-sim.js';
+export { computeCurlAcceleration, releaseVelocity, stepStoneMotion };
 import { iceReportFor } from './ice-report-core.js';
 import { iceWearBiasAt, stampIceWear } from './ice-wear-core.js';
 
 let effectsHandler = null;
 export function registerEffectsHandler(handler) { effectsHandler = handler; }
-
-export function computeCurlAcceleration(speed, spin, sweep, env) {
-  const ice = iceProfile(env);
-  const turn = spin >= 0 ? 1 : -1;
-  const asym = spin >= 0 ? 1 : PHYSICS.outTurn;
-  const hold = env && env.curlHold ? env.curlHold : 1;
-  const s = Math.max(0, Math.min(1, (sweep || 0) * hold));
-  const rise = 0.62 + 0.5 / (0.85 + Math.max(0, speed));
-  const mag = PHYSICS.curl * ice.curlFactor * ice.pebbleCurl * asym * rise * (1 - 0.92 * s);
-  return turn * mag + PHYSICS.fall * ice.curlFactor * (1 - 0.5 * s);
-}
 
 export function hallIceProfile(hall, end, stonesThrown) {
   const found = resolveHall(hall);
@@ -56,55 +47,6 @@ export function setActiveHall(hall, end, stonesThrown) {
 
 export function activeIceProfile() {
   return activeIce;
-}
-
-export function stepStoneMotion(stone, dt, sweep, bias, env) {
-  let speed = Math.hypot(stone.vx, stone.vy);
-  if (!stone.moving || speed < PHYSICS.stopSpeed) {
-    stone.vx = 0;
-    stone.vy = 0;
-    stone.moving = false;
-    return stone;
-  }
-  const ability = stone.ability && typeof stone.ability === 'object' ? stone.ability : null;
-  // F2 Lacquer Corner, direct-call path: a pure lane/knot bias (no inlay
-  if (ability && ability.laneReadTwice && bias && !bias.inlay && !bias.laneDoubled
-    && (bias.knot || bias.team)) {
-    bias = doubleLaneBias(bias);
-  }
-  const ice = iceProfile(env || bias);
-  // Lane/knot bias from lacquer-lanes (knots arrive as drag 0.78, curl 1.22)
-  const drag = (bias && bias.drag ? bias.drag : 1) * ice.pebbleDrag / Math.max(0.5, ice.iceSpeed);
-  const curlMul = bias && bias.curl ? bias.curl : 1;
-  const carry = env && env.carryBoost ? env.carryBoost : bias && bias.carryBoost ? bias.carryBoost : 1;
-  const sweepFrictionAmt = Math.max(0, Math.min(1, (typeof sweep === 'number' ? sweep : 0) * carry));
-  let decel = applySweepFriction(speed, sweepFrictionAmt) * drag;
-  // F2 Lotus Draw (ability.settleDrag): extra drag as the rock dies, so
-  if (ability && ability.settleDrag > 0 && speed < 0.8) {
-    decel *= 1 + ability.settleDrag * (1 - speed / 0.8);
-  }
-  speed = Math.max(0, speed - decel * dt);
-  if (speed < PHYSICS.stopSpeed) {
-    stone.vx = 0;
-    stone.vy = 0;
-    stone.moving = false;
-    return stone;
-  }
-  const sweepAmt = typeof sweep === 'number' ? sweep : 0;
-  // F2 River Takeout (ability.curlScale): straighter line, scaled curl.
-  const curlScale = ability && ability.curlScale != null ? ability.curlScale : 1;
-  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul * curlScale;
-  let dHead = (aLat / Math.max(speed, 0.3)) * dt;
-  const cap = 0.38 * dt;
-  if (dHead > cap) dHead = cap;
-  if (dHead < -cap) dHead = -cap;
-  const heading = Math.atan2(stone.vy, stone.vx) + dHead;
-  stone.vx = Math.cos(heading) * speed;
-  stone.vy = Math.sin(heading) * speed;
-  stone.x += stone.vx * dt;
-  stone.y += stone.vy * dt;
-  stone.handle += stone.spin * (1.6 + speed * 0.85) * dt;
-  return stone;
 }
 
 export function predictShotTrajectory(shot) {
@@ -159,17 +101,6 @@ export function predictShotTrajectory(shot) {
     if (Math.abs(stone.y) > SHEET.halfWidth + 0.4) break;
   }
   return points;
-}
-
-export function releaseVelocity(x, y, aimY, weight, spin) {
-  const speed = weightToSpeed(weight);
-  const dist = Math.max(0.8, SHEET.hogX - x);
-  let vy = ((aimY || 0) - y) / (dist / speed) * 0.8;
-  const cap = speed * 0.55;
-  if (vy > cap) vy = cap;
-  if (vy < -cap) vy = -cap;
-  const vx = Math.sqrt(Math.max(0.05, speed * speed - vy * vy));
-  return { vx, vy, speed };
 }
 
 export function stepWorld(state, dt) {
@@ -323,3 +254,4 @@ function nearPolyline(points, x, y, half) {
   return false;
 }
 
+bindCurlIce(iceProfile);

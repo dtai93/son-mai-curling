@@ -8,7 +8,7 @@ import {
   setHouseCamPlans, measureStoneCm, measureHouseStones, nearestTwoStones,
   measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip,
   housePipStoneRadiusPx,
-} from './house-cam-core.js';
+} from './camera/house-cam.js';
 
 const TEAM_COLOURS = { hong: PALETTE.cinnabar, bach: PALETTE.jade };
 function roundedRectPath(g, x, y, w, h, r) {

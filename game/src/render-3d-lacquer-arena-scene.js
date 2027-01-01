@@ -24,7 +24,7 @@ import { crowdReactionFor } from './momentum-crowd-roar.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
 import {
   contexts, initContext as initRendererContext,
-} from './core-3d-renderer.js';
+} from './render/sheet-3d-renderer.js';
 import { createOverheadCam } from './camera/overhead-cam.js';
 import { createBrushFrostTrail } from './render/brush-frost-trail.js';
 import { applyTopDownStoneReadability, readableStoneRadius } from './render/stone-top-readability.js';

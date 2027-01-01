@@ -78,7 +78,18 @@ export function createOverheadCam(THREE, sheet, opts) {
   return api;
 }
 
-import { SHEET } from '../config.js';
+const SHEET = {
+  hackX: 1.22,
+  hogX: 29.62,
+  teeX: 36.02,
+  backX: 37.85,
+  backBoard: 38.62,
+  halfWidth: 2.22,
+  sideLine: 2.05,
+  houseR: 1.829,
+  stoneR: 0.292,
+  stoneScale: 0.49658,
+};
 
 function num(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
