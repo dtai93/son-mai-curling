@@ -7,7 +7,7 @@
  * shot shows shop + daily + mode strip as ONE compact panel (G/H:
  * icons, colour, numbers; max 360x300, clear of trophy and map). */
 
-export const SHOP_PANEL_RECT = Object.freeze({ x: 928, y: 64, w: 340, h: 272 });
+export const SHOP_PANEL_RECT = Object.freeze({ x: 960, y: 64, w: 308, h: 254 }); // FIX7 PART4 smaller cup shop
 export const LI_XI_ICON = '\u{1F9E7}'; // red envelope
 
 // Broom heads map 1:1 onto data-skips BROOM_STYLES ids, so buying one
@@ -301,7 +301,7 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
   if (!g) {
     // Headless info path: same mode strip geometry as the drawn panel.
     const modes = opts.modes || ['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'];
-    const modeY = y + 54 + 3 * (42 + 4) + 2 + 46;
+    const modeY = y + 50 + 3 * (38 + 4) + 2 + 42;
     const modeW = (w - 24 - (modes.length - 1) * 6) / modes.length;
     modes.forEach((mode, i) => {
       buttons.push({ id: `shopMode:${mode}`, x: x + 12 + i * (modeW + 6), y: modeY, w: modeW, h: 26 });
@@ -321,8 +321,8 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
   const totals = opts.totals || state.totals || { hong: 0, bach: 0 };
   // Header: shop title + wallet left, final score right (merged card).
   say(`${LI_XI_ICON} LÌ XÌ SHOP`, x + 12, y + 19, 17, '#F2D16B', 'left', 150);
-  say(`${LI_XI_ICON} ${shop.balance}`, x + 158, y + 19, 17, '#FFF8EC', 'left', 76);
-  say(`FINAL ${totals.hong}–${totals.bach}`, x + w - 12, y + 19, 17, '#FFF8EC', 'right', 104);
+  say(`${LI_XI_ICON} ${shop.balance}`, x + 142, y + 19, 16, '#FFF8EC', 'left', 70);
+  say(`FINAL ${totals.hong}–${totals.bach}`, x + w - 12, y + 19, 16, '#FFF8EC', 'right', 96);
   // Ends row, numbers only (H), when the match carries them.
   const ends = (opts.endScores || state.endScores || []).slice(0, 8);
   if (ends.length) {
@@ -337,9 +337,9 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
   const finalRect = { name: 'final-scoreboard', x, y, w, h: 52, opaque: 1 };
 
   // 3x3 shop grid: rows broom / jacket / handle, icon + name + price.
-  const gridY = y + 54;
+  const gridY = y + 50;
   const cellW = (w - 24 - 12) / 3;
-  const cellH = 42;
+  const cellH = 38;
   SHOP_ITEMS.forEach((item, i) => {
     const col = i % 3;
     const row = Math.floor(i / 3);
@@ -354,12 +354,12 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
     g.lineWidth = entry.equipped ? 3 : 1.5;
     g.strokeStyle = entry.equipped ? '#B3261E' : '#C9A227';
     g.stroke();
-    drawItemIcon(g, item, cx + 24, cy + cellH / 2);
+    drawItemIcon(g, item, cx + 21, cy + cellH / 2);
     const ink = entry.affordable || entry.owned ? '#2B1B12' : '#E8D9BE';
-    say(item.short, cx + 44, cy + 13, 13, ink, 'left', cellW - 46);
+    say(item.short, cx + 40, cy + 11, item.short.length >= 6 ? 10.5 : 12.5, ink, 'left', cellW - 42);
     const priceLabel = entry.equipped ? '✓ ON'
       : entry.owned ? '✓ OWN' : `${LI_XI_ICON}${item.price}`;
-    say(priceLabel, cx + 44, cy + 30, 13,
+    say(priceLabel, cx + 40, cy + 28, 12.5,
       entry.equipped ? '#B3261E' : ink, 'left', cellW - 46);
     // Broom stat (LANE/CARRY/CURL trade-off) rides in the equip
     // message; the cell stays icon + name + price (H text budget).
@@ -369,26 +369,26 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
   // Daily challenge row: sun icon, goal, progress pips, reward.
   const dailyY = gridY + 3 * (cellH + 4) + 2;
   const daily = opts.daily || state.dailyChallenge || null;
-  rr(g, x + 12, dailyY, w - 24, 40, 8);
+  rr(g, x + 12, dailyY, w - 24, 36, 8);
   g.fillStyle = daily && daily.complete ? 'rgba(31,168,139,0.92)' : 'rgba(42,14,10,0.88)';
   g.fill();
   g.lineWidth = 1.5;
   g.strokeStyle = '#C9A227';
   g.stroke();
   if (daily) {
-    say(`☀ ${daily.short || daily.goal}`, x + 22, dailyY + 20, 15, '#FFF8EC', 'left', 196);
+    say(`☀ ${daily.short || daily.goal}`, x + 22, dailyY + 18, 14, '#FFF8EC', 'left', 170);
     const pips = '●'.repeat(Math.min(daily.progress || 0, daily.target || 1))
       + '○'.repeat(Math.max(0, (daily.target || 1) - (daily.progress || 0)));
-    say(pips, x + 226, dailyY + 20, 14, '#F2D16B', 'left', 44);
+    say(pips, x + 198, dailyY + 18, 13, '#F2D16B', 'left', 42);
     say(daily.claimed ? '✓ PAID' : `+${LI_XI_ICON}${daily.reward}`,
-      x + w - 22, dailyY + 20, 15, '#F2D16B', 'right', 76);
-    buttons.push({ id: 'daily:claim', x: x + 12, y: dailyY, w: w - 24, h: 40 });
+      x + w - 22, dailyY + 18, 14, '#F2D16B', 'right', 70);
+    buttons.push({ id: 'daily:claim', x: x + 12, y: dailyY, w: w - 24, h: 36 });
   }
 
   // Mode strip (F7): QUICK / CUP / TRIAL / SKINS / 2P, real switches.
   const modes = opts.modes || ['QUICK', 'CUP', 'TRIAL', 'SKINS', '2P'];
   const activeMode = opts.activeMode || null;
-  const modeY = dailyY + 46;
+  const modeY = dailyY + 42;
   const modeW = (w - 24 - (modes.length - 1) * 6) / modes.length;
   modes.forEach((mode, i) => {
     const mx = x + 12 + i * (modeW + 6);

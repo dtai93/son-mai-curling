@@ -135,38 +135,13 @@ function buildReplay(state) {
   const info = { ghosts: 0, flakes: 0, streaks: 0, marks: marks.length,
     arrows: 0, rings: 0, impactPoints: marks.length, ghostAlpha: 0.35 };
 
-  // Before ghosts (35% alpha) at exact pre-impact spots; ONE dotted
-  // travel arrow per moved stone to where it came to rest. No rings
+  // Before ghosts (35% alpha) at exact pre-impact spots. No rings
   // around ghosts or after positions (FIX3 item 7).
   for (const pose of ghosts) {
     group.add(ghostStone(pose, JADE));
     info.ghosts += 1;
-    const now = (state.stones || []).find((s) => s.id === pose.id);
-    if (now && Math.hypot(now.x - pose.x, now.y - pose.y) > 0.4) {
-      // Dotted travel arrow ghost -> solid after position.
-      const steps = 26;
-      const arrowPts = Array.from({ length: steps + 1 }, (_, i) => {
-        const t = i / steps;
-        return { x: pose.x + (now.x - pose.x) * t, y: pose.y + (now.y - pose.y) * t };
-      });
-      group.add(ribbon(arrowPts, 0.09, 0.045, basic(CREAM, 0.95), { period: 3, on: 2 }));
-      const ang = Math.atan2(now.y - pose.y, now.x - pose.x);
-      const tipX = now.x - Math.cos(ang) * 0.38;
-      const tipZ = now.y - Math.sin(ang) * 0.38;
-      const baseX = now.x - Math.cos(ang) * 0.85;
-      const baseZ = now.y - Math.sin(ang) * 0.85;
-      const perpX = -Math.sin(ang) * 0.2;
-      const perpZ = Math.cos(ang) * 0.2;
-      const headGeo = new THREE.BufferGeometry();
-      headGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-        tipX, 0.05, tipZ, baseX + perpX, 0.05, baseZ + perpZ,
-        baseX - perpX, 0.05, baseZ - perpZ,
-      ], 3));
-      headGeo.setIndex([0, 1, 2]);
-      headGeo.computeVertexNormals();
-      group.add(new THREE.Mesh(headGeo, basic(GOLD, 0.98)));
-      info.arrows += 1;
-    }
+    // FIX7 PART3: no dotted travel arrows; the gold swept and slate
+    // dashed IF UNSWEPT paths are the replay story now.
   }
   // FIX3 item 7: extra gold circle rings removed entirely; the flake
   // burst at the single impact point carries the collision.
@@ -217,7 +192,7 @@ function buildCup(state) {
   // south-southwest. The podium base sits in front of / above the
   // near-board sightline, so no barrier covers the trophy base;
   // the old foreground board dressing is removed below.
-  const px = 33.55; const pz = 1.0; // clear of the map panel, base above the near-board sightline
+  const px = 33.08; const pz = 1.72; // FIX7 PART4 south-west of house: trophy stays hero-size, whole house+stones clear to its east
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
     podium: { x: px, z: pz },
     finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [1, 2] },
@@ -258,7 +233,7 @@ function buildCup(state) {
   trophy.scale.setScalar(1.0);
   trophy.position.set(px, 0.56, pz);
   group.add(trophy);
-  const yawToCamera = Math.atan2(32.2 - px, 7.2 - pz);
+  const yawToCamera = Math.atan2(31.4 - px, 8.4 - pz);
   // FIX5 item 2: plaque a touch wider/taller and stepped forward so
   // its whole face (left end included) clears the podium boxes and
   // gold trim that hid the second line; camera/trophy unchanged.
@@ -537,10 +512,12 @@ function buildAim(state) {
   // (z >= 5.8) and below the House Cam PiP in the aim framing.
   const neighbour = new THREE.Group();
   neighbour.name = 'neighbour-sheet-practice';
-  neighbour.add(practiceFigure(11.2, 6.3, -Math.PI / 2.3, '#D7263D', 'sweep'));
-  neighbour.add(practiceFigure(12.6, 7.9, -Math.PI / 1.8, '#D7263D', 'sweep'));
-  neighbour.add(practiceFigure(16.8, 6.6, Math.PI, '#1FA88B', 'point'));
-  neighbour.add(practiceFigure(14.6, 8.6, -Math.PI / 2, '#2B2F36', 'stand')); // coach
+  // FIX7 PART4: neighbour group shifted down-sheet/south so no
+  // figure sits under the House Cam or cropped at the right edge.
+  neighbour.add(practiceFigure(13.4, 6.6, -Math.PI / 2.3, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(14.8, 8.1, -Math.PI / 1.8, '#D7263D', 'sweep'));
+  neighbour.add(practiceFigure(18.6, 6.9, Math.PI, '#1FA88B', 'point'));
+  neighbour.add(practiceFigure(16.6, 8.8, -Math.PI / 2, '#2B2F36', 'stand')); // coach
   neighbour.add(practiceStone(11.9, 7.05, '#D7263D'));
   neighbour.add(practiceStone(15.9, 7.3, '#1FA88B'));
   neighbour.add(practiceStone(17.6, 7.6, '#D7263D'));
@@ -715,13 +692,13 @@ function drawShotStagingHud(g, state, project) {
     const removed = (state.analysis && state.analysis.removed) || 0;
     const grade = removed >= 2 ? 'S · CLEAN DOUBLE' : removed === 1 ? 'A · CLEAN TAKEOUT' : 'REPLAY';
     const trial = state.trial || {};
-    panel(g, 300, 64, 470, 72);
-    text(g, grade, 535, 92, 34, '#F2D16B');
+    panel(g, 280, 64, 430, 60);
+    text(g, grade, 495, 86, 30, '#F2D16B');
     const stars = '★'.repeat(trial.stars || 0) + '☆'.repeat(Math.max(0, 3 - (trial.stars || 0)));
     text(g, `TRIAL ${trial.n || 5}/${trial.total || 12} · ${trial.name || 'DOUBLE TROUBLE'} · ${stars} ${trial.earned || ''}/${trial.of || 36}`,
-      535, 122, 16, CREAM);
-    addRect('grade-toast', 300, 64, 470, 72);
-    out.tags.push({ text: grade, x: 300, y: 64, w: 470, h: 72 });
+      495, 112, 15, CREAM);
+    addRect('grade-toast', 280, 64, 430, 60);
+    out.tags.push({ text: grade, x: 280, y: 64, w: 430, h: 60 });
     void project; // single BEFORE/AFTER legend lives in the HUD
   }
 
@@ -771,21 +748,20 @@ function drawShotStagingHud(g, state, project) {
     // Carlo %), leader line to the oval; no top forecast panel.
     const fc = state.landingForecast || {};
     const pct = fc.inHousePct != null ? fc.inHousePct : 98;
-    const label = `${pct}% IN HOUSE`;
-    const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
-    const anchor = project ? project(mean.x, 0.05, mean.y) : { x: 720, y: 280 };
-    // Tag sits left of and just above the oval (FIX3 item 4, round3:
-    // was on the right, away from the landing zone it labels), clear
-    // of the cone spine/sheet centre, leader to the oval centre.
-    const lx = Math.max(430, Math.min(760, anchor.x - 222));
-    const ly = Math.max(110, anchor.y - 64);
-    g.strokeStyle = 'rgba(255,243,207,0.95)';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(lx + 188, ly + 40); g.lineTo(anchor.x, anchor.y); g.stroke();
-    panel(g, lx, ly, 196, 44, 0.95);
-    text(g, label, lx + 98, ly + 23, 24);
-    addRect('forecast-tag', lx, ly, 196, 44);
-    out.tags.push({ text: label, x: lx, y: ly, w: 196, h: 44 });
+    // FIX7 PART4: ONE compact pill near the left controls/bottom
+    // edge carrying both forecast numbers, so the Hà Nội pavilion
+    // down-sheet is fully visible (was two stacked centre labels).
+    const plans = state.planOutcomes || [];
+    const sel = plans.find((plan) => plan.selected) || plans[0] || {};
+    const detail = sel.stopCm != null && sel.lying != null
+      ? `${sel.stopCm}cm · lying ${sel.lying}` : '';
+    const label = detail ? `${pct}% IN HOUSE · ${detail}` : `${pct}% IN HOUSE`;
+    void project;
+    const lx = 232; const ly = 712; const lw = 312; const lh = 40;
+    panel(g, lx, ly, lw, lh, 0.95);
+    text(g, label, lx + lw / 2, ly + lh / 2 + 1, 21);
+    addRect('forecast-tag', lx, ly, lw, lh);
+    out.tags.push({ text: label, x: lx, y: ly, w: lw, h: lh });
   }
   return out;
 }

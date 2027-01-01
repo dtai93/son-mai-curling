@@ -39,14 +39,8 @@
 
 import { skipById } from './data-skips.js';
 
-/** Smoke Freeze surface gap, metres: stops dead 10 cm short of contact. */
-export const FREEZE_GAP_M = 0.10;
-/** Smoke Freeze only bites at draw/freeze weight, never on a peel. */
-export const FREEZE_MAX_SPEED = 1.6;
-/** Pine Guard tap threshold: closing speed (m/s) at or below which a
- * resting pine guard is immovable. Above it (hack/peel weight) it moves. */
-export const PINE_TAP_MAX_REL = 0.6;
-
+import { FREEZE_GAP_M, FREEZE_MAX_SPEED, PINE_TAP_MAX_REL, doubleLaneBias } from './config.js';
+export { FREEZE_GAP_M, FREEZE_MAX_SPEED, PINE_TAP_MAX_REL, doubleLaneBias };
 function jacketOf(skipId, fallback) {
   const skip = skipById(skipId);
   return (skip && skip.jacket) || fallback;
@@ -186,27 +180,8 @@ export function abilityAvailable(abilities, team) {
  * stone as stone.ability; physics/collisions read the flags and spend
  * the one-shot ones in place, so never share one object between stones.
  */
-export function abilityStoneFlags(ability) {
-  const card = ability && typeof ability === 'object' && ability.flags
-    ? ability
-    : abilityForSkip(ability);
-  if (!card) return null;
-  return {
-    ...card.flags,
-    id: card.skipId,
-    skipId: card.skipId,
-    name: card.name,
-    icon: card.icon,
-    color: card.color,
-  };
-}
-
-/**
- * Scale a throw's execution errors by the ability:
- * applyAbilityError(card, { weightError, aimError })
- *   -> { weightError, aimError, weightErrorScale, aimErrorScale }
- * Missing/non-finite errors pass through as 0. No ability = identity.
- */
+import { abilityStoneFlags } from './khoi-ai-core.js';
+export { abilityStoneFlags };
 export function applyAbilityError(ability, errors) {
   const card = ability && typeof ability === 'object' && ability.flags
     ? ability
@@ -263,14 +238,3 @@ export function abilityFitsShot(ability, kind) {
  * 0.56, curl 1.22 -> 1.44), clamped so the rock stays physical. Marks
  * laneDoubled so physics never doubles the same bias twice. Null-safe.
  */
-export function doubleLaneBias(bias) {
-  if (!bias || bias.laneDoubled) return bias || null;
-  const drag = Number.isFinite(bias.drag) ? bias.drag : 1;
-  const curl = Number.isFinite(bias.curl) ? bias.curl : 1;
-  return {
-    ...bias,
-    drag: Math.max(0.45, Math.min(1.6, 1 + 2 * (drag - 1))),
-    curl: Math.max(0.4, Math.min(1.9, 1 + 2 * (curl - 1))),
-    laneDoubled: true,
-  };
-}

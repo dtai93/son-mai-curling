@@ -5,7 +5,8 @@ import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H, THROWE
 import { buildLacquerLanes3D, updateLacquerLanes3D, knotWorldPositions } from './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
-import { computeSweepDecisionSplit } from './sweep-decision-split.js';
+import { computeSweepDecisionSplit, sweepDecisionLabel } from './sweep-decision-split.js';
+import { caliperMeasure } from './brass-caliper-measure-cam.js';
 import { SHEET } from './config.js';
 import {
   buildArenaSheet, buildIceWearOverlay, updateArenaSheet, updateIceWearOverlay,
@@ -21,82 +22,20 @@ import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-ei
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 import { crowdReactionFor } from './momentum-crowd-roar.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
+import {
+  contexts, initContext as initRendererContext,
+} from './core-3d-renderer.js';
+
+function initContext(canvas) {
+  return initRendererContext(canvas, {
+    FRAME_W, FRAME_H, coverCameraRig, buildArenaSheet, buildLacquerLanes3D,
+    buildIceWearOverlay, buildWeightZoneBands3D, buildSweptVsUnsweptPaths3D,
+  });
+}
+
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
-const contexts = new WeakMap();
-
-function initContext(canvas) {
-  let renderer;
-  try {
-    renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
-    });
-    if (!renderer.getContext()) throw new Error('no WebGL context returned');
-  } catch (err) {
-    throw new Error(`renderFrame3D: WebGL context creation failed (${err && err.message ? err.message : err})`);
-  }
-  renderer.setPixelRatio(1);
-  renderer.setSize(FRAME_W, FRAME_H, false);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#BFE3F2');
-
-  const hemisphere = new THREE.HemisphereLight('#FFFFFF', '#C8B8A0', 0.9); scene.add(hemisphere);
-
-  const sun = new THREE.DirectionalLight('#FFF6E0', 2.2);
-  sun.position.set(24 - 10, 24, 14);
-  sun.target.position.set(24, 0, 0);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  // Orthographic frustum sized to cover roughly X -2..42, Z -8..8 around (24,0,0).
-  sun.shadow.camera.left = -24;
-  sun.shadow.camera.right = 24;
-  sun.shadow.camera.top = 16;
-  sun.shadow.camera.bottom = -16;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 80;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.radius = 2;
-  scene.add(sun);
-  scene.add(sun.target);
-
-  const arena = buildArenaSheet();
-  if (arena && arena.isObject3D && arena.parent !== scene) scene.add(arena);
-
-  const rim = new THREE.DirectionalLight('#FFFFFF', 0.4);
-  rim.position.set(38, 14, -16);
-  rim.target.position.set(28, 0, 0);
-  scene.add(rim);
-  scene.add(rim.target);
-
-  const stonesGroup = new THREE.Group();
-  stonesGroup.name = 'stones-3d';
-  scene.add(stonesGroup);
-
-  const peopleGroup = new THREE.Group();
-  peopleGroup.name = 'curlers-3d';
-  scene.add(peopleGroup);
-
-  const lanesGroup = buildLacquerLanes3D([], 0.6); scene.add(lanesGroup);
-  const iceWearGroup = buildIceWearOverlay(null); scene.add(iceWearGroup);
-  const bandsGroup = buildWeightZoneBands3D(THREE); scene.add(bandsGroup);
-  const pathsGroup = buildSweptVsUnsweptPaths3D({}); scene.add(pathsGroup);
-  const rig = coverCameraRig();
-  const ctx = { renderer, scene, rig, arena, stonesGroup, peopleGroup, lanesGroup, iceWearGroup, pathsGroup, bandsGroup, rigs: {}, lights: { hemisphere, sun }, hallGroup: null, hallId: null, stagingGroup: null, stagingKey: null, stagingInfo: {}, stonePool: null, iceWeatherGroup: null, iceWeatherKey: null, iceWeatherInfo: null };
-  contexts.set(canvas, ctx);
-  return ctx;
-}
-
-/** Project a world AABB {min,max} to a screen bbox {x,y,w,h}. */
 function projectBox(camera, box) {
   if (!box || !box.min || !box.max) return null;
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
@@ -237,23 +176,29 @@ function stagedLanes(s) {
   // FIX2 A cover: knot sits clear of the moving stone (ahead + far side,
   // near frame centre) so no stone/label covers its centre; sweepers are
   // offset to the sides by the cast placement.
-  const cx = d.x + 1.3; const cy = d.y - 0.85;
+  // FIX7 PART1: knot beside the delivery stone (riding it), lanes
+  // shortened so the bands stop at the house edge instead of
+  // crossing the rings under the two decision trajectories.
+  const cx = d.x + 0.35; const cy = d.y - 0.55;
   const mk = (team, sign, age, strength) => ({ ownerId: team === 'hong' ? 31 : 32, team, age, strength,
     points: Array.from({length: 9}, (_, i) => { const t = i / 8;
-      return { x: cx - 3.2 + 6.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
+      return { x: cx - 2.2 + 4.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
   return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
 }
 function pathData(s) {
-  // FIX2 A replay: top-down before/after arrows carry the story; the
-  // swept/unswept ribbons only clutter the house from above.
-  if (s.shotName === 'replay') {
-    // FIX6 PART6: real sweep-save delta for the multicam badge.
-    try {
-      s.sweepDecision = computeSweepDecisionSplit(s, (s.delivery && s.delivery.moving) ? null : {
-        aimY: s.aimY == null ? 1.1 : s.aimY,
-        weight: s.weight == null ? 0.27 : s.weight,
-        spin: s.spin == null ? -1 : s.spin });
-    } catch (e) { /* badge stays plain */ }
+  // FIX7 PART3 replay: the actual gold swept path and the dashed
+  // slate IF UNSWEPT path with its ghost stone at the unswept rest,
+  // from the pre-shot split the staging computed (never recomputed
+  // on the final house, which would price a different shot).
+  if (s.shotName === 'replay' || s.phase === 'replay') {
+    const split = s.sweepDecision;
+    if (split && split.sweptPoints && split.unsweptPoints) {
+      return { sweptPoints: split.sweptPoints,
+        unsweptPoints: split.unsweptPoints, brushPoints: [],
+        forecast: null, labelPaths: false, replay: true,
+        ghostStone: split.unsweptOutcome ? split.unsweptOutcome.rest : null,
+        time: 1.7 };
+    }
     return { sweptPoints: [], unsweptPoints: [], brushPoints: [],
       forecast: null, labelPaths: false };
   }
@@ -283,15 +228,23 @@ function pathData(s) {
         spin: s.spin == null ? -1 : s.spin });
       s.sweepDecision = split;
       unswept = split.unsweptPoints;
-      const lastX = swept.length ? swept[swept.length - 1].x : 0;
-      swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
+      // FIX7 PART1 cover: only the two decision trajectories from
+      // the delivery stone; the recorded trail behind it is a
+      // redundant third line across the sheet.
+      if (s.shotName === 'cover') swept = split.sweptPoints;
+      else {
+        const lastX = swept.length ? swept[swept.length - 1].x : 0;
+        swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
+      }
     } catch (e) { /* trail only */ }
   }
   const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
     forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
-    labelPaths: s.shotName === 'cover',
+    // FIX7 PART1: no SWEPT/UNSWEPT label boxes on the ice; the
+    // legend lives inside the bottom-left decision card.
+    labelPaths: false,
     time: s.shotName ? 1.7 : (Number.isFinite(s.clock) ? s.clock : 0) };
 }
 /**
@@ -446,7 +399,19 @@ function renderFrame3D(canvas, hudCanvas, state) {
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
-    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } } : {});
+    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } }
+      // FIX7 PART1: the two cover trajectories are the story, draw
+      // them wide: gold swept ribbon, dark slate dashed unswept.
+      : s.shotName === 'replay' ? {
+        // FIX7 PART3: replay paths are the story, draw them widest.
+        swept: { widthM: 0.23, glowWidthM: 0.44 },
+        unswept: { widthM: 0.14, outlineWidthM: 0.21, dashM: 0.36, gapM: 0.18 },
+        ghost: { radiusM: 0.40 },
+      } : s.shotName === 'cover' ? {
+        swept: { widthM: 0.15, glowWidthM: 0.30 },
+        unswept: { widthM: 0.09, outlineWidthM: 0.15, dashM: 0.26, gapM: 0.16 },
+        ghost: { radiusM: 0.345 },
+      } : {});
   // FIX2 F1/H: glowing weight bands on the ice + stop line + target
   // ring, only on the aim decision (cover stays clean).
   const bandsInfo = updateWeightZoneBands3D(ctx.bandsGroup, s);
@@ -470,7 +435,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   // Hall + arena detail before the first render (was after, forcing a
   // second render). Jumbotron score comes from this same state.
-  const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[s.shotName]) || s.hallId || 'da-lat';
+  const hallId = ({ cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'hoi-an' }[s.shotName]) || s.hallId || 'da-lat';
   const jumboScore = {
     hong: s.totals && Number.isFinite(s.totals.hong) ? s.totals.hong : null,
     bach: s.totals && Number.isFinite(s.totals.bach) ? s.totals.bach : null,
@@ -690,7 +655,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,
-    coverForecast: (() => {
+    // FIX7 PART1: only the two decision trajectories on the cover;
+    // the Monte Carlo forecast curve/ghost is a redundant third line.
+    coverForecast: s.shotName === 'cover' ? null : (() => {
       // FIX5 item 7: selected plan's real Monte Carlo forecast.
       // Path = simulatePlanOutcomes plan.path from the moving stone
       // on; ghost = plan stop (stopX/stopY); tag = stopCm + the
@@ -823,6 +790,24 @@ function renderFrame3D(canvas, hudCanvas, state) {
     momentum: hud.momentum || null,
     // FIX2 F5: multicam chip + three-camera plan as drawn (replay).
     replayMulticam: hud.replayMulticam || null,
+    // FIX7 PART3: sweep-save split + caliper measure as drawn.
+    sweepDecision: s.sweepDecision ? {
+      isSweepSave: !!s.sweepDecision.isSweepSave,
+      carryGainCm: s.sweepDecision.carryGainCm,
+      bendDeltaCm: s.sweepDecision.bendDeltaCm,
+      label: sweepDecisionLabel(s.sweepDecision),
+      sweptRest: s.sweepDecision.sweptOutcome.rest,
+      unsweptRest: s.sweepDecision.unsweptOutcome.rest,
+      sweptCm: s.sweepDecision.sweptOutcome.deliveryCm,
+      unsweptCm: s.sweepDecision.unsweptOutcome.deliveryCm,
+    } : null,
+    measureCam: hud.measureCam ? { ...hud.measureCam,
+      ...(() => { const cal = caliperMeasure(s); return {
+        deltaCm: cal.deltaCm,
+        pair: cal.pair.map((e) => ({ id: e.id, team: e.team,
+          cmExact: Math.round(e.cmExact * 10) / 10, rank: e.rank })),
+      }; })() } : null,
+    replayComparison: hud.replayComparison || null,
     // FIX2 F6: li xi shop panel + daily challenge as drawn (cup/live).
     liXiShop: hud.liXiShop || null,
     // FIX2 F7: skins ledger / hotseat prompt as drawn (live modes;

@@ -26,10 +26,21 @@ export const HALL_ART = {
     accent: '#7A3E9D',
     sky: '#7B4B9E',
   },
+  'hoi-an': {
+    id: 'hoi-an',
+    name: 'Hội An Lantern Sheet',
+    badge: 'HỘI AN · LANTERN SHEET',
+    iceTint: '#FFF1D6',
+    light: ['#FFD98A', '#FF9E6B'],
+    crowd: ['#F2C14E', '#E76F51', '#2A9D8F', '#D7263D', '#FFF3D6', '#F4A261'],
+    border: '#C9A227',
+    accent: '#E8B33C',
+    sky: '#FFC98A',
+  },
   'cuu-long': {
     id: 'cuu-long',
     name: 'Cửu Long Ice Hall',
-    badge: 'CỬU LONG · HỘI AN SUNSET',
+    badge: 'CỬU LONG · RIVER HALL',
     iceTint: '#FFF1D6',
     light: ['#FFD98A', '#FF9E6B'],
     crowd: ['#F2C14E', '#E76F51', '#2A9D8F', '#D7263D', '#FFF3D6', '#F4A261'],
@@ -50,7 +61,7 @@ export const HALL_ART = {
   },
 };
 
-/** Hall art for a screenshot shot: cover Đà Lạt, aim Hà Nội, replay Huế, cup Cửu Long. */
+/** Hall art for a screenshot shot: cover Đà Lạt, aim Hà Nội, replay Huế, cup Hội An. */
 export function hallArtForShot(shot) {
   const raw = shot && typeof shot === 'object'
     ? (shot.kind || shot.shot || shot.id || shot.name || '')
@@ -58,7 +69,7 @@ export function hallArtForShot(shot) {
   const key = String(raw || '').toLowerCase();
   if (key.includes('aim')) return HALL_ART['ha-noi'];
   if (key.includes('replay')) return HALL_ART.hue;
-  if (key.includes('cup')) return HALL_ART['cuu-long'];
+  if (key.includes('cup')) return HALL_ART['hoi-an'];
   return HALL_ART['da-lat'];
 }
 
@@ -98,7 +109,7 @@ export function paintHallBackdrop(ctx, art, rect) {
   ctx.fillRect(r.x + r.w - side, r.y + band, side, r.h - band);
   ctx.fillRect(r.x, r.y + r.h - bottom, r.w, bottom);
   if (a.id === 'hue') paintHue(ctx, a, g);
-  else if (a.id === 'cuu-long') paintCuuLong(ctx, a, g);
+  else if (a.id === 'cuu-long' || a.id === 'hoi-an') paintCuuLong(ctx, a, g);
   else if (a.id === 'ha-noi') paintHaNoi(ctx, a, g);
   else paintDaLat(ctx, a, g);
   paintTrim(ctx, a, g);

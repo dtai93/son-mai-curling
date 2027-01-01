@@ -142,3 +142,25 @@ export function weightLabel(t) {
 export function otherTeam(team) {
   return team === 'hong' ? 'bach' : 'hong';
 }
+
+/** Skip-ability contact constants and the doubled lane read, shared by
+ * physics and collisions without pulling the ability cards in. */
+/** Smoke Freeze surface gap, metres: stops dead 10 cm short of contact. */
+export const FREEZE_GAP_M = 0.10;
+/** Smoke Freeze only bites at draw/freeze weight, never on a peel. */
+export const FREEZE_MAX_SPEED = 1.6;
+/** Pine Guard tap threshold: closing speed (m/s) at or below which a
+ * resting pine guard is immovable. Above it (hack/peel weight) it moves. */
+export const PINE_TAP_MAX_REL = 0.6;
+
+export function doubleLaneBias(bias) {
+  if (!bias || bias.laneDoubled) return bias || null;
+  const drag = Number.isFinite(bias.drag) ? bias.drag : 1;
+  const curl = Number.isFinite(bias.curl) ? bias.curl : 1;
+  return {
+    ...bias,
+    drag: Math.max(0.45, Math.min(1.6, 1 + 2 * (drag - 1))),
+    curl: Math.max(0.4, Math.min(1.9, 1 + 2 * (curl - 1))),
+    laneDoubled: true,
+  };
+}

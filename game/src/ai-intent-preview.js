@@ -1,17 +1,13 @@
-/** FIX6 PART4: live AI next-shot intent. Real chooseAiShot on a
- * read-only snapshot (seeded,cached per board); exact plan rolled
- * through stepWorld for the win swing. Exact match: match-loop takes
- * cachedAiIntentPlan(state) before chooseAiShot; pendingPlan previews
- * as-is; human-aim reads are provisional,board key invalidates. */
+/** FIX6 PART4: live AI next-shot intent. Real chooseAiShot on a */
 import { SHEET,otherTeam } from './config.js';
 import { skipById } from './data-skips.js';
-import { measureHouseStones } from './house-cam-measures-cm-distances.js';
-import { chooseAiShot } from './khoi-ai-reads-your-habits.js';
+import { measureHouseStones } from './house-cam-core.js';
+import { chooseAiShot } from './khoi-ai-core.js';
 import { computeWinBlankSteal } from './landing-forecast-monte-carlo.js';
-import { applyMomentumToAiPlan } from './momentum-crowd-roar.js';
-import { releaseVelocity,stepWorld } from './physics-sim.js';
+import { applyMomentumToAiPlan } from './momentum-core.js';
+import { releaseVelocity,stepWorld } from './physics-core.js';
 import { mulberry32,seedFrom } from './random.js';
-import { scoreEnd,snapshotStones } from './rules.js';
+import { scoreEnd,snapshotStones } from './rules-core.js';
 export const AI_INTENT_PILL_RECT=Object.freeze({x:880,y:754,w:240,h:38});const cache=new WeakMap();
 const TARGETS='takeout double peel hack freeze tick raise';
 

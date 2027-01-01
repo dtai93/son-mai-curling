@@ -1,9 +1,7 @@
-/** NO SWEEP vs SWEEP HARD: two real stepWorld rollouts of the same stone
- * (collisions, lanes, inlay, hall ice live), brooms down vs swept hard
- * from the hog line in (AI model; from here if past it). x=carry, y=bend. */
-import { releaseVelocity, stepWorld } from './physics-sim.js';
+/** NO SWEEP vs SWEEP HARD: two real stepWorld rollouts of the same stone */
+import { releaseVelocity, stepWorld } from './physics-core.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
-import { scoreEnd } from './rules.js';
+import { scoreEnd } from './rules-core.js';
 import { SHEET, TEAMS } from './config.js';
 import { broomById } from './data-skips.js';
 
@@ -117,7 +115,8 @@ export function computeSweepDecisionSplit(state, activeStoneOrAim) {
   const wetRun = rollout(state, stone, aimed, true);
   const dry = outcome(state, dryRun, team);
   const wet = outcome(state, wetRun, team);
-  const thrown = (state.stonesThrown || 0) + (aimed ? 1 : 0);
+  // stonesThrown counts finished stones: the aimed or in-flight
+  const thrown = (state.stonesThrown || 0) + 1;
   const split = {
     team, aimed, sweepFromX: wetRun.sweepFromX,
     isLastStone: thrown >= SHEET.rocksPerEnd,

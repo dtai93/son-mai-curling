@@ -1,15 +1,8 @@
-/** Shot Replay stores the granite, not a video: every resting pose of the last stone.
- *
- * FIX2 F5: playback is the multicam slow-mo state machine from
- * replay-multicam-slowmo.js -- CAM 1 broadcast run-in, CAM 2 house
- * top-down at 0.25x through the recorded impact window, CAM 3
- * stone-follow run-out. Rig, speed and switch label follow the
- * segment the cursor is in; poses interpolate between recorded
- * frames so slow motion glides instead of stepping. */
+/** Shot Replay stores the granite, not a video: every resting pose of the last stone. */
 
 import {
   advanceMulticam, ensureMulticam, finalizeMulticam, setMulticamCursor,
-} from './replay-multicam-slowmo.js';
+} from './replay-multicam-core.js';
 
 export function recordReplayFrame(replay, state) {
   const stones = [];
@@ -42,7 +35,6 @@ export function startShotReplay(state) {
   const replay = state.replay;
   if (!replay || !replay.frames.length) return false;
   // F5: (re)build the three-camera plan from the recorded throw --
-  // impact marks noted live, or the arrival frame for a draw.
   const rec = ensureMulticam(state);
   if (!rec.plan || rec.totalFrames !== replay.frames.length) {
     finalizeMulticam(state, { totalFrames: replay.frames.length });
@@ -79,7 +71,6 @@ export function stepShotReplay(state, dt) {
   const rec = ensureMulticam(state);
   if (!rec.plan) finalizeMulticam(state, { totalFrames: replay.frames.length });
   // Advance at the current camera's speed: 1.5x broadcast, 0.25x
-  // through the impact window, 0.5x stone-follow run-out.
   const seg = advanceMulticam(rec, dt);
   replay.cursor = rec.cursor;
   replay.speed = rec.speed;

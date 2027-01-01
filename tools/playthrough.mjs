@@ -13,6 +13,7 @@ import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../gam
 import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
 import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { computeSweepDecisionSplit, sweepDecisionLabel } from '../game/src/sweep-decision-split.js';
 import { drawHouseCamOverlay } from '../game/src/house-cam-measures-cm-distances.js';
 import { mulberry32 } from '../game/src/random.js';
 import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
@@ -71,6 +72,8 @@ import {
 assertInlayIce();
 assertJuiceCommentary();
 assertShotScenes();
+assertCoverSweepSave();
+assertReplaySweepSave();
 assertHouseCamFooter();
 assertWeightMeterShotWheel();
 assertSkipAbilityCards();
@@ -83,12 +86,63 @@ assertTrial8KnotRide();
 assertTourTetSignatures();
 
 
+/** FIX7 PART1: cover decision must actually decide. Tied 5-5,
+ * End 8, last stone: no sweep leaves BACH ahead, sweeping hard
+ * saves/wins for HONG, both from computeSweepDecisionSplit on
+ * the staged cover state (unchanged physics, no faked labels). */
+function assertCoverSweepSave() {
+  const cover = buildShotScene('cover', 1);
+  if (cover.end !== 8 || cover.totals.hong !== 5 || cover.totals.bach !== 5
+    || !cover.lastStone || cover.stonesThrown !== 15)
+    throw new Error(`cover staging end=${cover.end} totals=${JSON.stringify(cover.totals)} last=${cover.lastStone} thrown=${cover.stonesThrown}`);
+  const split = computeSweepDecisionSplit(cover, null);
+  const label = sweepDecisionLabel(split);
+  if (!split || split.isSweepSave !== true || !split.isLastStone
+    || label.noSweep === label.sweep
+    || split.unsweptOutcome.team !== 'bach' || split.sweptOutcome.team !== 'hong')
+    throw new Error(`cover sweep decision ${JSON.stringify({ label, dry: split && split.unsweptOutcome, wet: split && split.sweptOutcome })}`);
+  console.log('COVER_SWEEP_SAVE_OK', JSON.stringify({
+    noSweep: label.noSweep, sweep: label.sweep, delta: label.delta,
+    dryCm: split.unsweptOutcome.deliveryCm, wetCm: split.sweptOutcome.deliveryCm,
+  }));
+}
+
 /**
  * FIX5 item 1: House Cam footer distances. Three stones at known
  * radii must list three distinct ascending cm values in badge order
  * (1 = closest), and every staged shot footer (cover/aim/replay)
  * must do the same instead of repeating one number.
  */
+/** FIX7 PART3: replay is a real sweep save. The staged split is
+ * computed on the pre-shot house; swept removes the double and
+ * sticks close, unswept leaves BACH lying, and the final opposing
+ * pair measures within 10 cm for the brass caliper. */
+function assertReplaySweepSave() {
+  const scene = buildShotScene('replay', 1);
+  const split = scene.sweepDecision;
+  const label = sweepDecisionLabel(split);
+  if (!split || split.isSweepSave !== true
+    || split.unsweptOutcome.team !== 'bach'
+    || split.sweptOutcome.team !== 'hong'
+    || label.noSweep === label.sweep
+    || scene.analysis.removed < 2
+    || scene.analysis.beforeGhosts.length !== 2)
+    throw new Error(`replay sweep save ${JSON.stringify({ label, removed: scene.analysis.removed })}`);
+  const alive = scene.stones.filter((st) => st.alive)
+    .map((st) => ({ team: st.team, cm: Math.hypot(st.x - SHEET.teeX, st.y) * 100 }))
+    .sort((a, b) => a.cm - b.cm);
+  const pair = alive.slice(0, 2);
+  if (pair.length !== 2 || pair[0].team === pair[1].team
+    || Math.abs(pair[1].cm - pair[0].cm) > 10)
+    throw new Error(`replay close measure ${JSON.stringify(pair)} want opposing delta<=10cm`);
+  console.log('REPLAY_SWEEP_SAVE_OK', JSON.stringify({
+    noSweep: label.noSweep, sweep: label.sweep, delta: label.delta,
+    dryCm: split.unsweptOutcome.deliveryCm,
+    wetCm: split.sweptOutcome.deliveryCm,
+    measurePairCm: pair.map((e) => Math.round(e.cm)),
+  }));
+}
+
 function assertHouseCamFooter() {
   const known = [
     { id: 13, team: 'hong', x: SHEET.teeX - 1.3, y: 0, r: SHEET.stoneR, alive: true },

@@ -246,7 +246,7 @@ function validateLayout(shot, layout) {
   // inset is gone (thrower is big in the behind-hack main view).
   if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
-    if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== 240) bad('pip rect 938,64 330x240');
+    if (!rect || rect.x !== 1018 || rect.y !== 64 || rect.w !== 250 || rect.h !== 200) bad('pip rect 1018,64 250x200');
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
   } else if (layout.pip) bad('pip present on cup');
   if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');
@@ -281,7 +281,9 @@ function validateLayout(shot, layout) {
     || !uiNames.includes('li-xi-shop')) {
     bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
   }
-  if (shot !== 'cup' && shot !== 'aim' && !uiNames.includes('call-card')) bad('ui call-card');
+  if (shot === 'cover' && !uiNames.includes('call-card')) bad('ui call-card');
+  if (shot === 'replay' && !uiNames.includes('replay-comparison')) bad('ui replay-comparison');
+  if (shot === 'replay' && uiNames.includes('call-card')) bad('replay call-card present, want comparison strip');
   if (shot === 'cover' && !uiNames.includes('sweep-decision-card')) bad('ui sweep-decision-card');
   if (shot === 'aim') {
     // FIX2 F1: meter + wheel replace the call strip on the aim shot.
@@ -313,6 +315,35 @@ function validateLayout(shot, layout) {
   if (!Number.isFinite(layout.uiFreeFraction)) bad('uiFreeFraction');
   if (!Number.isFinite(layout.iceFraction)) bad('iceFraction');
   if (!Number.isFinite(layout.actualIceFraction)) bad('actualIceFraction');
+  // FIX7 PART3 HUD budget: union of ALL panels with alpha >= 0.5
+  // (House Cam, scoreboard, hint bar and staging included, alpha
+  // counted in full so lowering opacity cannot evade it).
+  {
+    const rects = (layout.ui || []).filter((r) => r && r.opaque >= 0.5);
+    const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
+    const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+    let area = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+      for (let j = 0; j + 1 < ys.length; j++) {
+        const cx = (xs[i] + xs[i + 1]) / 2;
+        const cy = (ys[j] + ys[j + 1]) / 2;
+        if (rects.some((r) => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h)) {
+          area += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+        }
+      }
+    }
+    const pct = area / (FRAME_W * FRAME_H) * 100;
+    const gate = shot === 'cover' ? 28 : 30;
+    layout.hudUnionPct = Math.round(pct * 100) / 100;
+    if (pct > gate) bad(`hud union ${pct.toFixed(2)}% > ${gate}% (alpha>=0.5, all panels)`);
+  }
+  if (shot === 'replay') {
+    const sd = layout.sweepDecision || {};
+    if (!sd.isSweepSave) bad('replay sweepDecision isSweepSave');
+    const mc = layout.measureCam || {};
+    if (!(mc.deltaCm <= 10)) bad(`replay measure delta ${mc.deltaCm}cm want <=10`);
+    if (!paths.swept || !paths.unswept) bad('replay swept/unswept paths');
+  }
   if (!Array.isArray(layout.texts) || !layout.texts.length) bad('texts');
   if (!Array.isArray(layout.tags)) bad('tags');
   if (typeof layout.hall !== 'string' || !layout.hall) bad('hall id');
@@ -490,8 +521,8 @@ try {
     const { buffer, quality, layout, hash } = first.get(id);
     writeFileSync(join(shotsDir, `${id}.jpg`), buffer);
     writeFileSync(join(layoutsDir, `layout-${id}.json`), `${JSON.stringify(layout)}\n`);
-    summary[`${id}.jpg`] = { bytes: buffer.length, quality, sha256: hash };
-    console.log(`${id}.jpg ${buffer.length} bytes q=${quality} sha256=${hash}`);
+    summary[`${id}.jpg`] = { bytes: buffer.length, quality, sha256: hash, hudUnionPct: layout.hudUnionPct };
+    console.log(`${id}.jpg ${buffer.length} bytes q=${quality} hud=${layout.hudUnionPct}% sha256=${hash}`);
   }
   console.log('CAPTURE_3D_OK', JSON.stringify(summary));
 } catch (err) {

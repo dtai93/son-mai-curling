@@ -14,6 +14,9 @@ import { createLacquerCup, cupSkipId, recordMatchResult } from './tet-cup.js';
 import { iceReportForState } from './ice-report-hall-weather.js';
 import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.js';
 import { beginMulticamRecording, finalizeMulticam, setMulticamCursor } from './replay-multicam-slowmo.js';
+import { computeSweepDecisionSplit } from './sweep-decision-split.js';
+import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
+import { broomById } from './data-skips.js';
 import { awardMatchReward, buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
 
@@ -103,7 +106,7 @@ export function createMatch(seed, mode) {
 }
 
 /** v7-M2 hall art identity per shot (cover Đà Lạt, aim Hà Nội,
- * replay Huế, cup Cửu Long), art-only: hallArtId/hallBadge drive
+ * replay Huế, cup Hội An), art-only: hallArtId/hallBadge drive
  * halls-art.js via render.js and never feed physics. The physics
  * hall stays whatever panelState priced the staged plan/forecast/
  * win% numbers on (Đà Lạt for aim/cover/replay); switching
@@ -271,48 +274,38 @@ function buildSweep(state) {
   state.lastStone = true;
   state.stonesThrown = 15;
   state.callId = 'come';
-  // v7-M0 G2 staging: the delivery freezes RIDING THROUGH the
-  // Gold-Jade Knot on the lacquer lane near frame centre (world
-  // 32.85, screen ~(535, 395) in the G1 cover camera), not in an
-  // empty corner. Weight/aim/sweep searched against the real
-  // physics: swept (0.30 heat) ends 36.18, -0.11 (27 cm from the
-  // tee, inside the 4-ft ring); unswept dies at 33.45, -0.40.
-  // Aim/weight tuned at v7-M0 integration so the dry guard sits
-  // low enough (y -0.39) for both sweepers' brushes and handles
-  // to clear it while the delivery rides the knot.
-  state.weight = 0.32;
-  state.aimY = 1.2;
+  // FIX7 PART1 cover decision, searched against the unchanged
+  // physics (deterministic sweep over resting positions, freeze
+  // point, aim, weight and spin; guard-on-the-dry-line stagings
+  // never produced a save, the dry stone deflects off the guard
+  // and scores anyway). Tied 5-5, End 8, last stone: BACH shot
+  // rock lies 84 cm from the tee. The delivery freezes at
+  // (32.83, -0.07) riding toward the house under the guard at
+  // (33.50, 0.51). computeSweepDecisionSplit on this exact state:
+  // NO SWEEP rest (35.05, -0.38) 104 cm, BACH LIES 1 and wins
+  // 5-6; SWEEP HARD rest (35.49, -0.36) 64 cm, HONG LIES 1 and
+  // wins 6-5 (+45 cm carry, +1 cm curl, isSweepSave). Both
+  // decision paths clear every resting stone by >= 0.62 m
+  // centre-to-centre, so neither outcome is a collision fluke.
+  // House Cam badges read 84 / 110 / 127 cm, distinct ascending.
+  state.weight = 0.286;
+  state.aimY = 1.0;
   state.spin = -1;
   state.personality = 'mai';
-  const previewDry = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0 });
-  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1, sweep: 0.3 });
-  // Teal FGZ guard #6 sits exactly ON the unswept dry trajectory
-  // (y = yOnPath(previewDry, x) = -0.39 at x 33.40, before the dry
-  // stone would stop at 33.45), so the white dashed unswept curve
-  // terminates smoothly at the guard. The swept line at the guard's
-  // x is y 0.17: 0.56 m (61 px at 109 px/m) above the guard centre,
-  // curving around its upper side into the house. The gold swept /
-  // white unswept lines diverge by ~0.46 m at the delivery stone.
-  // House ring stones all clear the swept line; centres stay at
-  // least a stone-diameter apart on screen. FIX5 item 1: the three
-  // counting stones sit at distinct radii (1.22 / 1.29 / 1.34 m from
-  // the tee, same angles as the old 1.35 m ring) so the House Cam
-  // footer reads three different ascending distances (93 / 100 /
-  // 105 cm) matching badges 1/2/3, instead of 106 cm three times.
-  const guardX = 33.40;
+  const previewWet = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 1.0, weight: 0.286, spin: -1, sweep: 0.3 });
+  const guardX = 33.50;
   const resting = [
-    rest(1, 'hong', 37.36, 0, 0.4),
-    rest(2, 'bach', 36.836, 0.907, 0.2),
-    rest(3, 'hong', 35.879, 1.343, -0.5),
-    rest(4, 'bach', 34.928, -0.794, 0.6),
-    rest(5, 'hong', 35.879, -1.343, 0.3),
-    rest(6, 'bach', guardX, yOnPath(previewDry, guardX), 0.2),
-    rest(8, 'bach', 36.883, -0.959, -0.4),
+    rest(2, 'bach', 35.735, 0.789, 0.2),
+    rest(1, 'hong', 36.905, -0.647, 0.4),
+    rest(8, 'bach', 35.522, -1.172, -0.4),
+    rest(3, 'hong', 36.918, 0.911, -0.5),
+    rest(4, 'bach', 34.611, 0.437, 0.6),
+    rest(5, 'hong', 36.356, -1.475, 0.3),
+    rest(6, 'bach', guardX, 0.51, 0.2),
   ];
-  // Delivery freezes at x 32.85 on the knot (see lanes below),
-  // 0.55 m short of the guard, both sweepers bracketing it clear of
-  // the guard and the house edge.
-  const ride = rideSwept(resting, 1.2, 0.32, -1, 0.3, guardX - 0.55);
+  // Delivery freezes at x 32.82, short of the guard, both
+  // sweepers bracketing it clear of the guard and the house edge.
+  const ride = rideSwept(resting, 1.0, 0.286, -1, 0.3, 32.82);
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call
@@ -329,15 +322,15 @@ function buildSweep(state) {
   state.sweepClock = ride.hogSweep;
   state.yHog = ride.yHog;
   state.shotLog = [
-    shotLogFromRest('E8-14', resting[1], 'freeze', 0),
-    shotLogFromRest('E8-15', resting[5], 'guard', 0),
+    shotLogFromRest('E8-14', resting[0], 'freeze', 0),
+    shotLogFromRest('E8-15', resting[6], 'guard', 0),
   ];
   state.broomPhase = 1.15;
   // v7-M0 G2: the signature mechanic IS the focal point. Hong's
   // fresh lacquer lane follows the real swept trajectory itself
   // (sampled from previewWet, x 30.0..35.4), so the moving stone is
   // visibly RIDING the red-gold band; Bach's 4-end-old jade lane
-  // crosses it exactly at the delivery stone (32.85, ~0.30), one
+  // crosses it exactly at the delivery stone (32.83, ~-0.07), one
   // glowing Gold-Jade Knot under the stone near frame centre.
   // Lane ownership stays 74/26 (strength 1.0 vs 0.35), pricing
   // into the plan simulation as before.
@@ -349,8 +342,8 @@ function buildSweep(state) {
     seeded(31, 'hong', lanePts, 0, 1.0),
     seeded(32, 'bach', bend(30.0, 1.22, 35.6, -0.78, 0), 4, 0.35),
   ];
-  const knotY = yOnPath(previewWet, guardX - 0.55);
-  state.knots = [{ x: guardX - 0.55, y: +knotY.toFixed(3), boost: 0.22 }];
+  const knotY = yOnPath(previewWet, 32.82);
+  state.knots = [{ x: 32.82, y: +knotY.toFixed(3), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -395,9 +388,9 @@ function buildSweep(state) {
   state.rivalName = 'KHÓI';
   // Cover art hall matches the Đà Lạt physics hall panelState sets.
   hallArt(state, 'da-lat', 'Đà Lạt');
-  // F4: tied 5-5, last stone riding the knot, Hong lying shot: the
+  // F4: tied 5-5, last stone riding the knot, sweep saves the cup: the
   // needle swings Hong and the thin bar inside the score bug shows it.
-  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 27, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
+  applyShotToMomentum(state, { team: 'hong', grade: 'A', bestCm: 64, lying: true, rodeKnot: true, end: 8, stonesThrown: 15, lastStone: true, scoreDiff: 0 });
   panelState(state, true);
 }
 
@@ -417,25 +410,41 @@ function buildTakeout(state) {
   state.thrower = 'hong';
   state.stonesThrown = 10;
   state.callId = 'double';
-  state.weight = 0.98;
-  state.aimY = -0.4;
+  // FIX7 PART3 replay sweep save, searched against the unchanged
+  // physics: aim -1.0, weight 1.0, spin +1, swept hard from the hog.
+  // computeSweepDecisionSplit on the pre-shot house: IF UNSWEPT the
+  // delivery rests 114 cm and BACH LIES 1 (4-6); SWEPT it removes
+  // both target Bach stones, sticks at 58 cm and HONG LIES 1 (5-5),
+  // -36 cm carry, +52 cm curl, isSweepSave. The surviving Bach at
+  // (36.50, 0.40) lies 62 cm, so the final measure is a genuine
+  // 58 vs 62 cm close pair (delta about 4 cm) for the caliper.
+  state.weight = 1.0;
+  state.aimY = -1.0;
   state.spin = 1;
   const line = predictShotTrajectory({
     x: SHEET.hackX,
     y: 0,
-    aimY: -0.4,
-    weight: 0.98,
+    aimY: -1.0,
+    weight: 1.0,
     spin: 1,
-    sweep: 0,
+    sweep: 0.3,
   });
   const py = yOnPath(line, 35.55);
   const resting = [
-    rest(1, 'bach', 35.55, py + 0.34, 0.2),
-    rest(2, 'bach', 36.33, py + 0.5, -0.4),
+    rest(1, 'bach', 35.55, py - 0.48, 0.2),
+    rest(2, 'bach', 36.33, py + 0.35, -0.4),
     rest(7, 'hong', 34.78, 0.06, 0.3),
+    rest(3, 'bach', 36.50, 0.40, -0.2),
   ];
   const beforeScore = scoreEnd(resting);
-  const sim = simulateDelivery(resting, -0.4, 0.98, 1, null, (delivery, simState, steps, hitAt, secondAt) => {
+  // The split is computed on the PRE-shot house and kept on state:
+  // the replay HUD badge/strip and the gold/slate paths all read it.
+  state.sweepDecision = computeSweepDecisionSplit({
+    stones: resting, totals: state.totals, thrower: 'hong',
+    stonesThrown: state.stonesThrown, end: state.end,
+    hallId: 'da-lat', seed: state.seed, sweepHeat: 0, lanes: [],
+  }, { aimY: -1.0, weight: 1.0, spin: 1 });
+  const sim = simulateDelivery(resting, -1.0, 1.0, 1, SHEET.hogX, (delivery, simState, steps, hitAt, secondAt) => {
     if (secondAt < 0) return false;
     return !simState.stones.some((stone) => stone.alive && stone.moving);
   });
@@ -464,7 +473,19 @@ function buildTakeout(state) {
   };
   state.analysis = {
     trial: state.trial,
-    beforeGhosts: resting.filter((stone) => stone.team === 'bach').map(pose),
+    // BEFORE ghosts are only the two displaced Bach stones; the
+    // surviving close-measure Bach never moved, so no ghost for it.
+    beforeGhosts: resting.filter((stone) => {
+      if (stone.team !== 'bach') return false;
+      const now = sim.stones.find((s2) => s2.id === stone.id);
+      return !now || !now.alive
+        || Math.hypot(now.x - SHEET.teeX, now.y) > SHEET.houseR;
+    }).map(pose),
+    sweepSave: !!(state.sweepDecision && state.sweepDecision.isSweepSave),
+    carryGainCm: state.sweepDecision ? state.sweepDecision.carryGainCm : null,
+    bendDeltaCm: state.sweepDecision ? state.sweepDecision.bendDeltaCm : null,
+    unsweptRest: state.sweepDecision
+      ? { ...state.sweepDecision.unsweptOutcome.rest } : null,
     removed,
     hit1: sim.hitSpeed || 0,
     hit2: sim.secondSpeed || 0,
@@ -480,8 +501,8 @@ function buildTakeout(state) {
   state.sweeping = false;
   state.sweepHeat = 0;
   state.callId = 'double';
-  state.weight = 0.98;
-  state.aimY = -0.4;
+  state.weight = 1.0;
+  state.aimY = -1.0;
   state.hitSpeed = sim.hitSpeed || 0;
   state.secondSpeed = sim.secondSpeed || 0;
   state.marks = (sim.marks || []).slice(0, 2);
@@ -570,7 +591,7 @@ function buildTakeout(state) {
   // F4: the staged double (real removed count above) sends the needle
   // Hong and puts the replay crowd on its feet, flags and phones up.
   applyShotToMomentum(state, { ...replayEvent, team: 'hong', grade: state.shotToast.grade, end: 7, stonesThrown: 10, scoreDiff: -1 });
-  state.message = 'Double takeout.';
+  state.message = 'Sweep save double.';
   state.tetBanner = 'TẾT CUP 2027 · HỘI AN FINAL · LÌ XÌ UNLOCKED';
   state.nextId = 100;
   // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
@@ -608,12 +629,13 @@ function buildSummary(state) {
   }
   state.tour = { stars: [3, 3, 2, 3, 3], at: 4 };
   state.progress = { feats: 12, featsTotal: 18, trials: 28, trialsTotal: 36, knots: 3 };
-  // Cup art hall is Cửu Long, and no simulation runs after this
-  // builder, so the real hall fields can match the art safely.
-  state.hallId = 'cuu-long';
+  // FIX7 PART4: cup final hall is Hội An (map label HỘI AN - FINAL),
+  // and no simulation runs after this builder, so the real hall
+  // fields can match the art safely.
+  state.hallId = 'hoi-an';
   state.hall = hallById(state.hallId);
-  state.hallName = 'Cửu Long';
-  hallArt(state, 'cuu-long', 'Cửu Long');
+  state.hallName = 'Hội An';
+  hallArt(state, 'hoi-an', 'Hội An');
   state.personality = 'son';
   state.phase = 'over';
   state.matchFinal = true;
@@ -639,7 +661,7 @@ function buildSummary(state) {
     rest(3, 'hong', 35.35, 0.88, 0.8),
     rest(4, 'bach', 35.2, -0.78, 0.35),
     rest(5, 'bach', 36.78, 0.62, -0.9),
-    rest(6, 'hong', 34.55, -1.15, 0.4),
+    rest(6, 'hong', 34.85, -1.25, 0.4),
   ];
   state.summary = scoreEnd(state.stones);
   state.lanes = [
@@ -888,13 +910,24 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
     delivery,
     phase: 'slide',
     sweeping: false,
-    sweepHeat: 0.15,
+    // FIX7 PART3: same ice/sweep model as the split rollout and the
+    // live match loop (Da Lat hall, stamina-managed sweep power), so
+    // the replayed actual outcome is the swept outcome the split
+    // proves, not a second physics.
+    sweepHeat: 0,
+    sweepPower: 1,
+    hallId: 'da-lat',
+    end: 7,
+    stonesThrown: 10,
+    lanes: [],
+    forecastOnly: true,
     trails: [],
     activeTrail: null,
     particles: [],
     impacts: [],
     rng: mulberry32(1),
   };
+  const broom = broomById(sim.broomStyleId);
   let hitAt = -1;
   let secondAt = -1;
   sim.hitCount = 0;
@@ -927,6 +960,8 @@ function simulateDelivery(resting, aimY, weight, spin, sweepFrom, until) {
   for (let i = 0; i < 2400; i++) {
     sim.totalSteps = i + 1;
     sim.sweeping = sweepFrom != null && delivery.alive && delivery.moving && delivery.x >= sweepFrom;
+    const eff = applySweepStamina(sim, 1 / 60, sim.sweeping);
+    sim.sweepPower = eff / (broom.carryBoost || 1);
     const approach = Math.hypot(delivery.vx, delivery.vy);
     const before = sim.impacts.length;
     stepWorld(sim, 1 / 60);
