@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FIX7B overhead preview</title>
+  <style>
+    html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: #C5E7F6; }
+    #sheet-canvas { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; display: block; }
+    #club-scoreboard-mount { position: absolute; left: 0; top: 0; width: 1280px; z-index: 2; }
+    #end-plan-mount { position: absolute; left: 12px; bottom: 12px; z-index: 2; }
+    #weight-meter-mount { position: absolute; right: 12px; bottom: 12px; z-index: 2; }
+    #rest-forecast { position: absolute; right: 12px; bottom: 96px; z-index: 2;
+      background: #6A100E; color: #FFF8EC; border: 2px solid #F2D16B;
+      font: 700 16px Georgia, "Times New Roman", serif; padding: 4px 10px; }
+    #fault { position: absolute; left: 12px; top: 100px; z-index: 3; color: #3A0C09; background: #FFF8EC;
+      padding: 8px; max-width: 640px; }
+  </style>
+</head>
+<body>
+  <canvas id="sheet-canvas" width="1280" height="800"></canvas>
+  <div id="club-scoreboard-mount"></div>
+  <div id="end-plan-mount"></div>
+  <div id="weight-meter-mount"></div>
+  <div id="rest-forecast"></div>
+  <p id="fault" hidden></p>
+  <script type="module">
+    import * as THREE from '../game/vendor/three.module.min.js';
+    import { SHEET } from '../game/src/config.js';
+    import { buildArenaSheet } from '../game/src/sheet-3d-ice-house-boards-and-stands.js';
+    import { createStoneMesh } from '../game/src/stones-3d-granite-with-team-handles.js';
+    import { predictShotTrajectory } from '../game/src/physics-sim.js';
+    import * as forecast from '../game/src/landing-forecast-monte-carlo.js';
+    import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
+    import { createOverheadCam } from '../game/src/camera/overhead-cam.js';
+    import { createBrushFrostTrail } from '../game/src/render/brush-frost-trail.js';
+    import { applyTopDownStoneReadability } from '../game/src/render/stone-top-readability.js';
+    import { createClubScoreboard } from '../game/src/ui/club-scoreboard.js';
+    import { createWeightZoneMeter } from '../game/src/ui/weight-zone-meter.js';
+    import { createEndPlanRibbon } from '../game/src/ui/end-plan-ribbon.js';
+    import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
+    import { hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
+    import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
+
+    const fault = document.getElementById('fault');
+    function fail(err) {
+      fault.hidden = false;
+      fault.textContent = String(err && err.stack || err);
+      console.error(err);
+    }
+    window.addEventListener('error', (event) => fail(event.error || event.message));
+    window.addEventListener('unhandledrejection', (event) => fail(event.reason));
+
+    function houseStones() {
+      const tee = SHEET.teeX;
+      const layout = [
+        ['hong', 0.12, 0.05],
+        ['bach', -0.35, 0.42],
+        ['hong', 0.15, -0.62],
+        ['bach', -0.55, -0.48],
+        ['hong', 0.85, 0.35],
+        ['bach', -0.9, 0.2],
+        ['hong', 0.4, 0.95],
+        ['bach', -0.2, -1.15],
+      ];
+      return layout.map((row, i) => ({
+        id: i + 1, team: row[0], alive: true, moving: false, r: SHEET.stoneR,
+        x: tee + row[1], y: row[2],
+      }));
+    }
+
+    function addTrophy(scene) {
+      const g = new THREE.Group();
+      g.name = 'preview-trophy';
+      const gold = new THREE.MeshStandardMaterial({ color: '#F2D16B', metalness: 0.65, roughness: 0.28 });
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.42, 24), gold);
+      cup.position.y = 1.15;
+      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), gold);
+      bowl.position.y = 1.32;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.55, 12), gold);
+      stem.position.y = 0.72;
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 24), gold);
+      foot.position.y = 0.42;
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(0.7, 0.38, 0.7),
+        new THREE.MeshStandardMaterial({ color: '#7A1712', roughness: 0.45 }),
+      );
+      plinth.position.y = 0.19;
+      g.add(plinth, foot, stem, cup, bowl);
+      g.position.set(SHEET.teeX, 0, -(SHEET.houseR + 1.15));
+      scene.add(g);
+      return g;
+    }
+
+    try {
+      const canvas = document.getElementById('sheet-canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(1280, 800, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#C5E7F6');
+      scene.add(new THREE.HemisphereLight('#FFFFFF', '#D9E6EF', 1.15));
+      const sun = new THREE.DirectionalLight('#FFF6E0', 2.1);
+      sun.position.set(SHEET.teeX - 6, 28, 10);
+      scene.add(sun);
+      const fill = new THREE.DirectionalLight('#FFFFFF', 0.7);
+      fill.position.set(SHEET.teeX, 22, -8);
+      scene.add(fill);
+      scene.add(buildArenaSheet());
+      addTrophy(scene);
+
+      const stones = houseStones();
+      const stoneGroup = new THREE.Group();
+      scene.add(stoneGroup);
+      for (let i = 0; i < stones.length; i++) {
+        const mesh = createStoneMesh(stones[i].team);
+        mesh.position.set(stones[i].x, 0, stones[i].y);
+        applyTopDownStoneReadability(THREE, mesh, stones[i].team);
+        stoneGroup.add(mesh);
+      }
+
+      const trail = createBrushFrostTrail(THREE, scene);
+      const ice = { hallId: 'ha-noi', end: 7, stonesThrown: 12 };
+      const weight = 0.435;
+      const dryShot = { x: SHEET.hackX, y: 0, aimY: -1.3, weight, spin: 1, sweep: 0, ...ice };
+      const wetShot = { x: SHEET.hackX, y: 0, aimY: 0.6, weight, spin: 1, sweep: 0.9, ...ice };
+      const dry = predictShotTrajectory(dryShot);
+      const wet = predictShotTrajectory(wetShot);
+      for (let i = 0; i < dry.length; i++) trail.record(dry[i], false);
+      for (let i = 0; i < wet.length; i++) trail.record(wet[i], true);
+
+      const state = {
+        seed: 1,
+        end: 7,
+        stonesThrown: 12,
+        thrower: 'hong',
+        hammer: 'hong',
+        human: 'hong',
+        personality: 'khoi',
+        hallId: ice.hallId,
+        lanes: [],
+        aimY: dryShot.aimY,
+        weight,
+        spin: dryShot.spin,
+        phase: 'aim',
+        stones,
+        endScores: [
+          { hong: 2, bach: 0, blank: false, hammer: 'bach' },
+          { hong: 0, bach: 1, blank: false, hammer: 'hong' },
+          { hong: 0, bach: 0, blank: true, hammer: 'bach' },
+          { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+          { hong: 0, bach: 2, blank: false, hammer: 'hong' },
+          { hong: 3, bach: 0, blank: false, hammer: 'bach' },
+        ],
+        totals: { hong: 6, bach: 3 },
+        lastStone: false,
+      };
+      state.hammerExpected = hammerExpectedValue(state, forecast);
+      const plan = endPlanFromPlanner(state, khoi);
+      createClubScoreboard(document.getElementById('club-scoreboard-mount')).update(state);
+      const meter = createWeightZoneMeter(document.getElementById('weight-meter-mount'), { predictShotTrajectory }).update(state);
+      createEndPlanRibbon(document.getElementById('end-plan-mount')).update(plan);
+
+      const ghost = forecast.simulateLandingForecast(state, {
+        aimY: dryShot.aimY, weight, spin: dryShot.spin, sweep: 0, seed: 1,
+      });
+      const rest = dry[dry.length - 1];
+      const measured = measureRestVsForecast(ghost, rest);
+      document.getElementById('rest-forecast').textContent = measured.label;
+
+      const cam = createOverheadCam(THREE, SHEET, { aspect: 1280 / 800, viewWidth: 1280, viewHeight: 800 });
+      function show(name) {
+        if (name === 'hog') cam.frameSheetFromHog();
+        else if (name === 'celebration') cam.frameCelebration();
+        else cam.frameHouse();
+        renderer.render(scene, cam.camera);
+        return cam.measure(1280, 800);
+      }
+      const first = show('house');
+      window.__fix7b = { show, stones: stones.length, swept: trail.sweptPoints().length, unswept: trail.unsweptPoints().length, plan: plan.text, ev: state.hammerExpected, rest: measured.label, meter: meter.labelText, first };
+      document.body.dataset.ready = '1';
+    } catch (err) {
+      fail(err);
+    }
+  </script>
+</body>
+</html>
