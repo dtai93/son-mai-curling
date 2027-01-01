@@ -37,12 +37,12 @@ export function createBrushFrostTrail(THREE, scene) {
     unsweptPoints() {
       return dry.map((p) => ({ x: p.x, y: p.z }));
     },
-    load(sweptPts, dryPts) {
+    load(sweptPts, dryPts, opts) {
       swept.length = 0;
       dry.length = 0;
       pushAll(swept, sweptPts);
       pushAll(dry, dryPts);
-      rebuild(THREE, group, swept, dry, width);
+      rebuild(THREE, group, swept, dry, width, opts || null);
       return api;
     },
   };
@@ -68,7 +68,7 @@ function frostWidth() {
   return frostRibbonWidth();
 }
 
-function rebuild(THREE, group, swept, dry, width) {
+function rebuild(THREE, group, swept, dry, width, opts) {
   while (group.children.length) {
     const child = group.children[0];
     group.remove(child);
@@ -76,7 +76,7 @@ function rebuild(THREE, group, swept, dry, width) {
     if (child.material) child.material.dispose();
   }
   if (swept.length >= 2) {
-    group.add(ribbonMesh(THREE, swept, width, 0.03, '#F4FFFE', 'frost-ribbon', true));
+    group.add(ribbonMesh(THREE, swept, width, 0.03, '#F4FFFE', 'frost-ribbon', true, opts));
   }
   const dashes = dashedRuns(dry, 0.28, 0.18);
   for (let i = 0; i < dashes.length; i++) {
@@ -84,7 +84,7 @@ function rebuild(THREE, group, swept, dry, width) {
   }
 }
 
-function ribbonMesh(THREE, points, width, y, color, name, frosted) {
+function ribbonMesh(THREE, points, width, y, color, name, frosted, opts) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -98,7 +98,7 @@ function ribbonMesh(THREE, points, width, y, color, name, frosted) {
     color,
     map: frosted ? frostTexture(THREE) : null,
     transparent: true,
-    opacity: frosted ? 0.96 : 0.95,
+    opacity: opts && Number.isFinite(opts.opacity) ? opts.opacity : (frosted ? 0.96 : 0.95),
     toneMapped: false,
     depthWrite: false,
     depthTest: true,

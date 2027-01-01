@@ -433,7 +433,16 @@ function desiredCast(state) {
       key: 'thrower:' + throwerTeam + ':0', role: 'thrower', team: throwerTeam, pose: 'delivery',
       x: hackStone.x - 1.08, z: hackStone.y + 0.02, yaw: 0, phaseAngle: 0,
     });
-    addSkip(0);
+    // Near side of the house, inside the frame. Local +X is the
+    // pointing arm; yaw aims it at the draw rest (37.21, -0.14).
+    const skipX = 37.15;
+    const skipZ = 1.28;
+    const aimX = 37.21 - skipX;
+    const aimZ = -0.14 - skipZ;
+    cast.push({
+      key: 'skip:' + throwerTeam + ':0', role: 'skip', team: throwerTeam, pose: 'pointing',
+      x: skipX, z: skipZ, yaw: Math.atan2(-aimZ, aimX), phaseAngle: 0,
+    });
     return cast;
   }
 

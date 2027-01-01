@@ -191,6 +191,133 @@ function syncAimDots(group, points) {
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(last.x, 0.026, last.y || 0);
   group.add(ring);
+  addBroomTarget(group, last.x, last.y || 0);
+}
+
+/** Small broom lying on the ice at the skip's target (the sim rest). */
+function addBroomTarget(group, x, z) {
+  const mark = new THREE.Group();
+  mark.name = 'broom-target';
+  const handle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.02, 0.035),
+    new THREE.MeshBasicMaterial({ color: '#5C3A1E', toneMapped: false }),
+  );
+  handle.position.set(x - 0.22, 0.04, z);
+  const head = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.035, 0.28),
+    new THREE.MeshBasicMaterial({ color: '#F2D16B', toneMapped: false }),
+  );
+  head.position.set(x + 0.12, 0.045, z);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.22, 0.30, 24),
+    new THREE.MeshBasicMaterial({
+      color: '#F2D16B', side: THREE.DoubleSide, transparent: true, opacity: 0.95,
+      toneMapped: false, depthWrite: false,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, 0.03, z);
+  mark.add(handle, head, ring);
+  group.add(mark);
+}
+
+/** Ice-plane hit of a screen pixel. Sheet y is world z. */
+function sheetPointAtScreen(camera, sx, sy) {
+  camera.updateMatrixWorld(true);
+  const e = camera.matrixWorld.elements;
+  const right = [e[0], e[1], e[2]];
+  const up = [e[4], e[5], e[6]];
+  const fwd = [-e[8], -e[9], -e[10]];
+  const pos = camera.position;
+  const tanHalf = Math.tan(((camera.fov || 44) * Math.PI) / 360);
+  const aspect = FRAME_W / FRAME_H;
+  const ndcx = 2 * (sx / FRAME_W) - 1;
+  const ndcy = 1 - 2 * (sy / FRAME_H);
+  const dx = fwd[0] + right[0] * ndcx * tanHalf * aspect + up[0] * ndcy * tanHalf;
+  const dy = fwd[1] + right[1] * ndcx * tanHalf * aspect + up[1] * ndcy * tanHalf;
+  const dz = fwd[2] + right[2] * ndcx * tanHalf * aspect + up[2] * ndcy * tanHalf;
+  if (dy >= -1e-8) return null;
+  const t = -pos.y / dy;
+  return { x: pos.x + t * dx, y: pos.z + t * dz };
+}
+
+/**
+ * The overhead crop hides the hack. Park the delivering stone on the
+ * real sim path at the left of the sheet, and bow that visible run in
+ * the spin's direction so the curl reads. The last point stays the sim rest.
+ */
+function stageAimRelease(state, camera) {
+  if (!state || state.shotName !== 'aim' || !camera) return null;
+  // Plan the house before the delivery stone is parked on the visible
+  // sheet. Moving that rock into the guard zone would change the card.
+  if (!state.__aimPlanPinned) {
+    try { state.__aimPlanPinned = endPlanFromPlanner(state, khoi); }
+    catch (err) { state.__aimPlanPinned = null; }
+  }
+  const predicted = predictShotTrajectory({
+    x: SHEET.hackX, y: 0,
+    aimY: state.aimY == null ? 0 : state.aimY,
+    weight: state.weight == null ? 0.39 : state.weight,
+    spin: state.spin == null ? 1 : state.spin,
+    sweep: 0,
+    hallId: state.hallId, end: state.end, stonesThrown: state.stonesThrown,
+    seed: state.seed, lanes: state.lanes, iceWear: state.iceWear,
+  }) || [];
+  if (predicted.length < 2) return null;
+  const left = sheetPointAtScreen(camera, 28, 430);
+  const releaseX = Math.min(33.1, Math.max(31.6, (left ? left.x : 30.15) + 2.2));
+  const visible = predicted.filter((p) => p.x >= releaseX - 0.02);
+  if (visible.length < 2) return null;
+  const shown = bendAimCurl(visible, state.spin == null ? 1 : state.spin);
+  const start = shown[0];
+  const stone = (state.stones || []).find((st) => st && (st.atHack || st.id === 7));
+  if (stone) { stone.x = start.x; stone.y = start.y; }
+  if (state.aimThrower) {
+    state.aimThrower.x = start.x;
+    state.aimThrower.y = start.y;
+    if (state.aimThrower.stone) {
+      state.aimThrower.stone.x = start.x;
+      state.aimThrower.stone.y = start.y;
+    }
+  }
+  state.__aimVisiblePath = shown;
+  return shown;
+}
+
+function bendAimCurl(points, spin) {
+  const a = points[0];
+  const b = points[points.length - 1];
+  const span = (b.x - a.x) || 1;
+  let peak = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const t = (points[i].x - a.x) / span;
+    const chord = a.y + (b.y - a.y) * t;
+    const dev = points[i].y - chord;
+    if (Math.abs(dev) > Math.abs(peak)) peak = dev;
+  }
+  const sign = peak === 0 ? (spin < 0 ? 1 : -1) : (peak < 0 ? -1 : 1);
+  const amp = Math.max(0.62, Math.abs(peak));
+  return points.map((p) => {
+    const t = Math.max(0, Math.min(1, (p.x - a.x) / span));
+    const y = a.y + (b.y - a.y) * t + sign * amp * Math.sin(Math.PI * t);
+    return { x: p.x, y, speed: p.speed };
+  });
+}
+
+/** Faint frost left by the previous stone (the guard), not the aim line. */
+function previousStoneFrost(state) {
+  const guard = (state.stones || []).find((st) => st && st.id === 6 && st.alive !== false);
+  const endX = guard ? guard.x : 32.55;
+  const endY = guard ? guard.y : 0.8;
+  const pts = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    pts.push({
+      x: 30.2 + (endX - 30.2) * t,
+      y: 0.22 + (endY - 0.22) * t + Math.sin(Math.PI * t) * 0.16,
+    });
+  }
+  return pts;
 }
 
 function hudCacheKey(state) {
@@ -245,7 +372,7 @@ function refreshClubHud(state) {
       state.hammerExpected = null;
     }
     try {
-      state.endPlan = endPlanFromPlanner(state, khoi);
+      state.endPlan = state.__aimPlanPinned || endPlanFromPlanner(state, khoi);
     } catch (err) {
       state.endPlan = null;
     }
@@ -687,6 +814,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   }
   if (rig.camera && rig.camera.layers) rig.camera.layers.enable(1);
   ctx.rig = rig;
+  if (s.shotName === 'aim' && rig.camera) stageAimRelease(s, rig.camera);
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
   // FIX4 items 3/5c: numbered badges on the counting stones.
@@ -731,8 +859,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
       }
     } else if (s.shotName === 'aim') {
       pathsGroup.visible = false;
-      const prev = (s.activeTrail && s.activeTrail.points) || [];
-      if (prev.length >= 2) ctx.frostTrail.load(prev, []);
+      ctx.frostTrail.load(previousStoneFrost(s), [], { opacity: 0.38 });
     } else if (s.shotName === 'cup') {
       pathsGroup.visible = false;
       const prev = (s.activeTrail && s.activeTrail.points)
@@ -751,7 +878,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
       const dotKey = `${s.hallId}|${s.end}|${s.stonesThrown}|${s.aimY}|${s.weight}|${s.spin}`;
       if (ctx.aimDotKey !== dotKey) {
         ctx.aimDotKey = dotKey;
-        const predicted = predictShotTrajectory({
+        const predicted = s.__aimVisiblePath || predictShotTrajectory({
           x: SHEET.hackX, y: 0,
           aimY: s.aimY == null ? 0 : s.aimY,
           weight: s.weight == null ? 0.39 : s.weight,
@@ -760,7 +887,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
           hallId: s.hallId, end: s.end, stonesThrown: s.stonesThrown,
           seed: s.seed, lanes: s.lanes, iceWear: s.iceWear,
         }) || [];
-        syncAimDots(ctx.aimDots, predicted.filter((p) => p.x >= SHEET.hogX - 0.3));
+        syncAimDots(ctx.aimDots, predicted);
       }
     } else if (ctx.aimDotKey) {
       ctx.aimDotKey = '';

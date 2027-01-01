@@ -12,7 +12,7 @@ export function endPlanFromPlanner(state, planner) {
   const shown = steps.slice(0, 3);
   return {
     steps: shown,
-    text: shown.length ? `PLAN: ${shown.join(' -> ')}` : 'PLAN:',
+    text: shown.length ? `PLAN: ${shown.join(' → ')}` : 'PLAN:',
     shots: { guard, draw, take },
   };
 }
