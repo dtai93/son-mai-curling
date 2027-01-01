@@ -4,7 +4,7 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
   if (previous && stoneMesh.remove) stoneMesh.remove(previous);
   const group = new THREE.Group();
   group.name = 'top-down-readability';
-  const radius = SHEET.stoneR * SHEET.stoneScale;
+  const radius = readableStoneRadius();
   const color = teamColor(team || (stoneMesh.userData && stoneMesh.userData.team));
 
   const shadowRadii = [radius * 1.62, radius * 1.28, radius * 0.96];
@@ -32,7 +32,7 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
     new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }),
   );
   top.rotation.x = -Math.PI / 2;
-  top.position.y = 0.132;
+  top.position.y = 0.12;
   top.renderOrder = 6;
   top.name = 'lacquer-top';
   group.add(top);
@@ -42,7 +42,7 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
     new THREE.MeshBasicMaterial({ color: '#140C0A', side: THREE.DoubleSide }),
   );
   outline.rotation.x = -Math.PI / 2;
-  outline.position.y = 0.136;
+  outline.position.y = 0.124;
   outline.renderOrder = 7;
   outline.name = 'outline-ring';
   group.add(outline);
@@ -51,7 +51,7 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
     new THREE.BoxGeometry(radius * 1.22, 0.028, radius * 0.28),
     new THREE.MeshBasicMaterial({ color: '#FFFFFF' }),
   );
-  handle.position.y = 0.168;
+  handle.position.y = 0.15;
   handle.renderOrder = 8;
   handle.name = 'bright-handle';
   group.add(handle);
@@ -60,7 +60,12 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
   return group;
 }
 
-import { SHEET, TEAMS } from '../config.js';
+import { TEAMS } from '../config.js';
+
+/** True curling-stone radius (diameter 0.29 m) at 1.15×, the readability cap. */
+export function readableStoneRadius() {
+  return (0.29 / 2) * 1.15;
+}
 
 function teamColor(team) {
   const id = String(team || 'hong').toLowerCase();
