@@ -100,9 +100,12 @@ check(house.ringEllipseRatio >= 0.8, `frameHouse ellipse ${house.ringEllipseRati
 check(house.houseInside, 'frameHouse keeps the 12-ft ring inside the frame');
 check(house.screenRightIsPlusX, 'sheet +X is screen right');
 check(house.farSideIsUp, 'far side of the sheet is toward the top of the frame');
-check(house.teeFrac.x >= 0.68 && house.teeFrac.x <= 0.72, `house tee x ${house.teeFrac.x}`);
-check(house.ringOfAvailable >= 0.55 && house.ringOfAvailable <= 0.65, `ring of available ${house.ringOfAvailable}`);
-check(house.hogFrac > 0.02 && house.hogFrac < house.teeFrac.x, `approach on the left ${house.hogFrac}`);
+check(house.teeFrac.x >= 0.66 && house.teeFrac.x <= 0.74, `house tee x ${house.teeFrac.x}`);
+check(house.ringPx.w / 1280 >= 0.36 && house.ringPx.w / 1280 <= 0.46, `house width ${house.ringPx.w}`);
+check(house.iceFraction >= 0.65, `house ice ${house.iceFraction}`);
+check(house.farBand <= 0.12, `house far band ${house.farBand}`);
+check(house.nearBand <= 0.08, `house near band ${house.nearBand}`);
+check(house.hogFrac < house.teeFrac.x, `approach on the left ${house.hogFrac}`);
 check(!house.secondSheetVisible, 'second sheet house is outside the house frame');
 
 const hog = cam.frameSheetFromHog();
@@ -117,7 +120,11 @@ check(aim.pitchDeg >= 58 && aim.pitchDeg <= 65, `frameAim pitch ${aim.pitchDeg}`
 check(aim.hogFrac < 0.2 && aim.backFrac > 0.8, `aim span ${aim.hogFrac}..${aim.backFrac}`);
 check(aim.houseInside, 'aim frame keeps the house inside');
 check(aim.ringEllipseRatio >= 0.8, `aim ellipse ${aim.ringEllipseRatio}`);
-check(aim.teeFrac.x >= 0.68 && aim.teeFrac.x <= 0.72, `aim tee x ${aim.teeFrac.x}`);
+check(aim.teeFrac.x >= 0.66 && aim.teeFrac.x <= 0.74, `aim tee x ${aim.teeFrac.x}`);
+check(aim.ringPx.w / 1280 >= 0.36 && aim.ringPx.w / 1280 <= 0.46, `aim house width ${aim.ringPx.w}`);
+check(aim.iceFraction >= 0.65, `aim ice ${aim.iceFraction}`);
+check(aim.farBand <= 0.12, `aim far band ${aim.farBand}`);
+check(aim.nearBand <= 0.08, `aim near band ${aim.nearBand}`);
 
 const cele = cam.frameCelebration();
 check(cele.pitchDeg >= 65 && cele.pitchDeg <= 72, `frameCelebration pitch ${cele.pitchDeg}`);

@@ -14,13 +14,13 @@ export function createOverheadCam(THREE, sheet, opts) {
     camera,
     bounds: null,
     frameHouse() {
-      return applySolved(THREE, api, S, viewWidth, viewHeight, houseTarget(S, viewWidth, viewHeight, insets));
+      return applyFilled(THREE, api, S, viewWidth, viewHeight, 'house', 61);
     },
     frameSheetFromHog() {
       return applySolved(THREE, api, S, viewWidth, viewHeight, hogTarget(S, viewWidth, viewHeight, insets));
     },
     frameAim() {
-      return applySolved(THREE, api, S, viewWidth, viewHeight, aimTarget(S, viewWidth, viewHeight, insets));
+      return applyFilled(THREE, api, S, viewWidth, viewHeight, 'aim', 61);
     },
     frameCelebration() {
       return applySolved(THREE, api, S, viewWidth, viewHeight, celebrationTarget(S, viewWidth, viewHeight, insets));
@@ -71,6 +71,7 @@ export function createOverheadCam(THREE, sheet, opts) {
         ringOfAvailable: ring.pxH / (avail * h),
         secondSheetVisible: Math.abs(second.x) <= 1 && Math.abs(second.y) <= 1 && second.z < 1,
         insets,
+        ...sheetFill(THREE, camera, w, h),
       };
     },
   };
@@ -229,6 +230,130 @@ function applyCupClose(THREE, api, S, viewWidth, viewHeight) {
   const measured = api.measure(viewWidth, viewHeight);
   measured.trophyPx = proj;
   return measured;
+}
+
+/**
+ * Tight overhead: pitch stays in 58–65, the 12-ft ring is about 40%
+ * of the frame width, the far crowd is a thin top band and the near
+ * board is a thin bottom band. lookX, lookZ, height and fov are fit
+ * together; pitch is fixed so the sheet still reads as top-down.
+ */
+function applyFilled(THREE, api, S, viewWidth, viewHeight, name, pitchDeg) {
+  const camera = api.camera;
+  const pitch = pitchDeg * Math.PI / 180;
+  // ~40% house width. A slightly wider ring is what lets the
+  // 5 m sheet span the frame with a <=12% far band and a <=8% near band.
+  const farTarget = 0.10;
+  const nearTarget = 0.935;
+  const ringTarget = 0.42 * viewWidth;
+  camera.fov = 22;
+  camera.aspect = viewWidth / viewHeight;
+  let lookX = S.teeX - 0.2;
+  let lookZ = -0.15;
+  let height = 11;
+  for (let i = 0; i < 60; i++) {
+    placeCamera(camera, lookX, lookZ, height, pitch);
+    const tee = projectGround(THREE, camera, S.teeX, 0);
+    const ring = measureRing(THREE, camera, S, viewWidth, viewHeight);
+    const far = projectGround(THREE, camera, S.teeX, -2.5);
+    const near = projectGround(THREE, camera, S.teeX, 2.5);
+    const farY = 0.5 - far.y * 0.5;
+    const nearY = 0.5 - near.y * 0.5;
+    const ndcErr = tee.x - 0.40;
+    const widthErr = ring.pxW > 1 ? Math.log(ring.pxW / ringTarget) : 1;
+    const farErr = farY - farTarget;
+    const nearErr = nearY - nearTarget;
+    const bandErr = (nearY - farY) - (nearTarget - farTarget);
+    lookX += ndcErr * 5.5 * 0.6;
+    lookZ += (farErr + nearErr) * 0.5 * 2.4;
+    // Width pulls height out; a short ice band pulls height in.
+    height *= Math.exp(widthErr * 0.42 - bandErr * 0.35);
+    camera.fov = Math.max(14, Math.min(40, camera.fov * Math.exp(bandErr * 0.28)));
+    height = Math.max(4.2, Math.min(26, height));
+    if (Math.abs(ndcErr) < 0.008 && Math.abs(widthErr) < 0.025
+      && Math.abs(farErr) < 0.015 && Math.abs(nearErr) < 0.015) break;
+  }
+  placeCamera(camera, lookX, lookZ, height, pitch);
+  api.bounds = {
+    x0: S.teeX - S.houseR * 2.6,
+    x1: S.backX + 0.4,
+    z0: -2.5,
+    z1: 2.5,
+    pitch: pitchDeg,
+    lookX,
+    lookZ,
+    name,
+  };
+  return api.measure(viewWidth, viewHeight);
+}
+
+function sheetFill(THREE, camera, viewWidth, viewHeight) {
+  const edge = [];
+  for (let i = 0; i <= 24; i++) edge.push([-2 + (44 * i) / 24, -2.5]);
+  for (let i = 1; i <= 6; i++) edge.push([42, -2.5 + (5 * i) / 6]);
+  for (let i = 1; i <= 24; i++) edge.push([42 - (44 * i) / 24, 2.5]);
+  for (let i = 1; i < 6; i++) edge.push([-2, 2.5 - (5 * i) / 6]);
+  const projected = [];
+  for (let i = 0; i < edge.length; i++) {
+    const v = projectGround(THREE, camera, edge[i][0], edge[i][1]);
+    projected.push({
+      x: (v.x * 0.5 + 0.5) * viewWidth,
+      y: (0.5 - v.y * 0.5) * viewHeight,
+      behind: v.z > 1 || Math.abs(v.x) > 8 || Math.abs(v.y) > 8,
+    });
+  }
+  const poly = clipPoly(projected.filter((p) => !p.behind), viewWidth, viewHeight);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    if (poly[i].y < minY) minY = poly[i].y;
+    if (poly[i].y > maxY) maxY = poly[i].y;
+  }
+  const area = Math.abs(shoelace(poly));
+  return {
+    iceFraction: area / (viewWidth * viewHeight),
+    farBand: poly.length ? minY / viewHeight : 1,
+    nearBand: poly.length ? (viewHeight - maxY) / viewHeight : 1,
+  };
+}
+
+function clipPoly(points, viewWidth, viewHeight) {
+  const edges = [
+    { inside: (p) => p.x >= 0, cross: (a, b) => lerpPt(a, b, (0 - a.x) / (b.x - a.x)) },
+    { inside: (p) => p.x <= viewWidth, cross: (a, b) => lerpPt(a, b, (viewWidth - a.x) / (b.x - a.x)) },
+    { inside: (p) => p.y >= 0, cross: (a, b) => lerpPt(a, b, (0 - a.y) / (b.y - a.y)) },
+    { inside: (p) => p.y <= viewHeight, cross: (a, b) => lerpPt(a, b, (viewHeight - a.y) / (b.y - a.y)) },
+  ];
+  let poly = points.map((p) => ({ x: p.x, y: p.y }));
+  for (let e = 0; e < edges.length; e++) {
+    const edge = edges[e];
+    const next = [];
+    for (let i = 0; i < poly.length; i++) {
+      const cur = poly[i];
+      const prev = poly[(i + poly.length - 1) % poly.length];
+      if (edge.inside(cur)) {
+        if (!edge.inside(prev)) next.push(edge.cross(prev, cur));
+        next.push(cur);
+      } else if (edge.inside(prev)) next.push(edge.cross(prev, cur));
+    }
+    poly = next;
+    if (!poly.length) break;
+  }
+  return poly;
+}
+
+function lerpPt(a, b, t) {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+function shoelace(poly) {
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum * 0.5;
 }
 
 function applySolved(THREE, api, S, viewWidth, viewHeight, target) {
