@@ -4,7 +4,7 @@ import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-ta
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
 import { noteBox } from './layout-log.js';
 import { drawIceReportChip, iceReportFor, ICE_REPORT_RECT } from './ice-report-hall-weather.js';
-import { drawMomentumBar, ensureMomentum, MOMENTUM_BAR_RECT } from './momentum-crowd-roar.js';
+import { drawMomentumBar, ensureMomentum } from './momentum-crowd-roar.js';
 import { setHouseCamPlans } from './house-cam-measures-cm-distances.js';
 import { simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 import { MULTICAM_CHIP_RECT, drawMulticamChip, multicamInfoForState } from './replay-multicam-slowmo.js';
@@ -36,9 +36,9 @@ export const HUD_LAYOUT = Object.freeze({
   // FIX2 F3/G/H: ICE REPORT chip, max 150x40, icon + temperature +
   // speed/curl arrows only. Cover: under the story banner, top-left.
   iceReport: ICE_REPORT_RECT,
-  // FIX2 F4/G/H: momentum is ONLY this thin bar inside the top score
-  // bug (cover + live), no panel, no HUD words.
-  momentumBar: MOMENTUM_BAR_RECT,
+  // FIX4 item 5: momentum is ONLY this 6 px bar inside the top score
+  // bug under the team names (cover + live), no panel, no HUD words.
+  momentumBar: Object.freeze({ x: 408, y: 27, w: 464, h: 6 }),
   // FIX2 F5/G/H: replay multicam is ONLY this one 40 px chip
   // (slow-mo badge + camera-switch label), top-left under the legend.
   multicamChip: MULTICAM_CHIP_RECT,
@@ -872,7 +872,7 @@ function drawHud3D(g, state = {}, opts = {}) {
   // rect: it lives inside the scoreboard rect, zero extra opaque area.
   const momentum = ensureMomentum(state);
   const momentumInfo = (isCover || !shot)
-    ? drawMomentumBar(null, momentum) : null;
+    ? drawMomentumBar(null, momentum, HUD_LAYOUT.momentumBar) : null;
 
   // FIX2 F5/G: one 40 px multicam chip on the replay only (staged
   // shot frozen at impact = CAM 2 HOUSE 0.25x; live replay label
@@ -1170,54 +1170,65 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
 
     const hammerBach = String(state.hammer || 'hong').toLowerCase().startsWith('b');
-    // Centred bug x 400..880: HỒNG HẠC block | digit digit | BẠCH NGỌC block.
-    // A gold dot marks the hammer team; END pill sits right of the bug.
-    const bugY = 5;
-    const bugH = 38;
-    roundRectPath(g, 400, bugY, 238, bugH, 8);
+    // Centred bug x 400..880: team blocks + digits (y 3..24) with
+    // the 6 px momentum bar under the team names (y 27..33, FIX4
+    // item 5). A gold dot marks the hammer team; END pill sits
+    // right of the bug.
+    roundRectPath(g, 400, 3, 238, 21, 7);
     g.fillStyle = '#C81E3A';
     g.fill();
-    roundRectPath(g, 642, bugY, 238, bugH, 8);
+    roundRectPath(g, 642, 3, 238, 21, 7);
     g.fillStyle = '#0E7C6B';
     g.fill();
     g.lineWidth = 2;
     g.strokeStyle = C.gold;
-    roundRectPath(g, 400, bugY, 480, bugH, 8);
+    roundRectPath(g, 400, 3, 480, 43, 8);
     g.stroke();
     // F7 skins: bug digits are skins won, points move to the right.
     const skinsBug = isSkinsMode(state) ? ensureSkins(state) : null;
-    text(g, 'HỒNG HẠC', 416, bugY + 28, 23, C.goldBright, 'left', 800, 140);
-    text(g, String(skinsBug ? skinsBug.hong : totals.hong), 624, bugY + 30, 32, '#FFFFFF', 'right', 800);
-    text(g, String(skinsBug ? skinsBug.bach : totals.bach), 656, bugY + 30, 32, '#FFFFFF', 'left', 800);
-    text(g, 'BẠCH NGỌC', 864, bugY + 28, 23, C.goldBright, 'right', 800, 140);
+    text(g, 'HỒNG HẠC', 416, 22, 23, C.goldBright, 'left', 800, 140);
+    text(g, String(skinsBug ? skinsBug.hong : totals.hong), 624, 22, 28, '#FFFFFF', 'right', 800);
+    text(g, String(skinsBug ? skinsBug.bach : totals.bach), 656, 22, 28, '#FFFFFF', 'left', 800);
+    text(g, 'BẠCH NGỌC', 864, 22, 23, C.goldBright, 'right', 800, 140);
     g.beginPath();
-    g.arc(hammerBach ? 852 : 428, bugY + 10, 5, 0, Math.PI * 2);
+    g.arc(hammerBach ? 695 : 560, 14, 4, 0, Math.PI * 2);
     g.fillStyle = C.goldBright;
     g.fill();
     g.lineWidth = 1.5;
     g.strokeStyle = '#2B1B12';
     g.stroke();
-    roundRectPath(g, 892, 10, 96, 28, 8);
+    roundRectPath(g, 892, 8, 96, 24, 8);
     g.fillStyle = 'rgba(201,162,39,0.25)';
     g.fill();
     g.lineWidth = 1.5;
     g.strokeStyle = C.gold;
     g.stroke();
-    text(g, skinsBug ? `SKIN ×${skinsAtStake(state)}` : `END ${end}`, 940, 30, 20, C.goldBright, 'center', 800, 88);
+    text(g, skinsBug ? `SKIN ×${skinsAtStake(state)}` : `END ${end}`, 940, 25, 20, C.goldBright, 'center', 800, 88);
 
     const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
-    text(g, `HAMMER: ${hammerName}`, 1264, 19, 19, C.goldBright, 'right', 800);
+    text(g, `HAMMER: ${hammerName}`, 1264, 21, 23, C.goldBright, 'right', 800);
     text(g, skinsBug
       ? `END ${end} · PTS ${totals.hong}–${totals.bach}`
-      : `SHOT CLOCK ${clockText(state, opts)}`, 1264, 42, 16, C.goldBright, 'right', 700);
-    // FIX2 F4 momentum bar (inside the bug, under the digits).
-    if (momentumInfo) drawMomentumBar(g, momentum);
+      : `SHOT CLOCK ${clockText(state, opts)}`, 1264, 41, 16, C.goldBright, 'right', 700);
+    // FIX4 item 5 momentum bar: bright track border and team end caps
+    // around the 6 px fill so the needle reads at thumbnail size.
+    if (momentumInfo) {
+      const mr = HUD_LAYOUT.momentumBar;
+      g.fillStyle = '#C81E3A';
+      g.fillRect(mr.x - 3, mr.y, 3, mr.h);
+      g.fillStyle = '#0E7C6B';
+      g.fillRect(mr.x + mr.w, mr.y, 3, mr.h);
+      drawMomentumBar(g, momentum, mr);
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(242,209,107,0.85)';
+      g.strokeRect(mr.x - 0.5, mr.y - 0.5, mr.w + 1, mr.h + 1);
+    }
     }
 
-    // FIX3 item 3: no ENDS row inside the House Cam PiP. The score
-    // bug above already shows the score; the PiP (drawn by
-    // house-cam-measures-cm-distances.js) keeps the house view plus
-    // its single cm caption line, uncramped.
+    // The tactical House Cam PiP (drawn by
+    // house-cam-measures-cm-distances.js right after this HUD) carries
+    // the numbered stones, plan arrows and cm measure; the per-end
+    // row lives in the score bug above, not in the PiP.
 
     // --- Cover story banner ---
     if (bannerRect) {
