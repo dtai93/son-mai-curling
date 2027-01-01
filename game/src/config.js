@@ -52,7 +52,9 @@ export const SHEET = {
   ring4: 0.61,
   buttonR: 0.152,
   stoneR: 0.292,
-  stoneScale: 1.18,
+  // Lathe radius = readable stone radius (true 0.29 m diameter at 1.15×).
+  // Physics collisions still use stoneR. 0.16675 / 0.292.
+  stoneScale: 0.57106,
   ends: 8,
   rocksPerTeam: 8,
   rocksPerEnd: 16,

@@ -20,7 +20,7 @@ export { HOUSE_PIP_RECT };
  * Live-play camera cycle for the C key (spec M3):
  * broadcast -> aim -> house top -> replay -> broadcast ...
  */
-export const CAMERA_CYCLE_ORDER = Object.freeze(['broadcast', 'aim', 'house', 'replay']);
+export const CAMERA_CYCLE_ORDER = Object.freeze(['overhead', 'broadcast', 'aim', 'house', 'replay']);
 
 /** Live-follow target clamp and per-frame lerp factor (spec section 5). */
 export const LIVE_FOLLOW = Object.freeze({ minTargetX: 12, maxTargetX: 34, lerp: 0.04, stoneLeadX: 2 });
@@ -116,6 +116,8 @@ const RIG_ALIASES = {
   'live-follow': 'live-follow',
   follow: 'live-follow',
   live: 'live-follow',
+  overhead: 'overhead',
+  'overhead-cam': 'overhead',
 };
 
 export function resolveCameraId(name) {
@@ -290,6 +292,10 @@ function cameraRigFor(name, options = {}) {
   if (id === 'live-follow') return liveFollowCameraRig(options.stone, options.previous);
   if (id === 'house') return houseOrthoCameraRig(options.camera);
   if (id === 'thrower') return throwerCameraRig(options.camera);
+  // The overhead rig is built by createOverheadCam. Callers that ask
+  // for it by name get the broadcast rig only as a last resort; the
+  // renderer substitutes the overhead camera before this runs.
+  if (id === 'overhead') return perspectiveRig('broadcast', options.camera);
   return perspectiveRig(id, options.camera);
 }
 

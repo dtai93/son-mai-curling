@@ -36,6 +36,10 @@ import { hotseatTurnPrompt } from './local-two-player-hotseat.js';
 import { unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
+import { createClubScoreboard } from './ui/club-scoreboard.js';
+import { createWeightZoneMeter } from './ui/weight-zone-meter.js';
+import { createEndPlanRibbon } from './ui/end-plan-ribbon.js';
+import * as physicsSim from './physics-sim.js';
 
 export { SON_MAI_SYSTEMS } from './state-init.js';
 export { stepMatch, deliverStone, launchAiDelivery } from './match-loop.js';
@@ -57,6 +61,9 @@ export function bootSonMai(canvas) {
   const box = { state: shot ? buildShotScene(shot, Number.isFinite(seed) ? seed : 1) : createMatch(1, 'ai') };
   ensureV61State(box.state);
   if (!shot) { loadShop(box.state); ensureV61State(box.state); } // F6 wallet persists live
+  const widgets = mountLiveWidgets();
+  box.widgets = widgets;
+  window.__sonMaiWidgets = widgets;
   const hudCanvas = typeof document !== 'undefined' ? document.getElementById('hud') : null;
   const drawFrame = () => renderFrame3D(canvas, hudCanvas, box.state);
   bindKeyboardAndMouse(canvas, createInputActions(box, () => {
@@ -109,6 +116,20 @@ export function bootSonMai(canvas) {
   }
   requestAnimationFrame(draw);
   return box.state;
+}
+
+/** Club board, weight meter and plan ribbon. Updates run from the frame loop. */
+function mountLiveWidgets() {
+  if (typeof document === 'undefined' || !document.getElementById) return null;
+  const boardHost = document.getElementById('club-scoreboard');
+  const meterHost = document.getElementById('weight-meter');
+  const planHost = document.getElementById('end-plan-ribbon');
+  if (!boardHost || !meterHost || !planHost) return null;
+  return {
+    scoreboard: createClubScoreboard(boardHost),
+    weightMeter: createWeightZoneMeter(meterHost, physicsSim),
+    planRibbon: createEndPlanRibbon(planHost),
+  };
 }
 
 if (typeof document !== 'undefined') {

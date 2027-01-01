@@ -221,7 +221,7 @@ export function bindShortcutKeys(box) {
     } else if (event.code === 'KeyB') cycleBroomStyle(state);
     else if (event.code === 'KeyH') cycleHall(state);
     else if (event.code === 'KeyG') box.state = cycleMode(state);
-    else if (event.code === 'KeyC') state.cameraId = nextCameraId(state.cameraId || 'broadcast');
+    else if (event.code === 'KeyC') state.cameraId = nextCameraId(state.cameraId || 'overhead');
     else if (event.code === 'KeyE') toggleAbilityCard(state);
     else if (event.code === 'KeyS') {
       state.shopOpen = !state.shopOpen;

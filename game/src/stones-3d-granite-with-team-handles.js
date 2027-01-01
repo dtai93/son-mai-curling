@@ -4,8 +4,8 @@ import { SHEET, PALETTE } from './config.js';
 
 export { createStoneMesh, syncStoneMeshes, abilityColorOf };
 
-const RADIUS = SHEET.stoneR * SHEET.stoneScale; // 0.345 m visual radius
-const HEIGHT = 0.115;
+const RADIUS = SHEET.stoneR * SHEET.stoneScale; // readable radius, 0.29 m * 1.15 / 2
+const HEIGHT = 0.114;
 const TEAM_COLOURS = { hong: '#D7263D', bach: '#1FA88B' };
 
 // FIX2 F2/H: the active skip ability reads in the world as a glowing
@@ -97,15 +97,17 @@ function contactShadowTexture() {
 function parts() {
   if (shared) return shared;
   // Lathe profile: flat running band, rounded shoulders, polished flat top.
+  // Shoulders are fractions of the running radius so a true-scale
+  // stone stays a granite puck, not a disc with a buried 0.32 m lip.
   const profile = [
-    [0.001, 0], [0.24, 0], [0.315, 0.014], [RADIUS, 0.042],
-    [RADIUS, 0.073], [0.315, 0.101], [0.24, HEIGHT], [0.001, HEIGHT],
+    [0.001, 0], [RADIUS * 0.70, 0], [RADIUS * 0.92, 0.012], [RADIUS, 0.036],
+    [RADIUS, 0.078], [RADIUS * 0.92, 0.102], [RADIUS * 0.70, HEIGHT], [0.001, HEIGHT],
   ].map(([x, y]) => new THREE.Vector2(x, y));
   shared = {
     bodyGeo: new THREE.LatheGeometry(profile, 48),
     bandGeo: new THREE.CylinderGeometry(RADIUS + 0.002, RADIUS + 0.002, 0.03, 48, 1, true),
-    topGeo: new THREE.CircleGeometry(0.315, 48), // FIX4 5c: cap covers the whole shoulder
-    capOutlineGeo: new THREE.TorusGeometry(0.318, 0.014, 10, 64),
+    topGeo: new THREE.CircleGeometry(RADIUS * 0.92, 48),
+    capOutlineGeo: new THREE.TorusGeometry(RADIUS * 0.94, 0.008, 10, 64),
     capOutlineMat: new THREE.MeshStandardMaterial({ color: '#1A1420', roughness: 0.5 }),
     capMats: {},
     badgeMats: {},

@@ -212,7 +212,7 @@ function drawHud3D(g, state = {}, opts = {}) {
   };
   g.save();
   try {
-    drawScoreboard(h);
+    if (!opts.clubScoreboard) drawScoreboard(h);
     drawBannerIceMulticam(h);
     drawCallStrip(h);
     drawLegendBubbleTagsForecast(h);

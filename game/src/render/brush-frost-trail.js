@@ -1,3 +1,10 @@
+let activeTrail = null;
+
+/** The trail the match loop records. The renderer installs it. */
+export function activeBrushFrostTrail() {
+  return activeTrail;
+}
+
 export function createBrushFrostTrail(THREE, scene) {
   const group = new THREE.Group();
   group.name = 'brush-frost-trail';
@@ -39,6 +46,7 @@ export function createBrushFrostTrail(THREE, scene) {
       return api;
     },
   };
+  activeTrail = api;
   return api;
 }
 

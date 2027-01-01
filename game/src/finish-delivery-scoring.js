@@ -16,6 +16,9 @@ import { applyShotToMomentum, playCrowdRoar } from './momentum-crowd-roar.js';
 import { finalizeMulticam } from './replay-multicam-slowmo.js';
 import { evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd } from './rules.js';
 import { ensureSkins, isSkinsMode, skinOutcome } from './skins-mode-carryover.js';
+import { predictShotTrajectory } from './physics-sim.js';
+import { measureRestVsForecast } from './physics/rest-vs-forecast.js';
+import { inlayTilesForState } from './lacquer-inlay-ice.js';
 
 export function finishDelivery(state) {
   ensureV61State(state);
@@ -118,6 +121,7 @@ export function finishDelivery(state) {
     };
     state.activeTrail.fresh = false;
   }
+  recordRestForecast(state, delivery);
   state.stonesThrown += 1;
   state.stonesThrownTotal = (state.stonesThrownTotal || 0) + 1;
   state.delivery = null;
@@ -171,6 +175,46 @@ export function finishDelivery(state) {
       : `${TEAMS[state.thrower].name} to throw. Grade ${state.lastGrade}.`;
   }
   if (state.dailyNote) { state.message += state.dailyNote; state.dailyNote = null; }
+}
+
+/**
+ * Rest vs the hog-line snapshot run through predictShotTrajectory with
+ * the same post-hog sweep the stone actually had. A Monte Carlo mean
+ * sits tens of centimetres off this deterministic rest.
+ */
+function recordRestForecast(state, delivery) {
+  const snap = state.hogSnapshot;
+  if (!delivery || !snap) {
+    state.restForecastLabel = '';
+    return;
+  }
+  const shot = {
+    x: snap.x,
+    y: snap.y,
+    vx: snap.vx,
+    vy: snap.vy,
+    spin: snap.spin || delivery.spin || 1,
+    sweep: state.sweptAfterHog ? 1 : 0,
+    hallId: state.hallId,
+    end: state.end,
+    stonesThrown: state.stonesThrown,
+    seed: state.seed,
+    lanes: state.lanes,
+    iceWear: state.iceWear,
+    inlayTiles: inlayTilesForState(state),
+    broomStyle: state.broomStyle,
+    broomStyleId: state.broomStyleId,
+  };
+  if (delivery.ability) shot.ability = delivery.ability;
+  const pts = predictShotTrajectory(shot) || [];
+  const last = pts[pts.length - 1];
+  if (!last) {
+    state.restForecastLabel = '';
+    return;
+  }
+  const measured = measureRestVsForecast(last, { x: delivery.x, y: delivery.y });
+  state.restForecastLabel = measured.label;
+  state.restForecastCm = measured.cm;
 }
 
 export function updateShotStats(state, delivery, team) {

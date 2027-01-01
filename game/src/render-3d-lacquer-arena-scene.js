@@ -25,12 +25,216 @@ import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
 import {
   contexts, initContext as initRendererContext,
 } from './core-3d-renderer.js';
+import { createOverheadCam } from './camera/overhead-cam.js';
+import { createBrushFrostTrail } from './render/brush-frost-trail.js';
+import { applyTopDownStoneReadability, readableStoneRadius } from './render/stone-top-readability.js';
+import { hammerExpectedValue } from './rules/hammer-expected-value.js';
+import { endPlanFromPlanner } from './ai/end-plan-from-planner.js';
+import * as landingForecast from './landing-forecast-monte-carlo.js';
+import * as khoi from './khoi-ai-reads-your-habits.js';
+import { predictShotTrajectory } from './physics-sim.js';
 
 function initContext(canvas) {
-  return initRendererContext(canvas, {
+  const ctx = initRendererContext(canvas, {
     FRAME_W, FRAME_H, coverCameraRig, buildArenaSheet, buildLacquerLanes3D,
     buildIceWearOverlay, buildWeightZoneBands3D, buildSweptVsUnsweptPaths3D,
   });
+  ctx.overhead = createOverheadCam(THREE, SHEET, {
+    aspect: FRAME_W / FRAME_H,
+    viewWidth: FRAME_W,
+    viewHeight: FRAME_H,
+    uiTop: 88 / FRAME_H,
+    uiBottom: 0.09,
+  });
+  ctx.frostTrail = createBrushFrostTrail(THREE, ctx.scene);
+  ctx.aimDots = new THREE.Group();
+  ctx.aimDots.name = 'aim-dots';
+  ctx.scene.add(ctx.aimDots);
+  ctx.aimDotKey = '';
+  ctx.hudKey = '';
+  return ctx;
+}
+
+/** Overhead is the default. C cycles to the other rigs. */
+function overheadMode(state) {
+  const s = state || {};
+  if (s.shotName === 'cup' || s.phase === 'over') return 'celebration';
+  if (s.shotName === 'aim' || (!s.shotName && s.phase === 'aim')) return 'aim';
+  if (s.phase === 'slide') {
+    const stone = s.delivery;
+    if (stone && stone.x >= SHEET.hogX) return 'house';
+    return 'hog';
+  }
+  return 'house';
+}
+
+function frameOverhead(api, mode) {
+  if (mode === 'aim') return api.frameAim();
+  if (mode === 'hog') return api.frameSheetFromHog();
+  if (mode === 'celebration') return api.frameCelebration();
+  return api.frameHouse();
+}
+
+function overheadAsRig(api, mode, shotName) {
+  const cam = api.camera;
+  const bounds = api.bounds || {};
+  const label = shotName ? `overhead-${mode}-${shotName}` : `overhead-${mode}`;
+  return {
+    id: 'overhead',
+    name: label,
+    camera: cam,
+    pos: [cam.position.x, cam.position.y, cam.position.z],
+    target: [bounds.lookX || SHEET.teeX, 0, bounds.lookZ || 0],
+    fov: cam.fov,
+  };
+}
+
+function wantsOverhead(state) {
+  const id = state && state.cameraId;
+  if (!id || id === 'overhead') return true;
+  return false;
+}
+
+/**
+ * Granite body is built at readableStoneRadius (stoneScale). If that
+ * drifts, scale the body and keep the lacquer top on the unscaled mesh
+ * so the disc is not applied twice.
+ */
+function fitReadableBody(mesh) {
+  const factor = readableStoneRadius() / (SHEET.stoneR * SHEET.stoneScale);
+  if (Math.abs(factor - 1) < 0.02) return;
+  if (mesh.userData.bodyScaled) return;
+  const body = new THREE.Group();
+  body.name = 'granite-scaled-body';
+  const kids = mesh.children.slice();
+  for (let i = 0; i < kids.length; i++) {
+    if (kids[i].name === 'top-down-readability') continue;
+    body.add(kids[i]);
+  }
+  body.scale.setScalar(factor);
+  mesh.add(body);
+  mesh.userData.bodyScaled = true;
+}
+
+function hideFlatStoneDuplicates(mesh) {
+  const kids = mesh.children.slice();
+  for (let i = 0; i < kids.length; i++) {
+    const obj = kids[i];
+    if (obj.name === 'top-down-readability' || obj.name === 'granite-scaled-body') continue;
+    if (obj.name === 'team-cap' || obj.name === 'cap-dark-outline'
+      || obj.name === 'handle' || obj.name === 'contact-shadow') {
+      obj.visible = false;
+    }
+  }
+}
+
+function applyReadableStones(pool, stones) {
+  if (!pool) return;
+  const byId = new Map();
+  const list = stones || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id !== undefined) byId.set(list[i].id, list[i]);
+  }
+  pool.forEach((mesh, key) => {
+    const match = byId.get(key);
+    if (!match || match.alive === false) return;
+    fitReadableBody(mesh);
+    if (mesh.userData.readabilityTeam !== match.team) {
+      applyTopDownStoneReadability(THREE, mesh, match.team);
+      mesh.userData.readabilityTeam = match.team;
+      hideFlatStoneDuplicates(mesh);
+    }
+  });
+}
+
+function syncAimDots(group, points) {
+  const geo = group.userData.dotGeo || new THREE.SphereGeometry(0.03, 8, 6);
+  const mat = group.userData.dotMat || new THREE.MeshBasicMaterial({
+    color: '#F2D16B', toneMapped: false,
+  });
+  group.userData.dotGeo = geo;
+  group.userData.dotMat = mat;
+  while (group.children.length) {
+    group.remove(group.children[0]);
+  }
+  if (!points || points.length < 2) return;
+  let carry = 0.2;
+  let prev = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    let seg = Math.hypot(p.x - prev.x, (p.y || 0) - (prev.y || 0));
+    if (seg < 1e-6) { prev = p; continue; }
+    const ux = (p.x - prev.x) / seg;
+    const uy = ((p.y || 0) - (prev.y || 0)) / seg;
+    let walked = 0;
+    while (carry + (seg - walked) >= 0.42) {
+      const step = 0.42 - carry;
+      walked += step;
+      carry = 0;
+      const dot = new THREE.Mesh(geo, mat);
+      dot.position.set(prev.x + ux * walked, 0.025, (prev.y || 0) + uy * walked);
+      group.add(dot);
+    }
+    carry += seg - walked;
+    prev = p;
+  }
+  const last = points[points.length - 1];
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.1, 0.16, 24),
+    new THREE.MeshBasicMaterial({ color: '#F2D16B', side: THREE.DoubleSide, toneMapped: false, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(last.x, 0.026, last.y || 0);
+  group.add(ring);
+}
+
+function hudCacheKey(state) {
+  // Stone positions stay out of the key while a rock is moving, or the
+  // hammer value (a Monte Carlo of the whole end) would rerun every frame.
+  let sig = `${state.phase}|${state.end}|${state.stonesThrown}|${state.hammer}|${state.thrower}|${state.hallId}|${state.shotName || ''}`;
+  if (state.phase !== 'slide') {
+    sig += `|${state.aimY}|${state.weight}|${state.spin}`;
+    const stones = state.stones || [];
+    for (let i = 0; i < stones.length; i++) {
+      const s = stones[i];
+      if (!s) continue;
+      sig += `|${s.id}:${s.alive === false ? 0 : 1}:${Math.round((s.x || 0) * 20)},${Math.round((s.y || 0) * 20)}`;
+    }
+  }
+  return sig;
+}
+
+function refreshClubHud(state) {
+  const widgets = window.__sonMaiWidgets;
+  if (!widgets || !state) return;
+  const key = hudCacheKey(state);
+  if (state.__fix7bHudKey !== key) {
+    state.__fix7bHudKey = key;
+    try {
+      state.hammerExpected = hammerExpectedValue(state, landingForecast);
+    } catch (err) {
+      state.hammerExpected = null;
+    }
+    try {
+      state.endPlan = endPlanFromPlanner(state, khoi);
+    } catch (err) {
+      state.endPlan = null;
+    }
+  }
+  widgets.scoreboard.update(state);
+  const aiming = state.phase === 'aim' || state.shotName === 'aim';
+  if (aiming) widgets.weightMeter.update(state);
+  if (widgets.weightMeter.element) widgets.weightMeter.element.hidden = !aiming;
+  const showPlan = !aiming && (state.shotName === 'replay' || state.shotName === 'cover'
+    || state.phase === 'summary' || state.phase === 'replay' || state.phase === 'over');
+  if (state.endPlan) widgets.planRibbon.update(state.endPlan);
+  if (widgets.planRibbon.element) widgets.planRibbon.element.hidden = !showPlan;
+  const rest = document.getElementById('rest-forecast');
+  if (rest) {
+    const label = state.phase === 'aim' || state.shotName ? '' : (state.restForecastLabel || '');
+    rest.textContent = label;
+    rest.hidden = !label;
+  }
 }
 
 
@@ -367,14 +571,24 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // stone-follow); the staged replay shot is frozen on CAM 2.
   const multicamRig = s.phase === 'replay' && s.replayMulticam
     ? s.replayMulticam.rig : null;
-  const shotId = s.shotName
-    ? ({ cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[s.shotName] || s.cameraId || 'broadcast')
-    : (multicamRig || (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast')));
   const followStone = s.delivery || s.replayFollowStone || null;
-  if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: followStone });
-  const rig = ctx.rigs[shotId];
+  let rig;
+  let overheadMeasure = null;
+  let shotId = 'overhead';
+  if (wantsOverhead(s) && ctx.overhead && !multicamRig) {
+    const mode = overheadMode(s);
+    overheadMeasure = frameOverhead(ctx.overhead, mode);
+    rig = overheadAsRig(ctx.overhead, mode, s.shotName || '');
+    shotId = rig.name;
+  } else {
+    shotId = s.shotName
+      ? ({ cover: 'broadcast', aim: 'aim', replay: 'replay', cup: 'cup' }[s.shotName] || s.cameraId || 'broadcast')
+      : (multicamRig || (s.cameraId === 'aim' ? 'aim-live' : (s.cameraId || 'broadcast')));
+    if (!ctx.rigs[shotId]) ctx.rigs[shotId] = cameraRigFor(shotId, { stone: followStone });
+    rig = ctx.rigs[shotId];
+    if (rig.update && followStone) rig.update(followStone);
+  }
   if (rig.camera && rig.camera.layers) rig.camera.layers.enable(1);
-  if (rig.update && followStone) rig.update(followStone);
   ctx.rig = rig;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
@@ -393,28 +607,60 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // frame minted fresh meshes and a stale ability aura could never
   // switch off. syncStoneMeshes returns the pool map to hand back.
   ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined, cosmeticsForState(s), countingRanks);
+  applyReadableStones(ctx.stonePool, stones);
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
-  updateSweptVsUnsweptPaths3D(pathsGroup, paths,
-    (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } }
-      // FIX7 PART1: the two cover trajectories are the story, draw
-      // them wide: gold swept ribbon, dark slate dashed unswept.
-      : s.shotName === 'replay' ? {
-        // FIX7 PART3: replay paths are the story, draw them widest.
-        swept: { widthM: 0.23, glowWidthM: 0.44 },
-        unswept: { widthM: 0.14, outlineWidthM: 0.21, dashM: 0.36, gapM: 0.18 },
-        ghost: { radiusM: 0.40 },
-      } : s.shotName === 'cover' ? {
-        swept: { widthM: 0.15, glowWidthM: 0.30 },
-        unswept: { widthM: 0.09, outlineWidthM: 0.15, dashM: 0.26, gapM: 0.16 },
-        ghost: { radiusM: 0.345 },
-      } : {});
-  // FIX2 F1/H: glowing weight bands on the ice + stop line + target
-  // ring, only on the aim decision (cover stays clean).
-  const bandsInfo = updateWeightZoneBands3D(ctx.bandsGroup, s);
+  // The frost ribbon is the visible ice streak. The old gold ribbons
+  // stay in the scene graph only when the new trail was not installed.
+  if (ctx.frostTrail) {
+    pathsGroup.visible = false;
+    if (s.shotName === 'cover' || s.shotName === 'replay') {
+      const split = s.sweepDecision;
+      if (split && split.sweptPoints && split.unsweptPoints) {
+        ctx.frostTrail.load(split.sweptPoints, split.unsweptPoints);
+      }
+    } else if (s.shotName === 'aim') {
+      const prev = (s.activeTrail && s.activeTrail.points) || [];
+      if (prev.length >= 2) ctx.frostTrail.load(prev, []);
+    } else if (s.shotName === 'cup') {
+      const prev = (s.activeTrail && s.activeTrail.points)
+        || (s.replay && s.replay.trail && s.replay.trail.points) || [];
+      if (prev.length >= 2) ctx.frostTrail.load(prev, []);
+    }
+  } else {
+    pathsGroup.visible = true;
+    updateSweptVsUnsweptPaths3D(pathsGroup, paths, {});
+  }
+  const aiming = s.phase === 'aim' || s.shotName === 'aim';
+  if (ctx.aimDots) {
+    if (aiming) {
+      const dotKey = `${s.hallId}|${s.end}|${s.stonesThrown}|${s.aimY}|${s.weight}|${s.spin}`;
+      if (ctx.aimDotKey !== dotKey) {
+        ctx.aimDotKey = dotKey;
+        const predicted = predictShotTrajectory({
+          x: SHEET.hackX, y: 0,
+          aimY: s.aimY == null ? 0 : s.aimY,
+          weight: s.weight == null ? 0.39 : s.weight,
+          spin: s.spin == null ? 1 : s.spin,
+          sweep: 0,
+          hallId: s.hallId, end: s.end, stonesThrown: s.stonesThrown,
+          seed: s.seed, lanes: s.lanes, iceWear: s.iceWear,
+        }) || [];
+        syncAimDots(ctx.aimDots, predicted.filter((p) => p.x >= SHEET.hogX - 0.3));
+      }
+    } else if (ctx.aimDotKey) {
+      ctx.aimDotKey = '';
+      syncAimDots(ctx.aimDots, []);
+    }
+  }
+  // The DOM weight meter replaces the glowing ice bands.
+  const bandsInfo = window.__sonMaiWidgets
+    ? { visible: false, bands: [], zone: null }
+    : updateWeightZoneBands3D(ctx.bandsGroup, s);
+  if (window.__sonMaiWidgets && ctx.bandsGroup) ctx.bandsGroup.visible = false;
   // FIX2 A cup: winners are Hong Hac (RED jackets). The staged state
   // thrower is Bach (hammer), which made the celebrating cast jade;
   // override the cast team only, HUD/state untouched.
@@ -650,7 +896,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const sweepStreakAnchors = peopleLayout
     .filter((p) => p.role === 'sweeper' && !p.offFrame && p.bbox)
     .map((p) => ({ x: p.bbox.x + p.bbox.w * 0.72, y: p.bbox.y + p.bbox.h - 14 }));
+  refreshClubHud(s);
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
+    clubScoreboard: !!window.__sonMaiWidgets,
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
@@ -735,6 +983,12 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const actualIce = areaFractions.ice;
   s.layout = {
     camera: { name: rig.name, id: rig.id, pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
+    overhead: overheadMeasure ? {
+      pitchDeg: overheadMeasure.pitchDeg,
+      ringEllipseRatio: overheadMeasure.ringEllipseRatio,
+      teeFrac: overheadMeasure.teeFrac,
+      mode: ctx.overhead.bounds && ctx.overhead.bounds.name,
+    } : null,
     ice: sheet.ice,
     house: sheet.house,
     stones: stoneLayout,

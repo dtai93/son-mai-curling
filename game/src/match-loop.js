@@ -19,6 +19,7 @@ import { snapshotStones } from './rules.js';
 import { abilityStoneFlags, armAbility, consumeArmedAbility } from './skip-ability-cards-once-per-match.js';
 import { applySweepStamina } from './sweeping-cuts-friction-and-curl.js';
 import { syncWeightNeedle, tickWeightMeter } from './weight-meter-guard-draw-takeout-zones.js';
+import { activeBrushFrostTrail } from './render/brush-frost-trail.js';
 
 export function stepMatch(state, dt) {
   if (!state || state.frozen || state.paused) return;
@@ -102,6 +103,17 @@ export function stepMatch(state, dt) {
       playSweepSwish(!!state.sweeping, state.sweepHeat);
     });
     if (state.replay.frames.length < 1800) recordReplayFrame(state.replay, state);
+    const moved = state.delivery;
+    if (moved && moved.alive && moved.x >= SHEET.hogX) {
+      if (!state.hogSnapshot) {
+        state.hogSnapshot = {
+          x: moved.x, y: moved.y, vx: moved.vx, vy: moved.vy, spin: moved.spin,
+        };
+      }
+      if (state.sweeping) state.sweptAfterHog = true;
+    }
+    const frost = activeBrushFrostTrail();
+    if (frost && moved && moved.alive) frost.record(moved, !!state.sweeping);
     if (!someoneMoving(state.stones)) finishDelivery(state);
     return;
   }
@@ -146,6 +158,11 @@ export function launchAiDelivery(state) {
 }
 
 export function beginDelivery(state, aimY, weight, spin, aiPlan) {
+  const frost = activeBrushFrostTrail();
+  if (frost) frost.clear();
+  state.hogSnapshot = null;
+  state.sweptAfterHog = false;
+  state.restForecastLabel = '';
   for (let i = 0; i < state.trails.length; i++) state.trails[i].fresh = false;
   state.beforeShotStones = snapshotStones(state.stones);
   state.shotCallId = aiPlan ? aiPlan.kind : state.callId;

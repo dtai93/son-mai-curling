@@ -46,3 +46,30 @@ h1 {
 }
 
 #hud { pointer-events: none; background: transparent; }
+
+/* Hosts for the club board, plan line, weight meter and rest label.
+   The modules append a child with the same id; only the direct host
+   is taken out of flow so the child can keep its own layout. */
+#stage > #club-scoreboard,
+#stage > #end-plan-ribbon,
+#stage > #weight-meter,
+#stage > #rest-forecast {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+}
+#stage > #club-scoreboard { top: 0; left: 0; right: 0; }
+#stage > #end-plan-ribbon { left: 12px; bottom: 12px; max-width: 52%; }
+#stage > #weight-meter { right: 12px; bottom: 12px; }
+#stage > #rest-forecast {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  color: #1A2430;
+  background: rgba(255, 248, 236, 0.94);
+  border: 1px solid #C9A227;
+  font: 700 14px "Segoe UI", "Segoe UI Variable", Candara, "Trebuchet MS", sans-serif;
+  padding: 2px 8px;
+  letter-spacing: 0;
+}
+#stage > #rest-forecast:empty { display: none; }

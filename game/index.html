@@ -8,7 +8,14 @@
 </head>
 <body>
   <h1>SƠN MÀI CURLING — LIVING LACQUER ICE</h1>
-  <div id="stage"><canvas id="sheet" width="1280" height="800">Cửu Long Ice Hall</canvas><canvas id="hud" width="1280" height="800"></canvas></div>
+  <div id="stage">
+    <canvas id="sheet" width="1280" height="800">Cửu Long Ice Hall</canvas>
+    <canvas id="hud" width="1280" height="800"></canvas>
+    <div id="club-scoreboard"></div>
+    <div id="end-plan-ribbon"></div>
+    <div id="weight-meter"></div>
+    <div id="rest-forecast"></div>
+  </div>
   <p id="fault" hidden></p>
   <script>
     window.addEventListener('error', function (event) {

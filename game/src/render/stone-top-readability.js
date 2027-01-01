@@ -1,7 +1,13 @@
 export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
   if (!stoneMesh || !stoneMesh.add) return null;
   const previous = stoneMesh.getObjectByName ? stoneMesh.getObjectByName('top-down-readability') : null;
-  if (previous && stoneMesh.remove) stoneMesh.remove(previous);
+  if (previous && stoneMesh.remove) {
+    stoneMesh.remove(previous);
+    previous.traverse((obj) => {
+      if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
+      if (obj.material && obj.material.dispose) obj.material.dispose();
+    });
+  }
   const group = new THREE.Group();
   group.name = 'top-down-readability';
   const radius = readableStoneRadius();
