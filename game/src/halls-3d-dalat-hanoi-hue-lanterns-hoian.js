@@ -503,21 +503,50 @@ function buildHaNoiPillars() {
 // truss light cones. The old tall red banner wall read as a barrier
 // hiding the hall; now the board is 0.5m and the facade (windows /
 // pillars / lanterns / yellow walls) shows above/behind the stands.
-const LED_TEXT = 'SƠN MÀI CURLING · TẾT CUP 2027 · ';
+const LED_TEXT = 'SƠN MÀI CURLING';
+
+function paintLedPhrase(ctx, w, h, u0, u1) {
+  const x0 = u0 * w;
+  const x1 = u1 * w;
+  const maxW = (x1 - x0) * 0.92;
+  let size = Math.floor(h * 0.62);
+  ctx.fillStyle = '#FFD95E';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `bold ${size}px system-ui, sans-serif`;
+  while (size > 18 && ctx.measureText(LED_TEXT).width > maxW) {
+    size -= 2;
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+  }
+  ctx.fillText(LED_TEXT, (x0 + x1) / 2, h / 2 + 1);
+}
 
 function ledTextureFix2() {
-  const tex = canvasTexture(1536, 96, (ctx, w, h) => {
-    ctx.fillStyle = '#101828'; ctx.fillRect(0, 0, w, h);
-    ctx.font = 'bold 62px system-ui, sans-serif';
-    ctx.textBaseline = 'middle';
-    let x = 10;
-    for (const [word, colour] of [['SƠN MÀI CURLING', '#FFD95E'], [' · ', '#FF4B3E'], ['TẾT CUP 2027', '#3EE6C4'], [' · ', '#FF4B3E']]) {
-      ctx.fillStyle = colour;
-      ctx.fillText(word, x, h / 2 + 2);
-      x += ctx.measureText(word).width;
-    }
+  // The side board is one 32 m plane from world x 13 to 45. Cover,
+  // aim and replay hide the left of that plane under the scoreboard
+  // and read world x 35.1–38.9. The cup camera reads world x 30.3–33.9
+  // instead, so the phrase is painted into both UV windows.
+  const tex = canvasTexture(4096, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#101828';
+    ctx.fillRect(0, 0, w, h);
+    paintLedPhrase(ctx, w, h, 0.5406, 0.6531);
+    paintLedPhrase(ctx, w, h, 0.6891, 0.8078);
   });
-  if (tex) { tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(2, 1); }
+  if (tex) {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(1, 1);
+    tex.offset.set(0, 0);
+  }
+  return tex;
+}
+
+function ledPhraseTexture() {
+  const tex = canvasTexture(1024, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#101828';
+    ctx.fillRect(0, 0, w, h);
+    paintLedPhrase(ctx, w, h, 0.06, 0.94);
+  });
+  if (tex) tex.repeat.set(1, 1);
   return tex;
 }
 
@@ -537,8 +566,7 @@ function buildLedBoards() {
   sideFrame.position.set(29, 0.26, -2.52);
   g.add(sideFrame, side);
   // End board behind the house (aim/cup cameras look at it).
-  const endTex = ledTextureFix2();
-  if (endTex) endTex.repeat.set(1, 1);
+  const endTex = ledPhraseTexture();
   const end = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 0.5),
     new THREE.MeshBasicMaterial({ color: endTex ? '#FFFFFF' : '#101828', ...(endTex ? { map: endTex } : {}) }));
   end.rotation.y = -Math.PI / 2;
