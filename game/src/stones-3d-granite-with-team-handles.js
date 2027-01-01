@@ -223,6 +223,7 @@ function badgeMaterial(team, rank) {
   }
   p.badgeMats[key] = new THREE.SpriteMaterial({
     map: tex || undefined, transparent: true, depthWrite: false,
+    depthTest: false, // rank badges always read, even behind the skip
   });
   return p.badgeMats[key];
 }
