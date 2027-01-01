@@ -68,3 +68,82 @@ Thumbnails downscaled from those JPEGs:
 - Files outside the first 14 still include thin re-exports with older names: `rules-core.js`, `khoi-ai-core.js`, `landing-forecast-core.js`, plus `physics-core.js` (the world step, lanes and ice) and `collisions-core.js` (the gold-leaf burst). They are imported by the rest of the game and load after the twelve core files. They were not all merged into one name.
 - The "rest N cm from forecast" label is implemented in `game/src/physics/rest-vs-forecast.js` and is not drawn on the four decluttered captures.
 - No browser was driven by hand. Checks were `node tools/fix7b-selftest.mjs`, `node tools/playthrough.mjs`, and `node tools/capture-3d-shots.mjs` for the JPEGs.
+
+## 2B
+
+Stage 2B on `3d-fix7b-gb`, after `ad1e291`. Each group was self-tested, captured, committed, and pushed. `vendor/makefun-game.ts` was not edited. No new source file was added.
+
+| Hash | Message |
+| --- | --- |
+| `f59bce3` | `3d-fix7b-gb: s2b-camera` |
+| `e1b876f` | `3d-fix7b-gb: s2b-frame` |
+| `431c33e` | `3d-fix7b-gb: s2b-scoreboard` |
+| `0378946` | `3d-fix7b-gb: s2b-housecam` |
+| `94d1a7a` | `3d-fix7b-gb: s2b-cover` |
+| `1f741fb` | `3d-fix7b-gb: s2b-aim` |
+| `ec67676` | `3d-fix7b-gb: s2b-replay` |
+| `8f61f71` | `3d-fix7b-gb: s2b-cup` |
+
+This section is `3d-fix7b-gb: s2b-report`.
+
+### Measured frame
+
+All four files are 1280×800 JPEG, each under 235520 bytes. Pitch on shots 1–3 is the item-10 override (58–65°). The cup is the item-8 camera (20–35°). Ice is `iceFraction` (sheet polygon area). Far and near bands are the sheet polygon's top gap and bottom gap. Leg px is the shorter of the two leg-part boxes. House width is `houseWidthPx / 1280`. The scoreboard box is 700×84 (54.7% × 10.5%). Score digits are CSS 22 px; the total column is 28 px. HUD % is `hudUnionPct`. Words are the decision card plus the aim meter label.
+
+| | Cover | Aim | Replay | Cup |
+| --- | ---: | ---: | ---: | ---: |
+| Bytes | 220826 | 225496 | 222514 | 223986 |
+| Pitch | 61° | 61° | 61° | 34.5° |
+| Ring ellipse | 0.872 | 0.872 | 0.872 | 0.572 |
+| Ice | 75.3% | 75.3% | 75.3% | 67.0% |
+| Far band | 11.5% | 11.5% | 11.5% | 22.3% |
+| Near band | 7.7% | 7.7% | 7.7% | 7.9% |
+| House width | 42.1% | 42.1% | 42.1% | 52.4% |
+| Shortest leg | 76 px | 42 px | 81 px | 197 px |
+| HUD | 13.28% | 14.50% | 13.28% | 13.28% |
+| Words outside the board | 15 | 14 | 12 | 6 |
+
+House-cam inset is 228×220 (17.8% of the width) titled `HOUSE CAM`. Counting stones in the inset are drawn at radius 7.62 px (diameter 15.2 px) with team colour and numbers 1–3.
+
+Boards, from the live club scoreboard on each shot state:
+
+- Cover: `END 8`, `LAST STONE`, `HAMMER: Hồng · steal 34%`, ends 1–7 filled, end 8 `-`, totals 5–5.
+- Aim: `END 6`, `HAMMER: Bạch · steal 46%`, ends 6–8 `-`, totals 4–3. Meter `DRAW · stops 120 cm from button`, caret at 36.5% (DRAW band is 20–40). Card `PLAN: right guard → draw for 2`.
+- Replay: `END 7`, `HAMMER: Bạch · steal 51%`, end 7 is 1 / 0, totals 5–5. Card `END 7: Hồng scores 1` / `Plan: double take-out → Hồng scores 1`.
+- Cup: `FINAL`, `HAMMER: Hồng` (end 8 hammer), all eight columns filled, totals 6–5. No LAST STONE, no steal percent. Card `Hội An Final · Hồng 6-5`. Confetti count 0. Trophy mesh 526×628 px at (63, 100), height/width 1.19.
+
+Cover frost spans 390 px (30.5% of the width). The swept path ends at screen (813, 340) and the unswept path at (747, 338). Replay path end (880, 312) is 3 px from thrown stone 99 at (881, 309).
+
+### Checklist
+
+| Requirement | Cover | Aim | Replay | Cup |
+| --- | --- | --- | --- | --- |
+| Pitch in range | PASS 61° (58–65) | PASS 61° | PASS 61° | PASS 34.5° (20–35) |
+| Sheet from above, house on the right, ellipse ≥ 0.80 | PASS ellipse 0.872, tee at 69.8% width | PASS same frame | PASS same frame | — cup uses the low camera |
+| Torso, both legs, shoes, leg ≥ 35 px | PASS legs 76–85 px, three figures | PASS thrower 42/43 px, skip 102/103 px | PASS skip 81/85 px | PASS four winners 197–201 px |
+| Far crowd/lantern band ≤ 12% (shots 1–3); cup shows the hall | PASS 11.5% | PASS 11.5% | PASS 11.5% | PASS hall `hoi-an`, far band 22.3% |
+| Ice ≥ 65%, near board ≤ 8% | PASS 75.3% / 7.7% | PASS 75.3% / 7.7% | PASS 75.3% / 7.7% | PASS 67.0% / 7.9% |
+| House about 40% of width (shots 1–3) | PASS 42.1% (538 px) | PASS 42.1% | PASS 42.1% | — |
+| Club board ≤ 55% × ≤ 11%, digits ≥ 22 px, every end filled | PASS 54.7% × 10.5%, 22 px digits, end 8 is `-` | PASS ends 6–8 `-` | PASS end 7 is 1/0 | PASS `FINAL`, eight scores |
+| Board matches the scene | PASS END 8, hammer Hồng, 5–5, LAST STONE | PASS END 6, hammer Bạch, 4–3 | PASS end 7 column matches "Hồng scores 1", totals 5–5 | PASS FINAL 6–5, hammer Hồng, no LAST STONE, no steal |
+| Hammer line is `HAMMER: name` plus at most `steal N%` | PASS steal 34% | PASS steal 46% | PASS steal 51% | PASS `HAMMER: Hồng` only |
+| House cam: 12-ft only, stones ≥ 14 px, width ≤ 20%, label | PASS 15.2 px, 17.8%, `HOUSE CAM` | PASS same inset | PASS same inset | PASS same inset |
+| Stones of both teams, full house (shots 1–3) | PASS 4 Hồng + 4 Bạch, house inside | PASS 4 Hồng + 3 Bạch, house inside | PASS 2 Hồng + 3 Bạch, house inside | PASS 3 + 3, house beside the trophy |
+| Brush/frost trail | PASS 390 px wide, opacity 0.96 | PASS faint previous-stone frost | PASS swept trail, opacity 0.72, ends on stone 99 | — |
+| Two paths from the moving stone (C3) | PASS gold solid and grey dashed, ends 66 px apart, ghost at the unswept rest | — | — | — |
+| Curl on every shown path | PASS both futures bend | PASS 14 dots, path bowed, end is the 120 cm rest | PASS trace bows and ends on the stone | — |
+| Aim: thrower at the left, skip broom target, meter matches the sim | — | PASS thrower box starts at x 0, skip at (1032, 320) inside the frame, caret 36.5% DRAW, label 120 cm | — | — |
+| Cover LAST STONE with hammer; aim plan card; replay plan line | PASS LAST STONE, hammer Hồng | PASS `right guard → draw for 2`, DRAW and TAKEOUT zones | PASS `Plan: double take-out → Hồng scores 1` | — |
+| Cup trophy ≥ 240 px, natural, 4 winners, card | — | — | — | PASS 628 px tall, ratio 1.19, 4 winners facing the camera, `Hội An Final · Hồng 6-5`, confetti 0 |
+| File 1280×800 JPEG under 235520 bytes | PASS 220826 | PASS 225496 | PASS 222514 | PASS 223986 |
+| Load order: 12 core files first after `main.js` | PASS — see below | PASS | PASS | PASS |
+
+`game/src/main.js` lines 2–13, in order: `stone-curl-sim.js`, `sweep-friction.js`, `stone-collisions.js`, `end-scoring-hammer.js`, `khoi-shot-planner.js`, `landing-forecast.js`, `sheet-3d-renderer.js`, `brush-frost-trail.js`, `overhead-cam.js`, `house-cam.js`, `club-scoreboard.js`, `weight-zone-meter.js`.
+
+### 250×156
+
+Each JPEG was downscaled to 250×156 and looked at. The house rings, both stone colours, the house-cam target, and on the cup the handles, base, and four standing bodies stay recognizable. The 22 px score digits become about 4 px, so the end columns read as a two-colour grid with a gold total column. The 84 px board cannot grow and still stay inside 11% of 800 px, which is the digit-size limit at this thumbnail.
+
+### Not done in 2B
+
+No checklist row above is a FAIL. The cup's 12-ft ring reaches x 1297, so 17 px of the outer ring sits past the right edge; the trophy, four winners, and the rest of the house are inside the frame. The cover card is still the live 5–5 last-stone rollout (`Bạch steals 1 (5-6)` / `Hồng scores 1 (6-5)`), which is the spawned shot. The selftest scenario search still prints the wiring example `(6-4)` / `(8-3)`. Nothing was submitted to make.fun.
