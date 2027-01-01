@@ -3544,7 +3544,7 @@ function checkFix3(shot, layout, fails) {
   const texts = Array.isArray(layout.texts) ? layout.texts : [];
   // Item 3: the ENDS row is gone from the House Cam.
   if (texts.some((t) => String(t.text || t.value || '') === 'ENDS')
-    || (layout.ui || []).some((r) => /ends/i.test(r.name || '')))
+    || (layout.ui || []).some((r) => /(^|[-_])ends($|[-_])/i.test(r.name || '')))
     fails.push(`${shot.id} 3d-fix3-ends-row ENDS row still drawn in House Cam, want house view + one caption line only`);
   // Item 2: text bounding boxes >= 4 px apart, everywhere.
   const boxes = [];

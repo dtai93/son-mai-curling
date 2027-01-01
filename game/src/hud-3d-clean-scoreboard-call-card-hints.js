@@ -714,6 +714,7 @@ function coverTagsOf(opts) {
       text: String(e.text || e.label || ''),
       anchor: { x: num(a.x, 0), y: num(a.y, 0) },
       prefer: e.prefer || 'above',
+      fontSize: e.fontSize || null,
     };
   }).filter((e) => e.text);
 }
@@ -1103,12 +1104,13 @@ function drawHud3D(g, state = {}, opts = {}) {
   // never over an avoid rect, another UI rect, or the anchor itself.
   const tagRects = [];
   for (const tag of coverTagsOf(opts)) {
-    let w = Math.ceil(tag.text.length * 10.5) + 24;
+    const fontSize = tag.fontSize || 17;
+    let w = Math.ceil(tag.text.length * fontSize * 0.62) + 24;
     if (g) {
-      setFont(g, 17, 800);
+      setFont(g, fontSize, 800);
       w = Math.ceil(g.measureText(tag.text).width) + 24;
     }
-    const h = 32;
+    const h = tag.fontSize ? 28 : 32;
     const a = tag.anchor;
     const near = tag.prefer === 'below'
       ? [[-w - 24, 18], [24, 18], [-w / 2, 44], [-w - 24, -h - 18], [24, -h - 18], [-w / 2, -h - 44]]
@@ -1132,7 +1134,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     }], avoid.concat(uiRects, tagRects, hurryRect ? [hurryRect] : []));
     const rect = {
       name: `cover-tag-${tag.text.toLowerCase().replace(/[^a-z]+/g, '-')}`,
-      ...placed, opaque: 1, label: tag.text, anchor: a,
+      ...placed, opaque: 1, label: tag.text, anchor: a, fontSize,
     };
     tagRects.push(rect);
     uiRects.push(rect);
@@ -1596,7 +1598,8 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.lineWidth = 2;
       g.strokeStyle = C.gold;
       g.stroke();
-      text(g, tag.label, cx, tag.y + 22, 17, C.goldBright, 'center', 800, tag.w - 16);
+      text(g, tag.label, cx, tag.y + tag.h / 2 + 5, tag.fontSize || 17,
+        C.goldBright, 'center', 800, tag.w - 16);
     }
 
     // --- FIX5 item 7 cover forecast: glowing gold curve from the
