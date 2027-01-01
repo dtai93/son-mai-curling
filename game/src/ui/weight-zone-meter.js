@@ -34,22 +34,29 @@ export function createWeightZoneMeter(root, physics) {
         paintZones(bar, marker, zones);
       }
       const weight = clamp(num(state && state.weight, 0.39), WEIGHT_MIN, WEIGHT_MAX);
-      const zone = zoneFor(zones, weight);
+      // One release, one rest. The zone name, the marker and the
+      // centimetre line all read this sample. A centre-line weight
+      // band would park a button draw on the GUARD/DRAW border.
       const stop = sampleRest(predict, weight, {
         ...env,
         aimY: num(state && state.aimY, 0),
         spin: state && state.spin < 0 ? -1 : 1,
       });
+      const zone = zoneFromRest(zones, stop);
       const cm = Math.round(Math.hypot(stop.x - SHEET.teeX, stop.y) * 100);
-      const text = `${zone.label} · stops ${cm} cm from button`;
+      const text = labelFor(zone, stop, cm);
+      const pct = markerFromRest(zones, stop);
       label.textContent = text;
-      marker.style.left = `${markerPercent(zones, weight)}%`;
+      marker.style.left = `${pct}%`;
       host.dataset.zone = zone.id;
       host.dataset.weight = String(weight);
       host.dataset.stopCm = String(cm);
+      host.dataset.markerPct = String(Math.round(pct * 10) / 10);
       api.labelText = text;
       api.stopCm = cm;
       api.weight = weight;
+      api.markerPct = pct;
+      api.zoneId = zone.id;
       return api;
     },
     labelText: '',
@@ -70,8 +77,9 @@ const CSS = [
   '#weight-zone-meter .zone-bar{position:relative;display:flex;height:28px;border:1px solid #F2D16B;}',
   '#weight-zone-meter .zone-seg{flex:1;display:flex;align-items:center;justify-content:center;',
   'font-size:11px;font-weight:700;letter-spacing:0.04em;color:#1A120C;}',
-  '#weight-zone-meter .zone-marker{position:absolute;top:-8px;width:14px;height:36px;background:#FFFFFF;',
-  'border:2px solid #2B1B12;border-radius:2px;box-shadow:0 0 0 1px #F2D16B;transform:translateX(-7px);}',
+  '#weight-zone-meter .zone-marker{position:absolute;top:-9px;width:0;height:0;background:transparent;',
+  'border-left:8px solid transparent;border-right:8px solid transparent;border-top:11px solid #FFFFFF;',
+  'filter:drop-shadow(0 0 1px #2B1B12);transform:translateX(-8px);}',
   '#weight-zone-meter .zone-label{margin-top:4px;font-size:14px;font-weight:700;letter-spacing:0.01em;}',
 ].join('');
 
@@ -154,6 +162,7 @@ function computeZones(predict, env) {
       color: ZONE_COLORS[specs[i][1]],
     });
   }
+  zones.peelSpeed = peelSpeed;
   return zones;
 }
 
@@ -199,19 +208,53 @@ function sampleRest(predict, weight, env) {
   return { x: last.x, y: last.y || 0, speed: last.speed || 0, speedAtBack };
 }
 
-function zoneFor(zones, weight) {
-  for (let i = 0; i < zones.length; i++) {
-    if (weight < zones[i].hi || i === zones.length - 1) return zones[i];
-  }
+function zoneById(zones, id) {
+  for (let i = 0; i < zones.length; i++) if (zones[i].id === id) return zones[i];
   return zones[zones.length - 1];
 }
 
-/** Equal visual bands. The marker still crosses each band across that zone's real weight window. */
-function markerPercent(zones, weight) {
-  const zone = zoneFor(zones, weight);
+/** Where this rest sits. Landmarks match the coloured bands. */
+function zoneFromRest(zones, stop) {
+  const front = SHEET.teeX - SHEET.houseR;
+  const through = stop.speedAtBack || 0;
+  let id = 'guard';
+  if (through >= (zones.peelSpeed || 1) && stop.x >= SHEET.backX) id = 'peel';
+  else if (stop.x >= SHEET.backBoard || (through > 0.2 && stop.x >= SHEET.backX)) id = 'takeout';
+  else if (stop.x >= SHEET.backX) id = 'tap';
+  else if (stop.x >= front) id = 'draw';
+  return zoneById(zones, id);
+}
+
+function labelFor(zone, stop, cm) {
+  if (zone.id === 'takeout' || zone.id === 'peel') {
+    const speed = stop.speedAtBack > 0 ? stop.speedAtBack : stop.speed || 0;
+    const shown = Math.round(speed * 10) / 10;
+    return `${zone.label} · hits shot rock at ${shown.toFixed(1)} m/s`;
+  }
+  return `${zone.label} · stops ${cm} cm from button`;
+}
+
+/**
+ * Equal visual bands. The marker crosses the band that this rest
+ * landed in, from the near landmark to the far one.
+ */
+function markerFromRest(zones, stop) {
+  const zone = zoneFromRest(zones, stop);
   const index = zones.indexOf(zone);
-  const span = Math.max(1e-6, zone.hi - zone.lo);
-  const within = clamp((weight - zone.lo) / span, 0, 1);
+  const front = SHEET.teeX - SHEET.houseR;
+  let within = 0.5;
+  if (zone.id === 'guard') {
+    within = clamp((stop.x - SHEET.hackX) / Math.max(0.2, front - SHEET.hackX), 0, 1);
+  } else if (zone.id === 'draw') {
+    within = clamp((stop.x - front) / Math.max(0.2, SHEET.backX - front), 0, 1);
+  } else if (zone.id === 'tap') {
+    within = clamp((stop.x - SHEET.backX) / Math.max(0.2, SHEET.backBoard - SHEET.backX), 0, 1);
+  } else if (zone.id === 'takeout') {
+    const peel = Math.max(0.05, zones.peelSpeed || 1);
+    within = clamp((stop.speedAtBack || 0) / peel, 0, 1);
+  } else {
+    within = 0.72;
+  }
   return ((index + within) / zones.length) * 100;
 }
 
