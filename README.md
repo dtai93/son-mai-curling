@@ -1,15 +1,21 @@
 # Sơn Mài Curling — Living Lacquer Ice
 
-**Sơn Mài Curling — Sweep Gold-Leaf Lanes, Braid Gold-Jade Knots, Outsmart 8 Adaptive Skips Across 4 Vietnamese Lacquer Halls.**
+**Sơn Mài Curling in full 3D — Sweep Gold-Leaf Lanes, Braid Gold-Jade Knots, Outsmart 8 Adaptive Skips Across Vietnamese Lacquer Halls.**
 
-- **8 rival skips** — Mai (Lotus Draw), Khói (Smoke Freeze), Lan (Jade Raise), Bình (River Takeout), Tùng (Pine Guard), Ngọc (Pearl Tick), Hùng (Drum Double) and Sơn (Lacquer Corner), each with a signature shot wired into the AI; the rival reads your habits and counters your dominant turn.
-- **4 lacquer halls, 4 ice profiles** — Cửu Long (balanced), Hà Nội Red Pavilion (fast, late curl), Đà Lạt Pine Sheet (heavy frost, sweep hard) and Huế Imperial Rink (swingy double-curl).
-- **Living Lacquer Memory** — every stone polishes a gold-leaf or jade lane that persists up to 5 ends; where the two colours cross they braid a Gold-Jade Knot, the fastest ice on the sheet. Resurface twice a match (R) to wipe the memory clean.
-- **3 broom rigs** — Gold-Leaf Hair, Bamboo Power and Jade Feather, with sweeper stamina and broom heat that reward timed sweep bursts.
-- **12 Tactical Trials, 36★** — from First Draw to the Imperial Last Stone, plus **18 Lacquer Feats** to earn.
-- **Physics-simulated 3-plan forecast** — every plan card is a real simulated delivery on the remembered ice, with live win / blank / steal odds, end objectives and S/A/B/C shot grades.
-- **Real curling underneath** — eight shot calls, hammer and last-stone tactics, the five-rock Free Guard Zone, the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An) and the 5-stage Tết Cup 2027 with lì xì unlocks, skins carry-over, local two-player hotseat and quick modes.
-- **Offline, zero libraries** — synthesized WebAudio granite, broom and gong; no build step, no network.
+- **Full 3D lacquer halls** — procedural arenas with crowd, lanterns and broadcast cameras; press **C** to cycle broadcast → aim → house → replay, and watch the delivery follow-cam chase the stone from the hack to the house.
+- **Tactical House Cam** — a top-down picture-in-picture of the house with the closest stones numbered 1/2/3, the three plan paths drawn as arrows with their win % at the tips, and each stone's distance to the button in cm.
+- **Full-sheet minimap + HURRY HARD!** — a top-down strip tracks every stone from HACK to HOUSE while you play; sweeping throws a big HURRY HARD! call over the ice and lights the sweep bar.
+- **Monte Carlo forecast** — every plan card is a real simulated delivery on the remembered ice, with a curved forecast fan, a translucent ghost stone at the predicted rest spot, live win / blank / steal odds and S/A/B/C shot grades.
+- **Weight meter + 8-call shot wheel** — GUARD / DRAW / TAKEOUT / PEEL zones on the meter match glowing bands on the ice; the wheel calls Draw, Guard, Freeze, Tap-back, Peel, Raise, Double and Runback (keys **1–8**).
+- **Living Lacquer Memory** — every stone polishes a gold-leaf or jade lane that persists up to 5 ends; where the two colours cross they braid a Gold-Jade Knot, the fastest ice on the sheet. Resurface twice a match (**R**) to wipe the memory clean.
+- **Lacquer inlay** — from end 3, worn ice reveals xà cừ mother-of-pearl (+8% glide) and vỏ trứng eggshell (+25% curl) tiles, called out on the ice with their real multipliers.
+- **8 rival skips, once-per-match abilities** — Mai (Lotus Draw), Khói (Smoke Freeze), Lan (Jade Raise), Bình (River Takeout), Tùng (Pine Guard), Ngọc (Pearl Tick), Hùng (Drum Double) and Sơn (Lacquer Corner), each with a signature shot and an ability card (**E**) that fires once per match; the rival reads your habits and counters your dominant turn.
+- **5 halls, 5 ice reports** — Cửu Long, Hà Nội Red Pavilion, Đà Lạt Pine Sheet, Huế Imperial Rink and Hội An Lantern Sheet, each with a per-hall ice report (temperature, friction, curl) priced into the physics, the forecast and the weight meter.
+- **Momentum + crowd** — shot quality swings a momentum bar, lifts the 3D crowd to its feet and triggers a synthesized roar on big stones.
+- **Multicam slow-mo replay** — the last stone is re-cut from three cameras (broadcast 2×, house 0.25× through the impact, stone-cam 0.5×), replayed from the real recorded poses, not a video.
+- **Modes and meta** — quick match, the 5-stage Tết Cup 2027 on the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An), 12 Tactical Trials for 36★, 18 Lacquer Feats, skins with carry-over, local two-player hotseat, a lì xì shop (3 brooms × 3 jackets × 3 handles) and a daily seeded challenge.
+- **Real curling underneath** — hammer and last-stone tactics, the five-rock Free Guard Zone, eight ends and an extra end if the hall is level, 3 broom rigs with sweeper stamina and broom heat.
+- **Offline, no network** — vendored three.js r170 (`game/vendor/three.module.min.js`, MIT, see `game/vendor/THREE-LICENSE.txt`) + procedural models, synthesized WebAudio; no build step.
 
 [![bounty](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/b/best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/rank.svg)](https://make.fun/b/best-curling-game-20261228-2125)
@@ -17,7 +23,7 @@
 
 ## Play
 
-The sheet runs from the hack on the left to the house on the right. Call a line with the mouse, set the weight, choose in-turn or out-turn, and deliver. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases. Every delivery also polishes a lacquer lane into the pebble — ride your own gold, steal their jade, or resurface it all away.
+You deliver from the hack toward the house in a full 3D hall: call the line, set the weight on the meter, pick in-turn or out-turn, and let go. Broadcast cameras follow the stone down the sheet while the House Cam keeps the tactical top-down view — numbered stones, plan arrows, centimetres to the button — and the minimap tracks the whole sheet from hack to house. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases. Every delivery also polishes a lacquer lane into the pebble — ride your own gold, steal their jade, braid a knot, or resurface it all away.
 
 ```
 node serve.ts
@@ -27,26 +33,31 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 
 ## Controls
 
-- Mouse on the ice sets the line. The hack stone, Enter, or DELIVER throws.
-- Wheel, Up, and Down change weight. 1 Guard, 2 Draw, 3 Hack, 4 Peel.
-- Left and Right nudge the line. Q, or the turn buttons, flips in-turn and out-turn.
-- Space, or holding the mouse on the ice, sweeps your stone — watch stamina and broom heat.
-- R resurfaces the ice (2 per match), wiping all lacquer lanes and knots.
-- M measures the house. N, or NEXT END, scores the end and moves the hammer.
-- MODE cycles quick match, Tết Cup, Tactical Trials, skins (each end one skin; hammer needs 2, a steal takes it, blank or hammer-1 carries over) and local two-player hotseat (P1 Hồng Hạc vs P2 Bạch Ngọc, AI off). The cup shop panel mode strip switches QUICK / CUP / TRIAL / SKINS / 2P. SKIP cycles the 8 rival skips; pick your broom rig and hall before the match.
+- Mouse drag on the ice sets the line; release delivers. Holding Space in the aim runs the weight needle; release delivers. Enter, or the DELIVER button, throws at the set weight.
+- Wheel, Up and Down change weight; click the weight meter to set it by zone. Left and Right nudge the line.
+- **1–8** call the shot wheel: Draw, Guard, Freeze, Tap-back, Peel, Raise, Double, Runback.
+- **A** in-turn, **D** out-turn, **Q** flips the turn (or click the IN / OUT chips).
+- Hold Space, or hold the mouse on the ice, to sweep your stone — watch stamina and broom heat.
+- **C** cycles the camera (broadcast, aim, house, replay). **E** arms your skip's once-per-match ability card.
+- **R** resurfaces the ice (2 per match), wiping all lacquer lanes and knots. **M** measures the house. **N**, or NEXT END, scores the end and moves the hammer. **P** pauses.
+- **B** cycles broom rig, **H** hall, **G** game mode, **T** tactical trial, **S** opens the lì xì shop and daily challenge.
+- The mode strip switches QUICK / CUP / TRIAL / SKINS / 2P: skins pays one skin per end (hammer needs 2, a steal takes it, blank or hammer-1 carries over); 2P is local hotseat, P1 Hồng Hạc vs P2 Bạch Ngọc, AI off.
 
 ## The halls
 
-- Stones curl as they die, and an out-turn bites harder than an in-turn. Draws, guards, hacks, and peels all travel a different distance — and every hall's ice speed and curl factor bends them again.
-- Lacquer lanes age each end and fade over five ends. A Gold-Jade Knot drags less and curls harder than any single lane.
+- Stones curl as they die, and an out-turn bites harder than an in-turn. Every hall's ice report bends speed and curl again: Đà Lạt is cold, fast and glossy; Huế is humid heavy frost with extra curl; Hội An is warm and straightens late in the end.
+- Lacquer lanes age each end and fade over five ends. A Gold-Jade Knot drags less and curls harder than any single lane, and inlay tiles worn through from end 3 add their own glide and curl.
 - The Free Guard Zone holds for the first five rocks. A takeout that clears an opponent guard there is put back, and the shooter comes off.
 - The team that does not score takes the hammer. A blank end leaves it where it is. Eight ends, and an extra end if the hall is level.
-- Eight skips share four sheets and disagree about all of them. Mai draws, Khói freezes, Hùng hunts the double, Sơn parks the corner. The Vietnam tour runs Cửu Long → Hà Nội → Đà Lạt → Huế to the Hội An Tết Cup final; stage wins open lì xì envelopes (3 broom styles × 3 jacket patterns) and a trống drum marks every hammer change.
-- Shot Replay runs the last stone back along the granite, not a video.
+- Eight skips share five sheets and disagree about all of them. Mai draws, Khói freezes, Hùng hunts the double, Sơn parks the corner. The Vietnam tour runs Cửu Long → Hà Nội → Đà Lạt → Huế to the Hội An Tết Cup final; stage wins open lì xì envelopes and a trống drum marks every hammer change.
 
 ## Shot frames
 
-- `?shot=sweep&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone come-around, brush swath behind the stone, gold and jade lanes braiding a knot.
-- `?shot=aim&seed=1` — full sheet aim with the physics-simulated 3-plan deck and the rival's read on you.
-- `?shot=takeout&seed=1` — zoomed house double takeout replay, Trial 5/12, before-ghosts and impact marks.
-- `?shot=summary&seed=1` — Vietnam tour map, 8 skip cards with signature shots, Tết Cup 2027 trophy, bracket, lì xì unlocks, stars and feats.
+- `?shot=cover&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone sweeping home in 3D, HURRY HARD! over the ice, forecast line to the ghost stone, minimap, inlay callouts and the House Cam with numbered stones.
+- `?shot=aim&seed=1` — 3D aim view: 8-call shot wheel, weight meter with ice bands, Monte Carlo forecast fan and 3-plan deck, ice report, ability cards and the rival's read on you.
+- `?shot=replay&seed=1` — multicam slow-mo replay of a double takeout, Trial 5/12, before-ghosts at the displaced stones' pre-impact spots, momentum needle and crowd on its feet.
+- `?shot=cup&seed=1` — Vietnam tour map with Hội An marked as the final stop, Tết Cup 2027 trophy and bracket, lì xì shop unlocks, daily challenge, stars and feats.
+
+## License
+
+Game code is MIT (see `LICENSE`). The vendored three.js r170 in `game/vendor/three.module.min.js` is MIT, Copyright © 2010-2024 three.js authors; its full notice is in `game/vendor/THREE-LICENSE.txt`.
