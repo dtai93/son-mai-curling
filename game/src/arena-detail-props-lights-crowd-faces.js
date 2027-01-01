@@ -3,6 +3,9 @@
  * LED boards, jumbotron, banners/flags, Tet dressing, broadcast cameras,
  * photographers, referee, bench, Zamboni, confetti/li xi, twinkles and motes.
  * Core three.js only, no shadow-casting lights added, bright palette.
+ * FIX6 PART5: slim proportioned crowd (head 0.75x the old chibi radius,
+ * tapered torso, two slim legs on prop figures), raised ambient +
+ * hemisphere fill, near-zero haze (faint cones/motes only).
  * Wired in through halls-3d-*.js buildHallAtmosphere; the render loop may call
  * updateArenaDetail(group, tSeconds, {celebrate}) — if it never does, a small
  * self-drive rAF animates bob/scroll/twinkles (frozen for shot/capture URLs). */
@@ -102,8 +105,9 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // --------------------------------------------------------------------- crowd
 const SKINS = ['#F2C49B', '#E8B088', '#D99A6C', '#C98A5E', '#F6D2B0', '#B87A52'];
-const SHIRTS = ['#D7263D', '#1FA88B', '#FFC94A', '#2E7FD9', '#FF7A45', '#8E44AD',
-  '#F5F0E6', '#E84393', '#16A085', '#F39C12', '#C0392B', '#27AE60', '#FD79A8', '#00B8D4'];
+// Festive áo dài / jacket palette: crimson, gold, teal, ivory first.
+const SHIRTS = ['#D7263D', '#FFC94A', '#1FA88B', '#F5F0E6', '#C0392B', '#16A085',
+  '#F2D16B', '#0E7C6B', '#FFF8EC', '#E84393', '#2E7FD9', '#FF7A45', '#27AE60', '#00B8D4'];
 const HAIRS = ['#1C1410', '#2E1D12', '#4A2E1B', '#6B4423', '#9A9A9A', '#D9B36A', '#7A2E1D'];
 // variant: 0 cap hair, 1 bun, 2 long, 3 non la, 4 brim hat, 5 scarf, 6 ponytail,
 // 7 grey bun+glasses, 8 mohawk, 9 twin buns (10 hairstyles/hats, 3D FIX2 D)
@@ -170,7 +174,9 @@ function buildCrowd() {
   const parts = {
     head: instanced(new THREE.SphereGeometry(1, 14, 12), std('#FFFFFF', 0.55), N, 'crowd-heads'),
     neck: instanced(new THREE.CylinderGeometry(1, 1, 1, 8), white, N, 'crowd-necks'),
-    torso: instanced(new THREE.CapsuleGeometry(1, 1, 4, 12), std('#FFFFFF', 0.7), N, 'crowd-torsos'),
+    // Tapered torso (shoulders 0.92, waist 0.68 in unit space): slim
+    // jacket/áo dài silhouette, never a fat cylinder.
+    torso: instanced(new THREE.CylinderGeometry(0.92, 0.68, 2.6, 12), std('#FFFFFF', 0.7), N, 'crowd-torsos'),
     hairCap: instanced(new THREE.SphereGeometry(1, 14, 10), std('#FFFFFF', 0.8), N, 'crowd-hair'),
     bun: instanced(new THREE.SphereGeometry(1, 10, 8), white, N, 'crowd-buns'),
     longHair: instanced(new THREE.BoxGeometry(1, 1, 1), white, N, 'crowd-long-hair'),
@@ -253,13 +259,13 @@ const HIDE = [0, -50, 0, 0.0001, 0.0001, 0.0001];
 // Hand targets (local, unscaled; +z toward ice/camera) per pose, [left, right].
 function handTargets(pose, sway) {
   switch (pose) {
-    case 0: return [[-0.07, 0.78, 0.30], [0.07, 0.78, 0.30]];            // clapping
-    case 1: return [[-0.30, 0.42, 0.10], [0.34 + sway, 1.30, 0.08]];      // waving
-    case 2: return [[-0.36, 1.28, 0.06], [0.36, 1.28, 0.06]];             // both up
-    case 3: return [[-0.30, 0.42, 0.10], [0.30, 1.10, 0.14]];             // flag
-    case 4: return [[-0.34, 1.14, 0.16], [0.34, 1.14, 0.16]];             // sign
-    case 5: return [[-0.30, 0.42, 0.10], [0.32, 1.20 + sway * 0.5, 0.12]]; // fist pump
-    default: return [[-0.30, 0.42, 0.10], [0.16, 1.16, 0.26]];            // phone up
+    case 0: return [[-0.06, 0.72, 0.24], [0.06, 0.72, 0.24]];            // clapping
+    case 1: return [[-0.24, 0.38, 0.10], [0.27 + sway, 1.22, 0.08]];      // waving
+    case 2: return [[-0.29, 1.22, 0.06], [0.29, 1.22, 0.06]];             // both up
+    case 3: return [[-0.24, 0.38, 0.10], [0.24, 1.04, 0.14]];             // flag
+    case 4: return [[-0.27, 1.08, 0.16], [0.27, 1.08, 0.16]];             // sign
+    case 5: return [[-0.24, 0.38, 0.10], [0.26, 1.14 + sway * 0.5, 0.12]]; // fist pump
+    default: return [[-0.24, 0.38, 0.10], [0.13, 1.10, 0.22]];            // phone up
   }
 }
 
@@ -289,79 +295,80 @@ function layoutCrowd(g, t, reaction) {
     const s = p.s;
     const bx = p.x, by = p.y + lift * s + bob * s, bz = p.z;
     const L = (lx, ly, lz) => [bx + lx * s, by + ly * s, bz + lz * s];
-    // Slim seated torso, bigger head (front-row head ~0.44 m wide on a
-    // 0.35 m torso) so faces read at thumbnail size (3D FIX2 D).
-    setInst(parts.torso, i, ...L(0, standing ? 0.44 : 0.40, 0),
-      0.175 * s, (standing ? 0.39 : 0.30) * s, 0.135 * s);
-    setInst(parts.neck, i, ...L(0, 0.78, 0.01), 0.05 * s, 0.13 * s, 0.05 * s);
-    setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.205 * s, 0.225 * s, 0.19 * s);
-    // Face: eyebrows, big dark eyes, mouth, rosy cheeks.
+    // FIX6 PART5 slim spectator: head radius 0.75x the old chibi head
+    // (0.205 -> 0.154 wide), tapered torso shoulders 0.35 / waist 0.26
+    // on a longer trunk, seated cleanly on the bench tier.
+    setInst(parts.torso, i, ...L(0, standing ? 0.50 : 0.42, 0),
+      0.19 * s, (standing ? 0.27 : 0.24) * s, 0.125 * s);
+    setInst(parts.neck, i, ...L(0, 0.80, 0.01), 0.038 * s, 0.12 * s, 0.038 * s);
+    setInst(parts.head, i, ...L(0, 1.02, 0.02), 0.154 * s, 0.169 * s, 0.143 * s);
+    // Face: eyebrows, dark eyes, mouth, rosy cheeks (0.75x spacing).
     for (const side of [-1, 1]) {
       const k = i * 2 + (side < 0 ? 0 : 1);
-      setInst(parts.brows, k, ...L(side * 0.078, 1.135, 0.20), 0.055 * s, 0.013 * s, 0.012 * s, 0, 0, side * -0.12);
-      setInst(parts.eyes, k, ...L(side * 0.078, 1.06, 0.20), 0.030 * s, 0.038 * s, 0.016 * s);
-      setInst(parts.cheeks, k, ...L(side * 0.125, 0.955, 0.175), 0.045 * s, 0.028 * s, 0.014 * s);
+      setInst(parts.brows, k, ...L(side * 0.059, 1.10, 0.15), 0.042 * s, 0.011 * s, 0.010 * s, 0, 0, side * -0.12);
+      setInst(parts.eyes, k, ...L(side * 0.059, 1.045, 0.15), 0.023 * s, 0.029 * s, 0.013 * s);
+      setInst(parts.cheeks, k, ...L(side * 0.094, 0.965, 0.132), 0.034 * s, 0.021 * s, 0.011 * s);
       if (p.variant === 7) {
-        setInst(parts.glasses, k, ...L(side * 0.078, 1.06, 0.21), 0.052 * s, 0.052 * s, 0.052 * s);
+        setInst(parts.glasses, k, ...L(side * 0.059, 1.045, 0.158), 0.04 * s, 0.04 * s, 0.04 * s);
       } else setInst(parts.glasses, k, ...HIDE);
     }
-    const smile = p.pose === 2 || p.pose === 5 ? 0.095 : 0.070;
-    setInst(parts.mouth, i, ...L(0, 0.915, 0.205), smile * s, 0.018 * s, 0.012 * s);
+    const smile = p.pose === 2 || p.pose === 5 ? 0.068 : 0.052;
+    setInst(parts.mouth, i, ...L(0, 0.935, 0.155), smile * s, 0.015 * s, 0.010 * s);
     // Hair / hat / scarf variants (scale-0 hides the rest).
     const v = p.variant;
     if (v === 3) { // non la
-      setInst(parts.nonLa, i, ...L(0, 1.20, 0.01), 0.36 * s, 0.18 * s, 0.36 * s);
+      setInst(parts.nonLa, i, ...L(0, 1.16, 0.01), 0.27 * s, 0.135 * s, 0.27 * s);
       setInst(parts.hairCap, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
     } else if (v === 4) { // brim hat
       setInst(parts.nonLa, i, ...HIDE);
-      setInst(parts.hatBrim, i, ...L(0, 1.17, 0.01), 0.29 * s, 0.022 * s, 0.29 * s);
-      setInst(parts.hatTop, i, ...L(0, 1.24, 0.01), 0.185 * s, 0.13 * s, 0.185 * s);
+      setInst(parts.hatBrim, i, ...L(0, 1.135, 0.01), 0.218 * s, 0.02 * s, 0.218 * s);
+      setInst(parts.hatTop, i, ...L(0, 1.20, 0.01), 0.139 * s, 0.10 * s, 0.139 * s);
       setInst(parts.hairCap, i, ...HIDE);
     } else {
       setInst(parts.nonLa, i, ...HIDE);
       setInst(parts.hatBrim, i, ...HIDE);
       setInst(parts.hatTop, i, ...HIDE);
       // Hair cap sits up/back so the face stays clear.
-      setInst(parts.hairCap, i, ...L(0, 1.09, -0.04), 0.213 * s, 0.23 * s, 0.20 * s);
+      setInst(parts.hairCap, i, ...L(0, 1.075, -0.03), 0.16 * s, 0.173 * s, 0.15 * s);
     }
-    if (v === 1 || v === 7) setInst(parts.bun, i, ...L(0, 1.27, -0.10), 0.09 * s, 0.09 * s, 0.09 * s);
-    else if (v === 6) setInst(parts.bun, i, ...L(0.11, 1.12, -0.17), 0.065 * s, 0.17 * s, 0.065 * s, 0.5, 0, -0.3);
+    if (v === 1 || v === 7) setInst(parts.bun, i, ...L(0, 1.21, -0.075), 0.068 * s, 0.068 * s, 0.068 * s);
+    else if (v === 6) setInst(parts.bun, i, ...L(0.083, 1.08, -0.13), 0.049 * s, 0.13 * s, 0.049 * s, 0.5, 0, -0.3);
     else if (v === 9) { // twin buns: bun + hatTop sphere pair at the sides
-      setInst(parts.bun, i, ...L(-0.19, 1.20, -0.02), 0.085 * s, 0.085 * s, 0.085 * s);
-      setInst(parts.hatTop, i, ...L(0.19, 1.20, -0.02), 0.085 * s, 0.17 * s, 0.085 * s);
+      setInst(parts.bun, i, ...L(-0.145, 1.16, -0.02), 0.064 * s, 0.064 * s, 0.064 * s);
+      setInst(parts.hatTop, i, ...L(0.145, 1.16, -0.02), 0.064 * s, 0.128 * s, 0.064 * s);
     } else setInst(parts.bun, i, ...HIDE);
-    if (v === 8) setInst(parts.mohawk, i, ...L(0, 1.30, -0.02), 0.045 * s, 0.17 * s, 0.30 * s, -0.15, 0, 0);
+    if (v === 8) setInst(parts.mohawk, i, ...L(0, 1.24, -0.02), 0.034 * s, 0.13 * s, 0.23 * s, -0.15, 0, 0);
     else setInst(parts.mohawk, i, ...HIDE);
-    if (v === 2) setInst(parts.longHair, i, ...L(0, 0.82, -0.16), 0.34 * s, 0.54 * s, 0.09 * s);
+    if (v === 2) setInst(parts.longHair, i, ...L(0, 0.80, -0.12), 0.26 * s, 0.50 * s, 0.07 * s);
     else setInst(parts.longHair, i, ...HIDE);
-    if (v === 5) setInst(parts.scarf, i, ...L(0, 0.80, 0.02), 0.15 * s, 0.15 * s, 0.15 * s, Math.PI / 2.3, 0, 0);
+    if (v === 5) setInst(parts.scarf, i, ...L(0, 0.80, 0.02), 0.115 * s, 0.115 * s, 0.115 * s, Math.PI / 2.3, 0, 0);
     else setInst(parts.scarf, i, ...HIDE);
     // Arms + hands per pose; standing fans throw both arms up in the
     // wave (alternating reach), flag/phone holders keep one hand up.
     const hands = standing && hash < react.wave
-      ? [[-0.36, 1.30 + Math.max(0, wavePhase) * 0.14, 0.08],
-         [0.36 + sway, 1.30 + Math.max(0, -wavePhase) * 0.14, 0.08]]
+      ? [[-0.29, 1.24 + Math.max(0, wavePhase) * 0.12, 0.08],
+         [0.29 + sway, 1.24 + Math.max(0, -wavePhase) * 0.12, 0.08]]
       : handTargets(p.pose, sway);
     hands.forEach(([hx, hy, hz], sideIdx) => {
       const side = sideIdx === 0 ? -1 : 1;
-      const shoulder = V3(...L(side * 0.165, 0.64, 0.02));
+      const shoulder = V3(...L(side * 0.165, 0.68, 0.02));
       const hand = V3(...L(hx, hy, hz));
       const dir = new THREE.Vector3().subVectors(hand, shoulder);
       const len = dir.length();
       _q.setFromUnitVectors(UP, dir.clone().normalize());
       _m4.compose(shoulder.clone().addScaledVector(dir, 0.5), _q,
-        _s.set(0.042 * s, len / 3, 0.042 * s));
+        _s.set(0.034 * s, len / 3, 0.034 * s));
       parts.arms.setMatrixAt(i * 2 + sideIdx, _m4);
       setInst(parts.hands, i * 2 + sideIdx, hand.x, hand.y, hand.z,
-        0.055 * s, 0.055 * s, 0.055 * s);
+        0.042 * s, 0.042 * s, 0.042 * s);
     });
     // Held props.
     if (p.pose === 4) {
       const mesh = p.signTeam ? parts.signBach : parts.signHong;
       const other = p.signTeam ? parts.signHong : parts.signBach;
-      setInst(mesh, i, ...L(0, 1.26, 0.20), 0.78 * s, 0.78 * s, 1, 0, 0, Math.sin(t * 2.3 + p.phase) * 0.05);
+      setInst(mesh, i, ...L(0, 1.20, 0.18), 0.62 * s, 0.62 * s, 1, 0, 0, Math.sin(t * 2.3 + p.phase) * 0.05);
       setInst(other, i, ...HIDE);
     } else {
       setInst(parts.signHong, i, ...HIDE);
@@ -370,14 +377,14 @@ function layoutCrowd(g, t, reaction) {
     const showFlag = p.pose === 3 || (standing && hash > 1 - react.flags * 0.55);
     if (showFlag) {
       flagCount += 1;
-      const flagScale = standing ? 0.54 : 0.42;
-      setInst(parts.flags, i, ...L(0.46, 1.24 + Math.max(0, wavePhase) * 0.08, 0.16),
+      const flagScale = standing ? 0.46 : 0.36;
+      setInst(parts.flags, i, ...L(0.38, 1.18 + Math.max(0, wavePhase) * 0.08, 0.16),
         flagScale * s, flagScale * s, 1, 0, 0.25, sway * (0.8 + react.excitement));
     } else setInst(parts.flags, i, ...HIDE);
     const showPhone = p.pose === 6 || (standing && hash < react.phones * 0.5);
     if (showPhone) {
       phoneCount += 1;
-      setInst(parts.phones, i, ...L(0.16, 1.22, 0.28), 0.09 * s, 0.16 * s, 0.02 * s, -0.25, 0, 0);
+      setInst(parts.phones, i, ...L(0.13, 1.16, 0.24), 0.075 * s, 0.135 * s, 0.02 * s, -0.25, 0, 0);
     } else setInst(parts.phones, i, ...HIDE);
   });
   for (const m of Object.values(parts)) m.instanceMatrix.needsUpdate = true;
@@ -604,13 +611,13 @@ function trussAndSpots(hallId) {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.20, 0.34, 12), lampMat);
       lamp.position.set(x, 7.45, z); lamp.name = 'spotlight';
       g.add(lamp);
-      const lens = glowSprite(warm ? '#FFE9B8' : '#BFE3FF', 1.15, 0.85);
+      const lens = glowSprite(warm ? '#FFE9B8' : '#BFE3FF', 0.9, 0.7);
       lens.position.set(x, 7.25, z); lens.name = 'spot-glow';
       g.add(lens);
       const cone = new THREE.Mesh(
         new THREE.ConeGeometry(2.5, 7.2, 24, 1, true),
         basic(warm ? '#FFDF9E' : '#A8D8FF', {
-          transparent: true, opacity: 0.04, blending: THREE.AdditiveBlending,
+          transparent: true, opacity: 0.022, blending: THREE.AdditiveBlending,
           depthWrite: false, side: THREE.DoubleSide, fog: false,
         }),
       );
@@ -723,42 +730,47 @@ function figure({ shirt, skin = '#E8B088', hair = '#1C1410', pants = '#2B3440',
   seated = false, kneeling = false, armL, armR, hat = null }) {
   const g = new THREE.Group();
   const baseY = seated ? 0.52 : kneeling ? 0.34 : 0;
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 4, 12), std(shirt, 0.65));
-  torso.position.y = baseY + 0.62; torso.scale.z = 0.78; g.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), std(skin, 0.55));
+  // FIX6 PART5 slim human: H = 0.21 head, tapered torso shoulders
+  // 0.40 (= 1.90H <= 2.3H), waist 0.31 (= 1.48H <= 1.9H), two legs.
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.155, 0.66, 12), std(shirt, 0.65));
+  torso.name = 'figure-torso';
+  torso.position.y = baseY + 0.62; torso.scale.z = 0.72; g.add(torso);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.12, 8), std(skin, 0.55));
+  neck.position.y = baseY + 0.99; g.add(neck);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 12), std(skin, 0.55));
   head.position.y = baseY + 1.18; head.scale.y = 1.12; g.add(head);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.172, 14, 10), std(hair, 0.85));
-  cap.position.set(0, baseY + 1.24, -0.035); g.add(cap);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.109, 14, 10), std(hair, 0.85));
+  cap.position.set(0, baseY + 1.225, -0.025); cap.scale.y = 1.05; g.add(cap);
   for (const side of [-1, 1]) { // eyes so faces read
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), basic('#1A1210'));
-    eye.position.set(side * 0.06, baseY + 1.20, 0.155); g.add(eye);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), basic('#1A1210'));
+    eye.position.set(side * 0.04, baseY + 1.20, 0.10); g.add(eye);
   }
   if (hat) {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.025, 16), std(hat, 0.7));
-    brim.position.y = baseY + 1.31; g.add(brim);
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.165, 0.14, 14), std(hat, 0.7));
-    top.position.y = baseY + 1.38; g.add(top);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.022, 16), std(hat, 0.7));
+    brim.position.y = baseY + 1.28; g.add(brim);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.125, 0.12, 14), std(hat, 0.7));
+    top.position.y = baseY + 1.34; g.add(top);
   }
   const armMat = std(shirt, 0.65), handMat = std(skin, 0.55);
-  const targets = [armL || V3(-0.34, baseY + 0.35, 0.08), armR || V3(0.34, baseY + 0.35, 0.08)];
+  const targets = [armL || V3(-0.29, baseY + 0.35, 0.08), armR || V3(0.29, baseY + 0.35, 0.08)];
   targets.forEach((target, i) => {
     const side = i === 0 ? -1 : 1;
-    g.add(limb(V3(side * 0.20, baseY + 0.86, 0.02), target, 0.055, armMat));
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), handMat);
+    g.add(limb(V3(side * 0.185, baseY + 0.88, 0.02), target, 0.042, armMat));
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), handMat);
     hand.position.copy(target); g.add(hand);
   });
   const legMat = std(pants, 0.75);
   if (seated) {
-    for (const side of [-1, 1]) {
-      g.add(limb(V3(side * 0.12, 0.52, 0.05), V3(side * 0.14, 0.50, 0.42), 0.075, legMat));
-      g.add(limb(V3(side * 0.14, 0.50, 0.42), V3(side * 0.14, 0.03, 0.44), 0.06, legMat));
+    for (const side of [-1, 1]) { // two separate pant legs
+      g.add(limb(V3(side * 0.095, 0.52, 0.05), V3(side * 0.11, 0.50, 0.42), 0.058, legMat));
+      g.add(limb(V3(side * 0.11, 0.50, 0.42), V3(side * 0.11, 0.03, 0.44), 0.05, legMat));
     }
   } else if (kneeling) {
-    g.add(limb(V3(-0.12, 0.36, 0), V3(-0.14, 0.04, 0.34), 0.075, legMat));
-    g.add(limb(V3(0.12, 0.36, 0), V3(0.16, 0.05, -0.30), 0.075, legMat));
+    g.add(limb(V3(-0.095, 0.36, 0), V3(-0.11, 0.04, 0.34), 0.058, legMat));
+    g.add(limb(V3(0.095, 0.36, 0), V3(0.13, 0.05, -0.30), 0.058, legMat));
   } else {
-    for (const side of [-1, 1]) {
-      g.add(limb(V3(side * 0.11, 0.48, 0), V3(side * 0.13, 0.03, 0.02), 0.075, legMat));
+    for (const side of [-1, 1]) { // two separate pant legs
+      g.add(limb(V3(side * 0.09, 0.48, 0), V3(side * 0.105, 0.03, 0.02), 0.058, legMat));
     }
   }
   return g;
@@ -774,7 +786,7 @@ function refereeAndBench() {
     }
   });
   const ref = figure({ shirt: '#F5F5F5', armR: V3(0.38, 1.72, 0.10), hat: '#1B2432' });
-  ref.traverse((o) => { if (o.isMesh && o.geometry.type === 'CapsuleGeometry' && stripeTex) o.material = std('#FFFFFF', 0.65, { map: stripeTex }); });
+  ref.traverse((o) => { if (o.isMesh && o.name === 'figure-torso' && stripeTex) o.material = std('#FFFFFF', 0.65, { map: stripeTex }); });
   ref.position.set(34.6, 0, -3.95); ref.name = 'referee';
   g.add(ref, aoBlob(34.6, -3.95, 0.42, 0.42));
   const whistle = glowSprite('#FFD95E', 0.35, 0.5);
@@ -903,7 +915,7 @@ function hallArchitecture(hallId) {
         ctx.beginPath(); ctx.moveTo(x - 15, base); ctx.lineTo(x + 15, base); ctx.lineTo(x, base - hh);
         ctx.closePath(); ctx.fill();
       }
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(0, h * 0.55, w, 26);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, h * 0.55, w, 14);
     });
     const frameMat = std('#5A3A22', 0.8);
     for (const x of [21, 27, 33, 39, 44]) {
@@ -1007,7 +1019,7 @@ function atmosphere() {
     twinkles.push({ sprite: s, phase: rand() * 20 });
     g.add(s);
   }
-  // Dust motes drifting in the spotlight beams (clear, not haze).
+  // Sparse dust motes in the beams, kept faint: zero haze look.
   const MOTES = 320;
   const pos = new Float32Array(MOTES * 3);
   const moteSeeds = [];
@@ -1019,7 +1031,7 @@ function atmosphere() {
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
-    color: '#FFF3CF', size: 0.045, transparent: true, opacity: 0.75,
+    color: '#FFF3CF', size: 0.032, transparent: true, opacity: 0.22,
     depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   motes.name = 'dust-motes';
@@ -1054,11 +1066,17 @@ function buildArenaDetail(hallId, score) {
   fg.add(fgBroom, box(0.42, 0.11, 0.16, std('#39424F', 0.6), 37.58, 0.06, 4.33));
   g.add(fg);
   // Warm/cool rim accents (no shadows; the scene keeps its single shadow light).
-  const warm = new THREE.PointLight('#FFB36B', 20, 34, 1.8);
+  const warm = new THREE.PointLight('#FFB36B', 26, 36, 1.8);
   warm.position.set(38, 5.5, -5.5); warm.name = 'warm-rim';
-  const cool = new THREE.PointLight('#8FC7FF', 15, 34, 1.8);
+  const cool = new THREE.PointLight('#8FC7FF', 20, 36, 1.8);
   cool.position.set(26, 5.5, 3.5); cool.name = 'cool-rim';
-  g.add(warm, cool);
+  // FIX6 PART5 bright fill: raised ambient + hemisphere so every hall
+  // (Huế included) stays sunlit/lantern-lit with zero muddy haze.
+  const ambient = new THREE.AmbientLight('#FFF4E0', 0.38);
+  ambient.name = 'bright-ambient';
+  const hemi = new THREE.HemisphereLight('#EAF6FF', '#FFE0B8', 0.5);
+  hemi.name = 'bright-hemisphere';
+  g.add(warm, cool, ambient, hemi);
 
   g.userData.propTypes = [...ARENA_PROP_TYPES];
   g.userData.parts = { crowd, led, truss, banners, cams, zam, atmo };

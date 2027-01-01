@@ -1,4 +1,8 @@
-/** Four hall atmospheres: curved canvas-painted backdrops (Đà Lạt pines and mist, Hà Nội red pillars and tiled roofs, Huế indigo night with glowing lantern strings, Hội An/Cửu Long sunset over a river band) plus matching sky, fog and light colours that keep the ice bright. */
+/** Five bright hall landmarks (FIX6 PART5): monumental 3D Đà Lạt chalet
+ * + pine ridges, Hà Nội Khuê Văn Các red pavilion, Huế golden citadel
+ * gate, Hội An lantern shophouse / Cửu Long lotus pavilion, framing the
+ * house from the far boards and the house end wall. Sunlit skies, raised
+ * hemisphere/sun, NO fog, NO mist, NO haze in any hall; ice stays crisp. */
 import * as THREE from '../vendor/three.module.min.js';
 import { buildArenaDetail, updateArenaDetail, setArenaCelebration, ARENA_PROP_TYPES } from './arena-detail-props-lights-crowd-faces.js';
 
@@ -6,9 +10,9 @@ export { HALL_ATMOSPHERES, buildHallAtmosphere, applyHallAtmosphere, updateArena
 
 /**
  * Per-hall atmosphere table. `sky` is the scene background colour, `skyTop` /
- * `skyBottom` paint the backdrop gradient, `fog` (when present) is a gentle
- * distance fog, and `hemisphere` / `sun` drive the arena lights. Intensities
- * stay high in every hall, including Huế at night, so the ice never goes muddy.
+ * `skyBottom` paint the backdrop gradient, and `hemisphere` / `sun` drive
+ * the arena lights. FIX6 PART5: `fog` is null in every hall (zero haze)
+ * and intensities stay high, Huế included, so the ice never goes muddy.
  */
 const HALL_ATMOSPHERES = Object.freeze({
   'da-lat': Object.freeze({
@@ -17,10 +21,10 @@ const HALL_ATMOSPHERES = Object.freeze({
     sky: '#BFE3F2',
     skyTop: '#BFE3F2',
     skyBottom: '#EDF7EC',
-    fog: Object.freeze({ color: '#DCEFEA', near: 55, far: 130 }),
-    hemisphere: Object.freeze({ sky: '#EAF6FF', ground: '#B9CBA8', intensity: 1.0 }),
-    sun: Object.freeze({ color: '#FFF6E0', intensity: 2.2 }),
-    accent: '#2E6B4F', iceTint: '#DCEFF5',
+    fog: null,
+    hemisphere: Object.freeze({ sky: '#EAF6FF', ground: '#B9CBA8', intensity: 1.15 }),
+    sun: Object.freeze({ color: '#FFF6E0', intensity: 2.4 }),
+    accent: '#2E6B4F', iceTint: '#EEF6FC',
   }),
   'ha-noi': Object.freeze({
     id: 'ha-noi',
@@ -28,21 +32,21 @@ const HALL_ATMOSPHERES = Object.freeze({
     sky: '#FFD9A0',
     skyTop: '#FFD9A0',
     skyBottom: '#FFF1D4',
-    fog: Object.freeze({ color: '#FFE4B8', near: 60, far: 140 }),
-    hemisphere: Object.freeze({ sky: '#FFF0D6', ground: '#C89B6A', intensity: 1.0 }),
-    sun: Object.freeze({ color: '#FFE3B0', intensity: 2.3 }),
-    accent: '#A51F16', iceTint: '#F5EAD8',
+    fog: null,
+    hemisphere: Object.freeze({ sky: '#FFF0D6', ground: '#C89B6A', intensity: 1.15 }),
+    sun: Object.freeze({ color: '#FFE3B0', intensity: 2.5 }),
+    accent: '#A51F16', iceTint: '#EEF6FC',
   }),
   hue: Object.freeze({
     id: 'hue',
     name: 'Huế Imperial Rink',
-    sky: '#2B2F6B',
-    skyTop: '#23265C',
-    skyBottom: '#4A3A7A',
-    fog: Object.freeze({ color: '#34386E', near: 65, far: 150 }),
-    hemisphere: Object.freeze({ sky: '#B9C4FF', ground: '#5A4A6B', intensity: 0.85 }),
-    sun: Object.freeze({ color: '#FFD9A8', intensity: 1.7 }),
-    accent: '#FFC94A', iceTint: '#D8DCF2',
+    sky: '#FFD9A8',
+    skyTop: '#FFE9C4',
+    skyBottom: '#FFF6E0',
+    fog: null,
+    hemisphere: Object.freeze({ sky: '#FFF0D6', ground: '#D9B98A', intensity: 1.15 }),
+    sun: Object.freeze({ color: '#FFDF9E', intensity: 2.5 }),
+    accent: '#D4A238', iceTint: '#EEF6FC',
   }),
   'cuu-long': Object.freeze({
     id: 'cuu-long',
@@ -50,10 +54,10 @@ const HALL_ATMOSPHERES = Object.freeze({
     sky: '#FFB36B',
     skyTop: '#FFB36B',
     skyBottom: '#FFE3B3',
-    fog: Object.freeze({ color: '#FFD9A3', near: 60, far: 140 }),
-    hemisphere: Object.freeze({ sky: '#FFE8C4', ground: '#B98A5A', intensity: 1.0 }),
-    sun: Object.freeze({ color: '#FFCE8A', intensity: 2.2 }),
-    accent: '#E8B33C', iceTint: '#F7E3C2',
+    fog: null,
+    hemisphere: Object.freeze({ sky: '#FFE8C4', ground: '#B98A5A', intensity: 1.15 }),
+    sun: Object.freeze({ color: '#FFCE8A', intensity: 2.4 }),
+    accent: '#E8B33C', iceTint: '#EEF6FC',
   }),
 });
 
@@ -147,7 +151,7 @@ function paintDaLat(ctx, w, h) {
   ctx.fillStyle = sun;
   ctx.fillRect(0, 0, w, h);
   // Rolling pine hills, far then near.
-  for (const [base, amp, colour] of [[0.72, 0.1, '#8FBF9F'], [0.86, 0.08, '#4E8A66']]) {
+  for (const [base, amp, colour] of [[0.72, 0.1, '#245943'], [0.86, 0.08, '#1A4233']]) {
     ctx.fillStyle = colour;
     ctx.beginPath();
     ctx.moveTo(0, h);
@@ -159,17 +163,9 @@ function paintDaLat(ctx, w, h) {
     ctx.fill();
   }
   // Pine silhouettes: a pale far row, a dark near row.
-  for (let i = 0; i < 46; i++) pine(ctx, rand() * w, h * (0.8 + rand() * 0.06), h * (0.16 + rand() * 0.14), 'rgba(70,130,95,0.75)');
-  for (let i = 0; i < 34; i++) pine(ctx, rand() * w, h * (0.97 + rand() * 0.03), h * (0.3 + rand() * 0.24), '#24513B');
-  // Pale mist bands, alpha never above 0.25.
-  for (const [y, alpha] of [[0.62, 0.22], [0.78, 0.25], [0.9, 0.18]]) {
-    const mist = ctx.createLinearGradient(0, h * (y - 0.07), 0, h * (y + 0.07));
-    mist.addColorStop(0, 'rgba(255,255,255,0)');
-    mist.addColorStop(0.5, `rgba(255,255,255,${alpha})`);
-    mist.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, h * (y - 0.07), w, h * 0.14);
-  }
+  for (let i = 0; i < 46; i++) pine(ctx, rand() * w, h * (0.8 + rand() * 0.06), h * (0.16 + rand() * 0.14), '#245943');
+  for (let i = 0; i < 34; i++) pine(ctx, rand() * w, h * (0.97 + rand() * 0.03), h * (0.3 + rand() * 0.24), '#1A4233');
+  // FIX6 PART5: no mist bands — crisp sunlit mountain morning.
 }
 
 function tiledRoof(ctx, cx, topY, width, rise, colour) {
@@ -226,46 +222,42 @@ function paintHaNoi(ctx, w, h) {
 
 function paintHue(ctx, w, h) {
   const rand = seeded(20270113);
-  // Stars.
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  for (let i = 0; i < 150; i++) {
-    const r = rand() < 0.12 ? 1.8 : 1;
-    ctx.beginPath();
-    ctx.arc(rand() * w, rand() * h * 0.55, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Moon with halo.
-  const moon = ctx.createRadialGradient(w * 0.82, h * 0.18, 6, w * 0.82, h * 0.18, h * 0.4);
-  moon.addColorStop(0, 'rgba(255,244,205,0.9)');
-  moon.addColorStop(0.25, 'rgba(255,244,205,0.35)');
-  moon.addColorStop(1, 'rgba(255,244,205,0)');
-  ctx.fillStyle = moon;
+  // Bright imperial morning sun (FIX6 PART5: no indigo night, no haze).
+  const sun = ctx.createRadialGradient(w * 0.82, h * 0.2, 6, w * 0.82, h * 0.2, h * 0.45);
+  sun.addColorStop(0, 'rgba(255,244,205,0.95)');
+  sun.addColorStop(0.3, 'rgba(255,217,140,0.45)');
+  sun.addColorStop(1, 'rgba(255,217,140,0)');
+  ctx.fillStyle = sun;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#FFF3CF';
   ctx.beginPath();
-  ctx.arc(w * 0.82, h * 0.18, h * 0.055, 0, Math.PI * 2);
+  ctx.arc(w * 0.82, h * 0.2, h * 0.06, 0, Math.PI * 2);
   ctx.fill();
-  // Imperial roofline silhouettes, deep indigo on indigo.
+  // Golden-ochre citadel walls with imperial red roofs.
   let x = -30;
   while (x < w + 30) {
     const bw = 150 + rand() * 130;
-    const wallTop = h * (0.66 + rand() * 0.1);
-    ctx.fillStyle = '#1D1F4A';
+    const wallTop = h * (0.62 + rand() * 0.1);
+    ctx.fillStyle = '#D4A238';
     ctx.fillRect(x, wallTop, bw, h - wallTop);
-    tiledRoof(ctx, x + bw / 2, wallTop - h * 0.17, bw * 1.22, h * 0.17, '#17193F');
-    // Warm lit windows.
-    ctx.fillStyle = 'rgba(255,201,74,0.9)';
-    for (let wx = x + 16; wx < x + bw - 16; wx += 34) {
-      if (rand() < 0.75) ctx.fillRect(wx, wallTop + 18 + rand() * 30, 12, 17);
+    tiledRoof(ctx, x + bw / 2, wallTop - h * 0.18, bw * 1.22, h * 0.18, '#8C1D18');
+    // Three arched portals per gate block.
+    ctx.fillStyle = '#5C140F';
+    for (let a = 0; a < 3; a++) {
+      const ax = x + bw * (0.25 + a * 0.25);
+      ctx.beginPath();
+      ctx.arc(ax, wallTop + h * 0.16, bw * 0.07, Math.PI, 0);
+      ctx.rect(ax - bw * 0.07, wallTop + h * 0.16, bw * 0.14, h);
+      ctx.fill();
+    }
+    // Festive pennant dots along the eaves.
+    for (let px = x + 12; px < x + bw - 8; px += 26) {
+      ctx.fillStyle = ['#FF4B3E', '#FFC94A', '#1FA88B'][Math.floor(rand() * 3)];
+      ctx.beginPath();
+      ctx.moveTo(px, wallTop - 4); ctx.lineTo(px + 12, wallTop - 4);
+      ctx.lineTo(px + 6, wallTop + 12); ctx.closePath(); ctx.fill();
     }
     x += bw + 10;
-  }
-  // Painted lantern dots low over the roofline (3D strings carry the glow).
-  for (let i = 0; i < 60; i++) {
-    ctx.fillStyle = i % 2 ? '#FFC94A' : '#FF4B3E';
-    ctx.beginPath();
-    ctx.arc((i + 0.5) * (w / 60), h * (0.6 + Math.sin(i * 1.7) * 0.03), 3.2, 0, Math.PI * 2);
-    ctx.fill();
   }
 }
 
@@ -341,6 +333,7 @@ function lanternGlowTexture() {
 // ------------------------------------------------------------------ lanterns
 const LANTERN_RED = '#FF4B3E';
 const LANTERN_GOLD = '#FFC94A';
+const LANTERN_TEAL = '#1FA88B';
 const lanternGeo = new THREE.SphereGeometry(1, 12, 10);
 const lanternMats = {
   [LANTERN_RED]: new THREE.MeshStandardMaterial({
@@ -348,6 +341,9 @@ const lanternMats = {
   }),
   [LANTERN_GOLD]: new THREE.MeshStandardMaterial({
     color: LANTERN_GOLD, emissive: LANTERN_GOLD, emissiveIntensity: 1.6, roughness: 0.5,
+  }),
+  [LANTERN_TEAL]: new THREE.MeshStandardMaterial({
+    color: LANTERN_TEAL, emissive: LANTERN_TEAL, emissiveIntensity: 1.4, roughness: 0.5,
   }),
 };
 
@@ -373,7 +369,7 @@ function lanternString(from, to, count, radius) {
   g.add(wire);
   for (let i = 0; i < count; i++) {
     const t = (i + 0.5) / count;
-    const colour = i % 2 ? LANTERN_GOLD : LANTERN_RED;
+    const colour = [LANTERN_RED, LANTERN_GOLD, LANTERN_TEAL][i % 3];
     const x = from.x + (to.x - from.x) * t;
     const y = from.y + (to.y - from.y) * t - Math.sin(t * Math.PI) * sag - radius * 1.15;
     const z = from.z + (to.z - from.z) * t;
@@ -421,36 +417,10 @@ function buildLanterns(radius) {
 
 // ------------------------------------------------------------------ extras
 function buildDaLatMist() {
+  // FIX6 PART5: mist sheets removed (zero haze). Kept as an empty
+  // group so existing wiring/callers stay valid.
   const g = new THREE.Group();
-  g.name = 'da-lat-mist';
-  const tex = canvasTexture(256, 64, (ctx, w, h) => {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(255,255,255,0)');
-    grad.addColorStop(0.5, 'rgba(255,255,255,0.85)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-  });
-  // Mist sheets across the far end and in front of the backdrop, alpha <= 0.25.
-  const sheets = [
-    { w: 14, h: 2.6, pos: [40.5, 1.5, 0], rotY: Math.PI / 2, alpha: 0.22 },
-    { w: 44, h: 3.2, pos: [20, 2.2, -7.6], rotY: 0, alpha: 0.25 },
-    { w: 44, h: 2.2, pos: [20, 4.4, -8.2], rotY: 0, alpha: 0.16 },
-  ];
-  for (const s of sheets) {
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(s.w, s.h),
-      new THREE.MeshBasicMaterial({
-        color: '#FFFFFF', ...(tex ? { map: tex } : {}),
-        transparent: true, opacity: s.alpha, depthWrite: false, fog: false,
-        side: THREE.DoubleSide,
-      }),
-    );
-    mesh.position.set(...s.pos);
-    mesh.rotation.y = s.rotY;
-    mesh.name = 'mist-band';
-    g.add(mesh);
-  }
+  g.name = 'da-lat-clear-air';
   return g;
 }
 
@@ -593,7 +563,7 @@ function buildHallFacade(hall) {
     g.add(bulb);
   }
   if (hall.id === 'da-lat') {
-    // Big windows with pine hills + mist, wooden truss top beam.
+    // Big windows with pine hills, wooden truss top beam.
     const frame = stdMat('#5A3A22', 0.8);
     const glassTex = canvasTexture(256, 320, (ctx, w, h) => {
       const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -603,8 +573,7 @@ function buildHallFacade(hall) {
       ctx.beginPath(); ctx.moveTo(0, h);
       for (let x = 0; x <= w; x += 16) ctx.lineTo(x, h * 0.68 - Math.sin(x * 0.05) * 20);
       ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
-      for (let i = 0; i < 12; i++) pine(ctx, 16 + i * 20, h * 0.94, 90 + (i % 4) * 18, '#24513B');
-      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(0, h * 0.5, w, 24);
+      for (let i = 0; i < 12; i++) pine(ctx, 16 + i * 20, h * 0.94, 90 + (i % 4) * 18, '#1A4233');
     });
     for (const x of [21, 27, 33, 39, 44]) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.9),
@@ -647,12 +616,12 @@ function buildHallFacade(hall) {
     g.add(boxMesh(31, 0.4, 0.5, red, 31, 3.18, -6.7, 'pavilion-beam'));
     g.add(buildLanterns(0.17));
   } else if (hall.id === 'hue') {
-    // Citadel gate silhouette + glowing silk lantern rows + warm pools.
-    const dark = stdMat('#1D1F4A', 0.8);
+    // Golden citadel gate + glowing silk lantern rows + warm pools.
+    const dark = stdMat('#D4A238', 0.7);
     g.add(boxMesh(2.2, 2.6, 0.5, dark, 33.2, 1.3, -6.75, 'citadel-gate'));
     g.add(boxMesh(2.2, 2.6, 0.5, dark, 38.8, 1.3, -6.75, 'citadel-gate'));
     g.add(boxMesh(7.8, 0.9, 0.5, dark, 36, 2.95, -6.75, 'citadel-gate-top'));
-    const roof = boxMesh(8.6, 0.16, 1.3, stdMat('#17193F', 0.85), 36, 3.55, -6.6, 'citadel-roof');
+    const roof = boxMesh(8.6, 0.16, 1.3, stdMat('#8C1D18', 0.7), 36, 3.55, -6.6, 'citadel-roof');
     roof.rotation.x = 0.3;
     g.add(roof);
     const cols = ['#FF4B3E', '#FFC94A', '#E84393', '#3EE6C4'];
@@ -818,7 +787,7 @@ function buildTrussConesFix2(hall) {
       lamp.position.set(x, 3.9, z); lamp.name = 'spotlight';
       g.add(lamp);
       const cone = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.9, 24, 1, true),
-        new THREE.MeshBasicMaterial({ color: '#FFDF9E', transparent: true, opacity: 0.07,
+        new THREE.MeshBasicMaterial({ color: '#FFDF9E', transparent: true, opacity: 0.03,
           blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
       cone.position.set(x, 1.95, z * 0.7);
       cone.renderOrder = 3;
@@ -826,6 +795,178 @@ function buildTrussConesFix2(hall) {
       g.add(cone);
     }
   }
+  return g;
+}
+
+
+// ------------------------------------------------- FIX6 PART5 landmarks
+// Monumental hall landmark in local XY (width along +x, front = +z),
+// built once per placement: side placement (z=-8.2, x=36 house centre,
+// behind the far boards/stands) frames broadcast/cover; end placement
+// (x=44.9, rotated to face -x down the sheet) frames aim/replay/cup.
+// Height 7-9 m so it fills the upper 18-25% of frame, never the ice.
+function roofTier(g, w, y, mat, trim) {
+  const slab = boxMesh(w, 0.16, 1.15, mat, 0, y, 0, 'landmark-roof');
+  slab.rotation.x = 0.30;
+  g.add(slab);
+  g.add(boxMesh(w * 0.72, 0.18, 0.34, trim, 0, y + 0.34, -0.18, 'landmark-ridge'));
+  for (const side of [-1, 1]) { // upturned eave tips
+    const tip = boxMesh(0.85, 0.13, 0.9, mat, side * (w / 2 + 0.18), y + 0.22, 0.05, 'landmark-eave-tip');
+    tip.rotation.z = side * 0.55;
+    tip.rotation.x = 0.30;
+    g.add(tip);
+  }
+}
+function archPortal(g, x, w, h, mat, frame, yOff = 0) {
+  g.add(boxMesh(w + 0.22, h + 0.2, 0.14, frame, x, yOff + h / 2, 0.34, 'landmark-portal-frame'));
+  g.add(boxMesh(w, h, 0.16, mat, x, yOff + h / 2, 0.38, 'landmark-portal'));
+  const arch = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, 0.16, 18, 1, false, 0, Math.PI), mat);
+  arch.rotation.x = Math.PI / 2;
+  arch.rotation.z = Math.PI / 2;
+  arch.position.set(x, yOff + h, 0.38);
+  arch.name = 'landmark-portal-arch';
+  g.add(arch);
+}
+function buildLandmark(hall) {
+  const g = new THREE.Group();
+  g.name = `landmark-${hall.id}`;
+  const gold = stdMat('#E8B33C', 0.4, { metalness: 0.35, emissive: '#7A5510', emissiveIntensity: 0.22 });
+  const cream = stdMat('#FFF1D4', 0.75);
+  const timber = stdMat('#6E4A2F', 0.8);
+  if (hall.id === 'da-lat') {
+    // Layered emerald pine ridges flanking a cream/terracotta chalet.
+    for (const [x, hgt, col] of [[-5.9, 7.2, '#245943'], [-4.7, 5.9, '#1A4233'],
+      [4.8, 6.3, '#245943'], [6.0, 7.5, '#1A4233'], [-3.6, 4.8, '#245943'], [3.7, 5.0, '#1A4233']]) {
+      const pineCone = new THREE.Mesh(new THREE.ConeGeometry(hgt * 0.19, hgt, 10), stdMat(col, 0.85));
+      pineCone.position.set(x, hgt / 2, -0.55);
+      pineCone.scale.z = 0.55; // flattened ridge silhouette, clear of stands/backdrop
+      pineCone.name = 'landmark-pine-ridge';
+      g.add(pineCone);
+    }
+    g.add(boxMesh(6.6, 3.6, 0.7, cream, 0, 1.8, 0, 'landmark-chalet'));
+    for (const x of [-3.1, -1.55, 0, 1.55, 3.1]) g.add(boxMesh(0.22, 3.6, 0.12, timber, x, 1.8, 0.4));
+    g.add(boxMesh(6.6, 0.24, 0.12, timber, 0, 3.45, 0.4));
+    for (const x of [-2.3, 0, 2.3]) { // lit windows + pine-cone sconces
+      g.add(boxMesh(1.05, 1.5, 0.1, stdMat('#FFD95E', 0.4, { emissive: '#FFB84A', emissiveIntensity: 0.85 }), x, 1.9, 0.42, 'landmark-window'));
+      const sconce = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8),
+        stdMat('#FFC94A', 0.45, { emissive: '#FF9E2C', emissiveIntensity: 1.5 }));
+      sconce.scale.y = 1.35;
+      sconce.position.set(x + 0.85, 2.9, 0.55);
+      sconce.name = 'landmark-pinecone-sconce';
+      g.add(sconce);
+    }
+    // Steep terracotta gable: two slabs to a gold ridge.
+    for (const side of [-1, 1]) {
+      const slab = boxMesh(4.35, 0.18, 1.25, stdMat('#B85C38', 0.75), side * 1.72, 4.85, 0, 'landmark-gable');
+      slab.rotation.z = side * -0.72;
+      slab.rotation.x = 0.18;
+      g.add(slab);
+    }
+    g.add(boxMesh(0.34, 0.3, 0.5, gold, 0, 6.15, -0.1, 'landmark-ridge'));
+    const gable = new THREE.Mesh(new THREE.ConeGeometry(1.9, 2.1, 4), cream);
+    gable.rotation.y = Math.PI / 4;
+    gable.scale.set(1.5, 1, 0.22);
+    gable.position.set(0, 4.55, -0.1);
+    gable.name = 'landmark-gable-face';
+    g.add(gable);
+  } else if (hall.id === 'ha-noi') {
+    // Khuê Văn Các: crimson pillars, cream chamber, round gold window,
+    // two-tier curved tile roof, lotus banners, courtyard arches.
+    const red = stdMat('#A51F16', 0.45);
+    for (const x of [-5.6, 5.6]) { // flanking courtyard arches
+      g.add(boxMesh(2.6, 2.9, 0.6, cream, x, 1.45, -0.2, 'landmark-courtyard'));
+      archPortal(g, x, 1.15, 2.0, stdMat('#5C140F', 0.8), gold);
+      roofTier(g, 3.1, 3.25, stdMat('#6E4A38', 0.8), red);
+      const banner = boxMesh(0.62, 2.3, 0.08, stdMat('#C81E3A', 0.6, { emissive: '#7A0E22', emissiveIntensity: 0.35 }), x * 0.72, 2.5, 0.45, 'landmark-lotus-banner');
+      g.add(banner);
+      const lotus = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 8), gold);
+      lotus.position.set(x * 0.72, 3.95, 0.45);
+      lotus.name = 'landmark-lotus';
+      g.add(lotus);
+    }
+    for (const x of [-2.7, -0.9, 0.9, 2.7]) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.34, 3.6, 14), red);
+      pillar.position.set(x, 1.8, 0.25);
+      pillar.name = 'landmark-red-pillar';
+      g.add(pillar);
+      g.add(boxMesh(0.85, 0.3, 0.85, gold, x, 3.72, 0.25));
+    }
+    g.add(boxMesh(7.0, 0.42, 0.7, red, 0, 3.95, 0.1, 'landmark-beam'));
+    g.add(boxMesh(5.4, 1.9, 0.65, cream, 0, 5.05, 0, 'landmark-chamber'));
+    const winRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.11, 10, 28), gold);
+    winRing.position.set(0, 5.15, 0.42);
+    winRing.name = 'landmark-round-window';
+    g.add(winRing);
+    const winGlass = new THREE.Mesh(new THREE.CircleGeometry(0.58, 28),
+      stdMat('#FFE9A8', 0.35, { emissive: '#FFC94A', emissiveIntensity: 0.9 }));
+    winGlass.position.set(0, 5.15, 0.40);
+    g.add(winGlass);
+    roofTier(g, 7.6, 6.25, stdMat('#5C3D2E', 0.8), gold);
+    g.add(boxMesh(3.6, 0.85, 0.55, red, 0, 6.95, -0.1, 'landmark-upper-chamber'));
+    roofTier(g, 4.6, 7.65, stdMat('#5C3D2E', 0.8), gold);
+  } else if (hall.id === 'hue') {
+    // Imperial Citadel Gate: golden-ochre wall, three arched portals,
+    // curved imperial roof ridges, silk pennant streamers.
+    const ochre = stdMat('#D4A238', 0.7);
+    const deepRed = stdMat('#8C1D18', 0.6);
+    g.add(boxMesh(11.5, 4.3, 0.75, ochre, 0, 2.15, 0, 'landmark-citadel-wall'));
+    g.add(boxMesh(11.5, 0.4, 0.85, deepRed, 0, 4.45, 0, 'landmark-citadel-band'));
+    archPortal(g, 0, 1.9, 3.1, stdMat('#5C140F', 0.8), gold);
+    archPortal(g, -3.6, 1.35, 2.5, stdMat('#5C140F', 0.8), gold);
+    archPortal(g, 3.6, 1.35, 2.5, stdMat('#5C140F', 0.8), gold);
+    for (const x of [-5.2, -1.8, 1.8, 5.2]) g.add(boxMesh(0.34, 4.3, 0.14, deepRed, x, 2.15, 0.42));
+    g.add(boxMesh(5.2, 1.5, 0.65, ochre, 0, 5.35, -0.05, 'landmark-citadel-tower'));
+    archPortal(g, 0, 1.0, 1.05, stdMat('#5C140F', 0.8), gold, 4.62);
+    roofTier(g, 12.4, 4.95, deepRed, gold);
+    roofTier(g, 6.4, 6.45, deepRed, gold);
+    // Pennant streamers from tower to wall ends.
+    const pennantCols = ['#FF4B3E', '#FFC94A', '#1FA88B', '#E84393'];
+    for (const side of [-1, 1]) {
+      g.add(limbMesh(new THREE.Vector3(0, 6.3, 0.5), new THREE.Vector3(side * 5.7, 4.7, 0.5), 0.022, timber));
+      for (let i = 1; i <= 7; i++) {
+        const t = i / 8;
+        const flag = boxMesh(0.34, 0.5, 0.04,
+          stdMat(pennantCols[i % 4], 0.6, { emissive: pennantCols[i % 4], emissiveIntensity: 0.3 }),
+          side * 5.7 * t, 6.3 - 1.6 * t - 0.28, 0.5, 'landmark-pennant');
+        flag.rotation.z = side * 0.28;
+        g.add(flag);
+      }
+    }
+  } else {
+    // Hội An lantern shophouse + Cửu Long lotus river pavilion:
+    // yellow-ochre colonnade, balcony, tiled roof, silk lantern
+    // canopy (red/gold/teal), carved lotus truss on the ridge.
+    const wall = stdMat('#E8B33C', 0.75);
+    g.add(boxMesh(11.0, 4.0, 0.7, wall, 0, 2.0, -0.15, 'landmark-shophouse'));
+    for (let x = -5; x <= 5; x += 1.67) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 3.4, 12), timber);
+      col.position.set(x, 1.7, 0.45);
+      col.name = 'landmark-colonnade';
+      g.add(col);
+      g.add(boxMesh(0.5, 0.22, 0.5, gold, x, 3.5, 0.45));
+    }
+    g.add(boxMesh(11.0, 0.16, 1.0, timber, 0, 2.55, 0.45, 'landmark-balcony'));
+    for (let x = -5.2; x <= 5.2; x += 0.52) g.add(boxMesh(0.06, 0.55, 0.06, timber, x, 2.9, 0.9));
+    g.add(boxMesh(11.0, 0.1, 0.1, timber, 0, 3.2, 0.9, 'landmark-balcony-rail'));
+    for (const x of [-3.3, 0, 3.3]) {
+      g.add(boxMesh(1.5, 1.9, 0.1, stdMat('#FFD95E', 0.4, { emissive: '#FFB84A', emissiveIntensity: 0.9 }), x, 1.55, 0.28, 'landmark-lit-door'));
+    }
+    roofTier(g, 12.0, 4.45, stdMat('#7A4A30', 0.8), gold);
+    // Lotus truss: gold petals fanning from the ridge centre.
+    for (let i = -2; i <= 2; i++) {
+      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.30, 1.15, 8),
+        i % 2 ? gold : stdMat('#F7A8C4', 0.6, { emissive: '#E84393', emissiveIntensity: 0.25 }));
+      petal.position.set(i * 0.52, 5.45, -0.1);
+      petal.rotation.z = -i * 0.42;
+      petal.name = 'landmark-lotus-truss';
+      g.add(petal);
+    }
+    // Lantern canopy strings across the front (warm reflections below).
+    g.add(lanternString(new THREE.Vector3(-5.6, 4.15, 1.15), new THREE.Vector3(0, 4.15, 1.15), 6, 0.20));
+    g.add(lanternString(new THREE.Vector3(0, 4.15, 1.15), new THREE.Vector3(5.6, 4.15, 1.15), 6, 0.20));
+    g.add(lanternString(new THREE.Vector3(-5.6, 3.35, 1.3), new THREE.Vector3(5.6, 3.35, 1.3), 9, 0.16));
+  }
+  g.userData.landmark = hall.id;
   return g;
 }
 
@@ -841,6 +982,17 @@ function buildHallAtmosphere(hallId, score) {
   const facade = buildHallFacade(hall);
   const led = buildLedBoards();
   g.add(facade, led, buildTetDecorFix2(hall), buildTrussConesFix2(hall));
+  // FIX6 PART5 monumental landmarks: side (behind far boards/stands,
+  // z=-8.2) + house end wall (x=44.9 facing down-sheet), bright and
+  // clear of the ice in every camera rig.
+  const landmarkSide = buildLandmark(hall);
+  landmarkSide.position.set(36, 0, -8.2);
+  const landmarkEnd = buildLandmark(hall);
+  landmarkEnd.position.set(44.9, 0, 0);
+  landmarkEnd.rotation.y = -Math.PI / 2;
+  landmarkEnd.scale.setScalar(0.84);
+  g.add(landmarkSide, landmarkEnd);
+  g.userData.landmarks = [landmarkSide, landmarkEnd];
   g.userData.ledTextures = led.userData.textures;
   g.userData.ledBoard = { heightM: 0.5, text: LED_TEXT.trim() };
   // B2 crowd + B3 arena detail (faces, truss/spots, LED, jumbotron, props).
@@ -856,16 +1008,18 @@ function buildHallAtmosphere(hallId, score) {
   g.add(detail);
   g.userData.arenaDetail = detail;
   g.userData.propTypes = [...detail.userData.propTypes,
-    'led-board-0.5m', `hall-facade-${hall.id}`, 'tet-peach-blossom',
+    'led-board-0.5m', `hall-facade-${hall.id}`, `landmark-${hall.id}`,
+    'bright-no-haze', 'tet-peach-blossom',
     'tet-kumquat', 'tet-couplet', 'vietnam-flag', 'truss-light-cones',
-    hall.id === 'da-lat' ? 'pine-window-mist'
+    hall.id === 'da-lat' ? 'pine-window-clear'
       : hall.id === 'ha-noi' ? 'dragon-pillar-eave'
       : hall.id === 'hue' ? 'citadel-lantern-rows' : 'yellow-balcony-river'];
   return g;
 }
 
 /**
- * Apply a hall's sky, fog and light colours to the scene. `lights` may be
+ * Apply a hall's sky and light colours to the scene (fog cleared: zero
+ * haze). `lights` may be
  * `{ hemisphere, sun }`, an array of lights, or omitted (lights are then
  * found by traversing the scene). Returns the atmosphere that was applied.
  */

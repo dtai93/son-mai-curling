@@ -9,14 +9,16 @@ export { syncCurlers3D, createCurler3D };
 // sheet direction angle a (direction cos a, sin a in sheet x/y) gets
 // rotation.y = -a. Records report that rotation.y as `yaw`.
 //
-// Figure contract (spec M2), all metres, standing figure:
-//   height 1.75, head sphere r 0.105 (diameter 0.21) centre Y 1.63,
+// Figure contract (FIX6 PART5 slim proportions), all metres:
+//   head diameter H = 0.42 x stoneDiameter D (D = 0.50 nominal visual
+//   stone) = 0.21, head sphere r 0.105 centre Y 1.63, height 1.75,
 //   hair cap + bun + red/gold band, neck r 0.045, jacket shoulder
-//   width 0.40 / chest depth 0.22 / waist 0.34 / hem 0.37 spanning
+//   width 0.38 (outer pads 0.46 = 2.19H <= 2.3H) / chest depth 0.22 /
+//   waist 0.31 (= 1.48H <= 1.9H) / hem 0.34 spanning
 //   Y 0.92..1.47 with gold collar, gold hem stripe and two gold
-//   cloud-swirl decals on the back, upper arm capsule r 0.045 length
+//   cloud-swirl decals on the back, upper arm capsule r 0.046 length
 //   0.28, forearm r 0.040 length 0.26, gold cuff, hand sphere r 0.042
-//   skin #E9B98F, pants TWO legs, each capsule r 0.062 from hip
+//   skin #E9B98F, pants TWO separate legs, each capsule r 0.054 from hip
 //   Y 0.88 to ankle Y 0.08 with a 0.05 gap, colour #1C1A2A, shoes
 //   0.26 x 0.10 x 0.07 black with a gold sole (grey-white slider sole
 //   on the delivery sliding foot), broom handle r 0.014 length 1.40
@@ -32,6 +34,11 @@ const GOLD = 0xe7b53c;
 const PANTS = 0x1c1a2a;
 const SKIN = 0xe9b98f;
 const HAIR = 0x141010;
+// FIX6 PART5 proportion constants (see figure contract above).
+const STONE_DIAMETER = 0.50;
+const HEAD_D = 0.42 * STONE_DIAMETER; // H = 0.21
+const SHOULDER_W = 0.46; // outer pad to outer pad = 2.19H (<= 2.3H)
+const WAIST_W = 0.31; // = 1.48H (<= 1.9H)
 const SWEEP_PERIOD = 0.36; // seconds per sweeping cycle (spec M2)
 const SWEEP_SWING = 0.35; // broom head side-to-side amplitude, metres
 
@@ -146,21 +153,21 @@ function buildTorso(team, cosmetics) {
   const jacket = jacketMaterial(team);
   const gold = accentMaterial(team, cosmetics);
   // Jacket as a lathe: profile radius is half the width (shoulder
-  // 0.40, waist 0.34, hem 0.37), squashed in X to chest depth 0.22.
+  // 0.38, waist WAIST_W 0.31, hem 0.34), squashed in X to depth 0.22.
   // Local origin is the hem (standing Y 0.92), shoulders at local 0.55
   // (standing Y 1.47).
   const profile = [
-    [0.185, 0.0], [0.182, 0.05], [0.17, 0.18], [0.178, 0.32],
-    [0.2, 0.47], [0.196, 0.52], [0.13, 0.55], [0.001, 0.56],
+    [0.17, 0.0], [0.166, 0.05], [WAIST_W / 2, 0.18], [0.164, 0.32],
+    [0.19, 0.47], [0.184, 0.52], [0.125, 0.55], [0.001, 0.56],
   ].map((p) => new THREE.Vector2(p[0], p[1]));
   const body = mesh(group, geometry('jacket', () => new THREE.LatheGeometry(profile, 12)), jacket, 'jacket');
   body.scale.set(0.58, 1, 1);
   // Hips under the hem (standing Y 0.86..0.94), pants colour.
-  const hips = mesh(group, geometry('hips', () => new THREE.SphereGeometry(0.17, 10, 8)), material(PANTS, 0.8), 'hips');
+  const hips = mesh(group, geometry('hips', () => new THREE.SphereGeometry(0.155, 10, 8)), material(PANTS, 0.8), 'hips');
   hips.position.set(0, -0.02, 0);
-  hips.scale.set(0.62, 0.5, 1);
+  hips.scale.set(0.62, 0.5, 0.95);
   // Gold hem stripe, 0.02 tall.
-  const hem = mesh(group, geometry('hem', () => new THREE.CylinderGeometry(0.188, 0.188, 0.02, 12)), gold, 'gold-hem');
+  const hem = mesh(group, geometry('hem', () => new THREE.CylinderGeometry(0.173, 0.173, 0.02, 12)), gold, 'gold-hem');
   hem.position.y = 0.012;
   hem.scale.set(0.58, 1, 1);
   // Gold collar ring at the neck and the neck itself (Y 1.47..1.53).
@@ -170,14 +177,14 @@ function buildTorso(team, cosmetics) {
   collar.scale.set(0.8, 1, 1);
   const neck = mesh(group, geometry('neck', () => new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8)), material(SKIN, 0.55), 'neck');
   neck.position.y = 0.585;
-  // Shoulder pads: clear athlete shoulder line at small size, gold
-  // cap stripe on each pad. Torso-local: shoulders at Y 0.47, Z +-0.20.
+  // Shoulder pads: slim athlete line, outer edge at SHOULDER_W/2 =
+  // 0.23 (2.19H, inside the 2.3H cap), gold cap stripe on each pad.
   for (const side of [-1, 1]) {
-    const pad = mesh(group, geometry('shoulder-pad', () => new THREE.SphereGeometry(0.082, 10, 8)), jacket, 'shoulder-pad');
-    pad.position.set(0, 0.475, side * 0.195);
-    pad.scale.set(0.85, 0.72, 1.05);
-    const stripe = mesh(group, geometry('shoulder-stripe', () => new THREE.TorusGeometry(0.078, 0.012, 6, 14)), gold, 'shoulder-stripe');
-    stripe.position.set(0, 0.475, side * 0.21);
+    const pad = mesh(group, geometry('shoulder-pad', () => new THREE.SphereGeometry(0.065, 10, 8)), jacket, 'shoulder-pad');
+    pad.position.set(0, 0.475, side * 0.165);
+    pad.scale.set(0.85, 0.72, 1.0);
+    const stripe = mesh(group, geometry('shoulder-stripe', () => new THREE.TorusGeometry(0.058, 0.010, 6, 14)), gold, 'shoulder-stripe');
+    stripe.position.set(0, 0.475, side * 0.16);
     stripe.rotation.y = Math.PI / 2;
     stripe.scale.set(1, 0.78, 1);
   }
@@ -187,11 +194,11 @@ function buildTorso(team, cosmetics) {
   chest.rotation.z = -0.06;
   if (team === 'hong' && cosmetics && cosmetics.jacket
     && cosmetics.jacket.pattern === 'double-band') {
-    const band2 = mesh(group, geometry('chest-band2', () => new THREE.BoxGeometry(0.02, 0.05, 0.3)), gold, 'pattern-band');
+    const band2 = mesh(group, geometry('chest-band2', () => new THREE.BoxGeometry(0.02, 0.05, 0.27)), gold, 'pattern-band');
     band2.position.set(0.1, 0.14, 0);
   } else if (team === 'hong' && cosmetics && cosmetics.jacket
     && cosmetics.jacket.pattern === 'band') {
-    const band2 = mesh(group, geometry('chest-band', () => new THREE.BoxGeometry(0.02, 0.07, 0.3)), gold, 'pattern-band');
+    const band2 = mesh(group, geometry('chest-band', () => new THREE.BoxGeometry(0.02, 0.07, 0.27)), gold, 'pattern-band');
     band2.position.set(0.1, 0.18, 0);
   }
   // Two gold cloud-swirl decals on the back (-X face of the jacket).
@@ -206,7 +213,7 @@ function buildTorso(team, cosmetics) {
 function buildHead() {
   const group = new THREE.Group();
   group.name = 'head';
-  mesh(group, geometry('head', () => new THREE.SphereGeometry(0.105, 12, 10)), material(SKIN, 0.55), 'head-sphere');
+  mesh(group, geometry('head', () => new THREE.SphereGeometry(HEAD_D / 2, 12, 10)), material(SKIN, 0.55), 'head-sphere');
   // Hair cap: slightly larger sphere shell over the top and back.
   const cap = mesh(group,
     geometry('hair-cap', () => new THREE.SphereGeometry(0.109, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)),
@@ -229,18 +236,18 @@ function buildArm(team, sideName, cosmetics) {
   const group = new THREE.Group();
   group.name = sideName + 'Arm';
   const jacket = jacketMaterial(team);
-  // Thicker sleeves so arms read at small size (upper r 0.056, fore r 0.049).
-  const upper = capsule(group, 0.056, 0.28, jacket, 'upper-arm');
-  const fore = capsule(group, 0.049, 0.26, jacket, 'forearm');
-  const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.052, 10, 8)), jacket, 'elbow');
-  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.056, 0.056, 0.045, 10)), accentMaterial(team, cosmetics), 'gold-cuff');
+  // Slim sleeves that still read at small size (upper r 0.046, fore r 0.040).
+  const upper = capsule(group, 0.046, 0.28, jacket, 'upper-arm');
+  const fore = capsule(group, 0.040, 0.26, jacket, 'forearm');
+  const elbowPad = mesh(group, geometry('elbow', () => new THREE.SphereGeometry(0.044, 10, 8)), jacket, 'elbow');
+  const cuff = mesh(group, geometry('cuff', () => new THREE.CylinderGeometry(0.047, 0.047, 0.045, 10)), accentMaterial(team, cosmetics), 'gold-cuff');
   cuff.userData.nominal = 0.045;
   // Hand as a group: flattened palm, finger block and thumb, skin tone
   // against the saturated sleeve and gold cuff.
   const hand = new THREE.Group();
   hand.name = 'hand';
   const skin = material(SKIN, 0.5, 0.08);
-  const palm = mesh(hand, geometry('palm', () => new THREE.SphereGeometry(0.052, 10, 8)), skin, 'palm');
+  const palm = mesh(hand, geometry('palm', () => new THREE.SphereGeometry(0.046, 10, 8)), skin, 'palm');
   palm.scale.set(1.15, 0.78, 0.92);
   const fingers = mesh(hand, geometry('fingers', () => new THREE.BoxGeometry(0.055, 0.032, 0.07)), skin, 'fingers');
   fingers.position.set(0.045, -0.008, 0);
@@ -254,15 +261,17 @@ function buildLeg(sideName) {
   const group = new THREE.Group();
   group.name = sideName + 'Leg';
   const pants = material(PANTS, 0.8);
-  const thigh = capsule(group, 0.062, 0.4, pants, 'pant-thigh');
-  const shin = capsule(group, 0.062, 0.4, pants, 'pant-shin');
+  // Two separate slim pant legs (r 0.054, hip centres +-0.087..0.10
+  // in every pose, so a clear gap shows between the legs).
+  const thigh = capsule(group, 0.054, 0.4, pants, 'pant-thigh');
+  const shin = capsule(group, 0.054, 0.4, pants, 'pant-shin');
   // Shoe 0.26 long x 0.10 wide x 0.07 high, gold sole line; the sole
   // material swaps to grey-white on the delivery slider foot.
   const shoe = new THREE.Group();
   shoe.name = 'shoe';
-  const upper = mesh(shoe, geometry('shoe', () => new THREE.BoxGeometry(0.26, 0.055, 0.1)), material(0x111111, 0.8), 'shoe-upper');
+  const upper = mesh(shoe, geometry('shoe', () => new THREE.BoxGeometry(0.26, 0.055, 0.09)), material(0x111111, 0.8), 'shoe-upper');
   upper.position.y = 0.0125;
-  const sole = mesh(shoe, geometry('sole', () => new THREE.BoxGeometry(0.26, 0.015, 0.1)), material(GOLD, 0.55), 'shoe-sole');
+  const sole = mesh(shoe, geometry('sole', () => new THREE.BoxGeometry(0.26, 0.015, 0.09)), material(GOLD, 0.55), 'shoe-sole');
   sole.position.y = -0.0275;
   group.add(shoe);
   return { group, thigh, shin, shoe, sole };
@@ -313,7 +322,7 @@ function createCurler3D(team, role, broomStyleId, cosmetics) {
 // Skeleton for one pose in figure-local metres. Shoulder and head
 // points are derived from the hip pivot, torso pitch (degrees forward
 // from vertical) and shoulder twist, so every pose shares the same
-// 0.40 m shoulder line and 1.63 m standing head centre.
+// 0.38 m shoulder line and 1.63 m standing head centre.
 function skeleton(pose, phaseAngle) {
   if (pose === 'delivery') {
     // Real delivery slide (3D FIX3 item 5), NOT a crouch/squat: hip
@@ -450,8 +459,8 @@ function applyPose(figure, pose, phaseAngle, broomStyleId) {
   const shoulderCentre = skel.hip.clone().addScaledVector(torsoDir, 0.5);
   const shoulderAxis = v(0, 0, 1).applyAxisAngle(torsoDir, THREE.MathUtils.degToRad(skel.twist));
   const shoulders = {
-    left: shoulderCentre.clone().addScaledVector(shoulderAxis, 0.2),
-    right: shoulderCentre.clone().addScaledVector(shoulderAxis, -0.2),
+    left: shoulderCentre.clone().addScaledVector(shoulderAxis, 0.19),
+    right: shoulderCentre.clone().addScaledVector(shoulderAxis, -0.19),
   };
   for (const side of ['left', 'right']) {
     const arm = side === 'left' ? parts.leftArm : parts.rightArm;
@@ -727,8 +736,11 @@ function syncCurlers3D(group, state) {
       // the aim >= 220 px gate projects; depthM is the z span.
       lengthM: Math.round((whole.max.x - whole.min.x) * 10000) / 10000,
       depthM: Math.round((whole.max.z - whole.min.z) * 10000) / 10000,
-      shoulderM: 0.4,
-      headDiameterM: 0.21,
+      shoulderM: SHOULDER_W,
+      waistM: WAIST_W,
+      headDiameterM: HEAD_D,
+      shoulderHeadRatio: Math.round((SHOULDER_W / HEAD_D) * 10000) / 10000,
+      waistHeadRatio: Math.round((WAIST_W / HEAD_D) * 10000) / 10000,
       jacketPattern: spec.team === 'hong' ? cosmetics.jacket.id : null,
       jacketAccent: spec.team === 'hong' ? cosmetics.jacket.accent : null,
       broomHeadId: safeState.broomStyleId || cosmetics.broom.id,
