@@ -1066,6 +1066,39 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(bubbleRect);
   }
 
+  // FIX5 item 5: full-sheet minimap strip, left edge below the ICE
+  // pill (cover) / below the replay left column; never on aim (the
+  // shot wheel owns the left) or cup. 64x300, hack bottom, house top.
+  const showMinimap = !isCup && !isAimDecision
+    && (isCover || isReplay || (!shot && state.delivery));
+  let minimapRect = null;
+  if (showMinimap) {
+    minimapRect = { name: 'sheet-minimap', kind: 'sheet-minimap',
+      x: 8, y: isReplay ? 248 : 148, w: 64, h: 300, opaque: 0.88,
+      label: 'HOUSE / HACK minimap' };
+    uiRects.push(minimapRect);
+    noteBox('main', { ...minimapRect });
+  }
+  // FIX5 item 5: HURRY HARD! while sweeping, near the sweepers over
+  // empty ice: first candidate clear of avoid rects, UI and minimap.
+  const sweepingNow = !isCup && !isAimDecision
+    && (state.sweeping || num(state.sweepHeat, 0) > 0.05);
+  let hurryRect = null;
+  if (sweepingNow) {
+    const a = opts.sweepAnchor || { x: 340, y: 380 };
+    const w = 308; const h = 52;
+    const cands = [
+      { x: Math.round(a.x - 64), y: Math.round(a.y + 202), w, h },
+      { x: 96, y: 560, w, h },
+      { x: Math.round(a.x - 330), y: Math.round(a.y + 150), w, h },
+      { x: Math.round(a.x + 40), y: Math.round(a.y + 190), w, h },
+      { x: 96, y: 470, w, h },
+    ].map((c) => ({ ...c,
+      x: clamp(c.x, 84, 1280 - 8 - w), y: clamp(c.y, 60, 676 - 8 - h) }));
+    hurryRect = { name: 'sweep-call', ...placeClear(cands,
+      avoid.concat(uiRects)), opaque: 0, label: 'HURRY HARD!' };
+  }
+
   // Cover tags on the ice: beside their anchor, leader to the anchor,
   // never over an avoid rect, another UI rect, or the anchor itself.
   const tagRects = [];
@@ -1096,7 +1129,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     const placed = placeClear(candidates.length ? candidates : [{
       x: clamp(Math.round(a.x - w / 2), 8, 1280 - 8 - w),
       y: clamp(Math.round(a.y - h - 48), 60, HUD_LAYOUT.hintBar.y - 8 - h), w, h,
-    }], avoid.concat(uiRects, tagRects));
+    }], avoid.concat(uiRects, tagRects, hurryRect ? [hurryRect] : []));
     const rect = {
       name: `cover-tag-${tag.text.toLowerCase().replace(/[^a-z]+/g, '-')}`,
       ...placed, opaque: 1, label: tag.text, anchor: a,
@@ -1136,6 +1169,14 @@ function drawHud3D(g, state = {}, opts = {}) {
     aimCallDetail: aimDetailRect
       ? { detail: aimDetailRect.label, rect: { x: aimDetailRect.x, y: aimDetailRect.y, w: aimDetailRect.w, h: aimDetailRect.h } }
       : null,
+    minimap: minimapRect ? { rect: { x: minimapRect.x, y: minimapRect.y,
+      w: minimapRect.w, h: minimapRect.h },
+      stones: (Array.isArray(state.stones) ? state.stones : [])
+        .filter((st) => st && st.alive !== false).length,
+      trailPoints: ((state.activeTrail && state.activeTrail.points) || []).length,
+    } : null,
+    sweepCall: hurryRect ? { label: 'HURRY HARD!',
+      rect: { x: hurryRect.x, y: hurryRect.y, w: hurryRect.w, h: hurryRect.h } } : null,
     replayMulticam: multicamInfo
       ? { ...multicamInfo, rect: { ...MULTICAM_CHIP_RECT } } : null,
     liXiShop: shopInfo,
@@ -1521,6 +1562,90 @@ function drawHud3D(g, state = {}, opts = {}) {
       text(g, tag.label, cx, tag.y + 22, 17, C.goldBright, 'center', 800, tag.w - 16);
     }
 
+    // --- FIX5 item 5 minimap: whole sheet top-down from real sim ---
+    if (minimapRect) {
+      const r = minimapRect;
+      roundRectPath(g, r.x, r.y, r.w, r.h, 8);
+      g.fillStyle = 'rgba(16,42,66,0.88)';
+      g.fill();
+      g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
+      // Sheet metres -> strip: x 0..38.62 bottom..top, y -2.22..2.22.
+      const mx = (sy) => r.x + 6 + ((sy + 2.22) / 4.44) * (r.w - 12);
+      const my = (sx) => r.y + r.h - 16 - (sx / 38.62) * (r.h - 34);
+      g.fillStyle = 'rgba(220,238,250,0.92)';
+      g.fillRect(r.x + 6, r.y + 18, r.w - 12, r.h - 34);
+      // House rings at the tee (36.02) as ellipses (strip aspect).
+      for (const [rad, col] of [[1.829, '#1F5FBF'], [1.219, '#FFFFFF'],
+        [0.61, '#D62828'], [0.152, '#FFFFFF']]) {
+        g.beginPath();
+        g.ellipse(mx(0), my(36.02), rad * (r.w - 12) / 4.44,
+          rad * (r.h - 34) / 38.62, 0, 0, Math.PI * 2);
+        g.fillStyle = col; g.fill();
+      }
+      g.strokeStyle = 'rgba(15,47,102,0.8)'; g.lineWidth = 1.5;
+      for (const lx of [7.55, 29.62]) { // hog lines
+        g.beginPath(); g.moveTo(r.x + 6, my(lx));
+        g.lineTo(r.x + r.w - 6, my(lx)); g.stroke();
+      }
+      g.beginPath(); // hack mark
+      g.moveTo(mx(-0.25), my(1.22)); g.lineTo(mx(0.25), my(1.22));
+      g.strokeStyle = '#2B1B12'; g.lineWidth = 2.5; g.stroke();
+      // Moving stone trail (real activeTrail points).
+      const trail = ((state.activeTrail && state.activeTrail.points) || [])
+        .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (trail.length > 1) {
+        g.beginPath();
+        trail.slice(-60).forEach((p, i) => (i === 0
+          ? g.moveTo(mx(p.y), my(p.x)) : g.lineTo(mx(p.y), my(p.x))));
+        g.strokeStyle = C.goldBright; g.lineWidth = 2; g.stroke();
+      }
+      for (const st of (Array.isArray(state.stones) ? state.stones : [])) {
+        if (!st || st.alive === false || !Number.isFinite(st.x)) continue;
+        const moving = state.delivery && st.id === state.delivery.id;
+        g.beginPath();
+        g.arc(mx(st.y || 0), my(st.x), moving ? 4.5 : 3.5, 0, Math.PI * 2);
+        g.fillStyle = st.team === 'bach' ? '#1FA88B' : '#D7263D';
+        g.fill();
+        g.lineWidth = moving ? 2 : 1.25;
+        g.strokeStyle = moving ? C.goldBright : '#FFFFFF'; g.stroke();
+      }
+      text(g, 'HOUSE', r.x + r.w / 2, r.y + 13, 11, C.goldBright, 'center', 800);
+      text(g, 'HACK', r.x + r.w / 2, r.y + r.h - 4, 11, C.goldBright, 'center', 800);
+    }
+
+    // --- FIX5 item 5 sweep feedback: ice-shine streaks + call ---
+    if (hurryRect) {
+      const anchors = Array.isArray(opts.sweepStreakAnchors)
+        && opts.sweepStreakAnchors.length
+        ? opts.sweepStreakAnchors
+        : [{ x: hurryRect.x + 60, y: hurryRect.y - 30 },
+           { x: hurryRect.x + 150, y: hurryRect.y - 18 }];
+      g.lineCap = 'round';
+      anchors.slice(0, 4).forEach((p, ai) => {
+        for (let i = 0; i < 5; i++) {
+          const sx = p.x - 34 + i * 16 + (ai % 2) * 6;
+          const sy = p.y + ((i * 7 + ai * 11) % 17) - 8;
+          g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + 26, sy - 7);
+          g.strokeStyle = i % 2 ? 'rgba(242,209,107,0.85)'
+            : 'rgba(255,255,255,0.9)';
+          g.lineWidth = 3; g.stroke();
+        }
+      });
+      const cx = hurryRect.x + hurryRect.w / 2;
+      const baseline = hurryRect.y + 42;
+      setFont(g, 44, 900);
+      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.lineJoin = 'round';
+      g.lineWidth = 9; g.strokeStyle = '#2B1B12';
+      g.strokeText('HURRY HARD!', cx, baseline);
+      g.fillStyle = C.goldBright;
+      g.fillText('HURRY HARD!', cx, baseline);
+      drawnTexts.push({ text: 'HURRY HARD!', x: cx, y: baseline, size: 44,
+        w: g.measureText('HURRY HARD!').width, align: 'center',
+        bbox: { l: hurryRect.x, t: hurryRect.y,
+          r: hurryRect.x + hurryRect.w, b: hurryRect.y + hurryRect.h } });
+    }
+
     // --- FIX2 F1 aim decision: weight meter + shot wheel ---
     if (meterRect && wheelRect) {
       const record = (entry) => drawnTexts.push(entry);
@@ -1579,9 +1704,18 @@ function drawHud3D(g, state = {}, opts = {}) {
         g.fill();
       }
       if (!isAimDecision && heat > 0) {
+        // FIX5 item 5: SWEEP bar glows while sweeping.
+        g.save();
+        if (sweepingNow) { g.shadowColor = C.goldBright; g.shadowBlur = 14; }
         roundRectPath(g, meterX, hy + 10, Math.max(16, meterW * heat), 16, 8);
         g.fillStyle = heat > 0.75 ? C.hong : C.goldBright;
         g.fill();
+        if (sweepingNow) {
+          g.lineWidth = 2; g.strokeStyle = '#FFF3C4';
+          roundRectPath(g, meterX - 1, hy + 9, meterW + 2, 18, 9);
+          g.stroke();
+        }
+        g.restore();
       }
       if (!isAimDecision) {
         text(g, `${Math.round(heat * 100)}%`, meterX + meterW + 8, hy + 25, 19, C.ivory, 'left', 800);

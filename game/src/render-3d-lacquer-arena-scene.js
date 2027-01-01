@@ -659,10 +659,18 @@ function renderFrame3D(canvas, hudCanvas, state) {
         anchor: projectToScreen(rig.camera, knots[0].x, 0.02, knots[0].z),
         prefer: 'above' }]
     : [];
+  // FIX5 item 5: sweep call anchor = moving stone screen point;
+  // shine streaks sit under the sweepers' brooms (bbox feet).
+  const sweepAnchor = s.delivery
+    ? projectToScreen(rig.camera, s.delivery.x, 0.06, s.delivery.y) : null;
+  const sweepStreakAnchors = peopleLayout
+    .filter((p) => p.role === 'sweeper' && !p.offFrame && p.bbox)
+    .map((p) => ({ x: p.bbox.x + p.bbox.w * 0.72, y: p.bbox.y + p.bbox.h - 14 }));
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
-    avoidRects, coverTags, inlays: staged.inlayTiles.length > 0 });
+    avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
+    sweepAnchor, sweepStreakAnchors });
   if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));
