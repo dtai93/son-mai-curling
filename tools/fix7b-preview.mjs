@@ -13,7 +13,7 @@ const FRAME_W = 1280;
 const FRAME_H = 800;
 const THUMB_W = 250;
 const THUMB_H = 156;
-const VIEWS = ['house', 'hog', 'celebration'];
+const VIEWS = ['house', 'hog', 'aim', 'celebration'];
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const outDir = 'E:\\makefun\\work\\curling-muse-judge\\fix7b-gb-preview';
 

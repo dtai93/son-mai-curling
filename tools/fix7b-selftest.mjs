@@ -11,7 +11,9 @@ import { createClubScoreboard } from '../game/src/ui/club-scoreboard.js';
 import { createWeightZoneMeter } from '../game/src/ui/weight-zone-meter.js';
 import { createEndPlanRibbon } from '../game/src/ui/end-plan-ribbon.js';
 import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
-import { hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
+import { formatHammerEv, hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
+import { frostRibbonWidth } from '../game/src/render/brush-frost-trail.js';
+import { readableStoneRadius } from '../game/src/render/stone-top-readability.js';
 import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
 import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
 
@@ -92,28 +94,41 @@ installDom();
 
 const cam = createOverheadCam(THREE, SHEET, { aspect: 1280 / 800, viewWidth: 1280, viewHeight: 800 });
 const house = cam.measure();
-check(house.pitchDeg >= 80 && house.pitchDeg <= 90, `frameHouse pitch ${house.pitchDeg}`);
+check(house.pitchDeg >= 65 && house.pitchDeg <= 72, `frameHouse pitch ${house.pitchDeg}`);
 check(house.ringEllipseRatio >= 0.9, `frameHouse ellipse ${house.ringEllipseRatio}`);
 check(house.houseInside, 'frameHouse keeps the 12-ft ring inside the frame');
-check(house.screenUpIsPlusX, 'sheet +X is screen up');
-const span = SHEET.backBoard - SHEET.hackX;
-check(house.bounds.x0 <= SHEET.hackX + span * 0.6 + 0.01, 'frame includes the last 40% of the sheet');
-check(house.bounds.x1 >= SHEET.teeX + SHEET.houseR, 'frame reaches past the 12-ft ring');
+check(house.screenRightIsPlusX, 'sheet +X is screen right');
+check(house.farSideIsUp, 'far side of the sheet is toward the top of the frame');
+check(house.teeFrac.x >= 0.68 && house.teeFrac.x <= 0.72, `house tee x ${house.teeFrac.x}`);
+check(house.ringOfAvailable >= 0.55 && house.ringOfAvailable <= 0.65, `ring of available ${house.ringOfAvailable}`);
+check(house.hogFrac > 0.02 && house.hogFrac < house.teeFrac.x, `approach on the left ${house.hogFrac}`);
+check(!house.secondSheetVisible, 'second sheet house is outside the house frame');
 
 const hog = cam.frameSheetFromHog();
-check(hog.pitchDeg >= 70, `frameSheetFromHog pitch ${hog.pitchDeg}`);
-check(hog.bounds.x0 <= SHEET.hogX, 'hog frame starts at the hog');
-check(hog.bounds.x1 >= SHEET.backX, 'hog frame reaches the back line');
+check(hog.pitchDeg >= 65 && hog.pitchDeg <= 72, `frameSheetFromHog pitch ${hog.pitchDeg}`);
+check(hog.hogFrac < 0.2 && hog.backFrac > 0.8, `hog span ${hog.hogFrac}..${hog.backFrac}`);
 check(hog.houseInside, 'hog frame keeps the house inside');
+check(hog.ringEllipseRatio >= 0.9, `hog ellipse ${hog.ringEllipseRatio}`);
+check(!hog.secondSheetVisible, 'second sheet is outside the hog frame');
+
+const aim = cam.frameAim();
+check(aim.pitchDeg >= 60 && aim.pitchDeg <= 70, `frameAim pitch ${aim.pitchDeg}`);
+check(aim.hogFrac < 0.2 && aim.backFrac > 0.8, `aim span ${aim.hogFrac}..${aim.backFrac}`);
+check(aim.houseInside, 'aim frame keeps the house inside');
+check(aim.ringEllipseRatio >= 0.9, `aim ellipse ${aim.ringEllipseRatio}`);
+check(aim.teeFrac.x >= 0.68 && aim.teeFrac.x <= 0.72, `aim tee x ${aim.teeFrac.x}`);
 
 const cele = cam.frameCelebration();
-check(cele.pitchDeg >= 70, `frameCelebration pitch ${cele.pitchDeg}`);
+check(cele.pitchDeg >= 65 && cele.pitchDeg <= 72, `frameCelebration pitch ${cele.pitchDeg}`);
 check(cele.houseInside, 'celebration keeps the house inside');
-check(cele.bounds.z0 < -(SHEET.houseR + 1.5), `celebration trophy room z0 ${cele.bounds.z0}`);
+check(cele.ringEllipseRatio >= 0.9, `celebration ellipse ${cele.ringEllipseRatio}`);
+check(cele.bounds.z0 < -SHEET.halfWidth, `celebration far-side room z0 ${cele.bounds.z0}`);
+check(!cele.secondSheetVisible, 'second sheet is outside the celebration frame');
 
 const scene = new THREE.Scene();
 const trail = createBrushFrostTrail(THREE, scene);
-const width = SHEET.stoneR * SHEET.stoneScale * 2 * 0.6;
+const width = frostRibbonWidth();
+check(Math.abs(width - 0.29 * 1.15 * 0.6) < 1e-9, `frost width formula ${width}`);
 check(Math.abs(trail.width - width) < 1e-6, `frost width ${trail.width} want ${width}`);
 for (let i = 0; i < 12; i++) trail.record({ x: 30 + i * 0.2, y: 0.1 * i }, true);
 for (let i = 0; i < 10; i++) trail.record({ x: 32 + i * 0.25, y: -0.4 }, false);
@@ -147,6 +162,10 @@ applyTopDownStoneReadability(THREE, redStone, 'hong');
 const red = redStone.getObjectByName('lacquer-top').material.color.getHexString();
 check(red === 'd7263d', `hong top ${red}`);
 check(red !== top.material.color.getHexString(), 'red and jade tops differ');
+top.geometry.computeBoundingSphere();
+const topR = top.geometry.boundingSphere.radius;
+check(Math.abs(topR - readableStoneRadius() * 0.9) < 1e-4, `top radius ${topR}`);
+check(readableStoneRadius() <= (0.29 / 2) * 1.15 + 1e-9, 'stone radius stays within 1.15x true scale');
 
 const board = createClubScoreboard(document.body);
 const endNumbers = [];
@@ -183,7 +202,9 @@ walk(board.element, (el) => {
   if (el.dataset && el.dataset.team === 'hong' && el.dataset.end === '1') hongCard = el.textContent;
 });
 check(hammerText === 'HAMMER', `hammer word ${hammerText}`);
-check(evText === '+0.8 pts exp.', `ev text ${evText}`);
+check(evText === '+0.8 pts', `ev text ${evText}`);
+check(formatHammerEv(1.661) === '+1.7 pts', formatHammerEv(1.661));
+check(formatHammerEv(0.069) === '+0.1 pts', formatHammerEv(0.069));
 check(hongCard === '2', `hung card ${hongCard}`);
 
 const meter = createWeightZoneMeter(document.body, { predictShotTrajectory });
@@ -207,7 +228,7 @@ const aimed = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: -1.3, weight: 
 const aimedLast = aimed[aimed.length - 1];
 const aimedCm = Math.round(Math.hypot(aimedLast.x - SHEET.teeX, aimedLast.y) * 100);
 check(meter.stopCm === aimedCm, `meter stop ${meter.stopCm} vs sim ${aimedCm}`);
-check(meter.labelText.includes('DRAW') && meter.labelText.includes(`${aimedCm} cm from button`), meter.labelText);
+check(meter.labelText === `DRAW · stops ${aimedCm} cm from button`, meter.labelText);
 
 const ribbon = createEndPlanRibbon(document.body);
 ribbon.update({ steps: ['corner guard', 'come-around', 'draw for 2', 'extra'] });
