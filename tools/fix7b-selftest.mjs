@@ -16,6 +16,7 @@ import { frostRibbonWidth } from '../game/src/render/brush-frost-trail.js';
 import { readableStoneRadius } from '../game/src/render/stone-top-readability.js';
 import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
 import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
+import { findCoverScenario } from './fix7b-scenario-search.mjs';
 
 const failures = [];
 
@@ -148,13 +149,18 @@ applyTopDownStoneReadability(THREE, stone, 'hong');
 applyTopDownStoneReadability(THREE, stone, 'bach');
 const top = stone.getObjectByName('lacquer-top');
 const handle = stone.getObjectByName('bright-handle');
+const grip = stone.getObjectByName('handle-grip');
 const outline = stone.getObjectByName('outline-ring');
 const shadows = [];
 stone.getObjectByName('top-down-readability').traverse((obj) => {
   if (obj.name === 'contact-shadow') shadows.push(obj);
 });
 check(top && top.material.color.getHexString() === '1fa88b', `jade top ${top && top.material.color.getHexString()}`);
-check(handle && handle.material.color.getHexString() === 'ffffff', 'handle is bright white');
+check(handle && handle.material.color.getHexString() === 'b8f0e0', `jade handle bar ${handle && handle.material.color.getHexString()}`);
+check(grip && grip.material.color.getHexString() === '0c5c4c', `jade grip ${grip && grip.material.color.getHexString()}`);
+grip.geometry.computeBoundingSphere();
+handle.geometry.computeBoundingSphere();
+check(grip.geometry.boundingSphere.radius > handle.geometry.boundingSphere.radius * 0.35, 'grip is a rounded knob on the bar');
 check(outline && outline.material.color.getHexString() === '140c0a', 'outline is dark');
 check(shadows.length === 3, `soft shadow layers ${shadows.length}`);
 const redStone = new THREE.Group();
@@ -205,6 +211,8 @@ check(hammerText === 'HAMMER', `hammer word ${hammerText}`);
 check(evText === '+0.8 pts', `ev text ${evText}`);
 check(formatHammerEv(1.661) === '+1.7 pts', formatHammerEv(1.661));
 check(formatHammerEv(0.069) === '+0.1 pts', formatHammerEv(0.069));
+check(formatHammerEv(-1.17) === '· steal risk 1.2', formatHammerEv(-1.17));
+check(formatHammerEv(-0.04) === '0.0 pts', formatHammerEv(-0.04));
 check(hongCard === '2', `hung card ${hongCard}`);
 
 const meter = createWeightZoneMeter(document.body, { predictShotTrajectory });
@@ -229,6 +237,25 @@ const aimedLast = aimed[aimed.length - 1];
 const aimedCm = Math.round(Math.hypot(aimedLast.x - SHEET.teeX, aimedLast.y) * 100);
 check(meter.stopCm === aimedCm, `meter stop ${meter.stopCm} vs sim ${aimedCm}`);
 check(meter.labelText === `DRAW · stops ${aimedCm} cm from button`, meter.labelText);
+check(meter.zoneId === 'draw', `button-line zone ${meter.zoneId}`);
+// DRAW is the second equal band (20–40%). A rest near the button must
+// sit inside that band, not on the GUARD/DRAW border.
+check(meter.markerPct > 24 && meter.markerPct < 40, `draw marker ${meter.markerPct}`);
+const drawEdge = meter.markerPct;
+meter.update({ weight: 0.4225, aimY: -1.1, spin: 1, hallId: 'ha-noi', end: 7, stonesThrown: 12 });
+check(meter.zoneId === 'draw' && meter.stopCm <= 40, `cover draw ${meter.labelText}`);
+check(meter.markerPct > 24 && meter.markerPct < 40, `cover draw marker ${meter.markerPct}`);
+check(Math.abs(meter.markerPct - drawEdge) < 15, 'cover draw and the fixture share the draw band');
+meter.update({ weight: 0.9, aimY: 0, spin: 1 });
+check(meter.zoneId === 'takeout' || meter.zoneId === 'peel', `heavy zone ${meter.zoneId}`);
+check(/hits shot rock at \d+\.\d m\/s$/.test(meter.labelText), meter.labelText);
+const heavyPts = predictShotTrajectory({ x: SHEET.hackX, y: 0, aimY: 0, weight: 0.9, spin: 1, sweep: 0 });
+let heavySpeed = 0;
+for (let i = 0; i < heavyPts.length; i++) {
+  if (heavyPts[i].x >= SHEET.backX) { heavySpeed = heavyPts[i].speed || 0; break; }
+}
+const shownSpeed = (Math.round((heavySpeed || heavyPts[heavyPts.length - 1].speed || 0) * 10) / 10).toFixed(1);
+check(meter.labelText.endsWith(`${shownSpeed} m/s`), `${meter.labelText} vs ${shownSpeed}`);
 
 const ribbon = createEndPlanRibbon(document.body);
 ribbon.update({ steps: ['corner guard', 'come-around', 'draw for 2', 'extra'] });
@@ -276,6 +303,19 @@ const manual = weightSum > 0 ? acc / weightSum : 0;
 const ev = hammerExpectedValue(planState, forecast);
 check(Number.isFinite(ev), `hammer EV ${ev}`);
 check(Math.abs(ev - manual) < 1e-9, `EV ${ev} vs planner blend ${manual}`);
+// lying is the thrower's points. Hammer EV flips when the thrower is the other team.
+const asHammer = hammerExpectedValue(
+  { hammer: 'hong', thrower: 'hong', stones: [] },
+  { simulatePlanOutcomes: () => [{ winPct: 1, lying: 2 }] },
+);
+const asSteal = hammerExpectedValue(
+  { hammer: 'hong', thrower: 'bach', stones: [] },
+  { simulatePlanOutcomes: () => [{ winPct: 1, lying: 2 }] },
+);
+check(asHammer === 2, `hammer thrower EV ${asHammer}`);
+check(asSteal === -2, `steal EV ${asSteal}`);
+check(formatHammerEv(asHammer) === '+2.0 pts', formatHammerEv(asHammer));
+check(formatHammerEv(asSteal) === '· steal risk 2.0', formatHammerEv(asSteal));
 
 const plan = endPlanFromPlanner(planState, khoi);
 check(Array.isArray(plan.steps) && plan.steps.length >= 1 && plan.steps.length <= 3, `plan steps ${plan.steps && plan.steps.length}`);
@@ -283,6 +323,20 @@ check(plan.text.startsWith('PLAN:'), plan.text);
 check(plan.shots && plan.shots.draw && Number.isFinite(plan.shots.draw.score), 'draw evaluation came from Khói');
 ribbon.update(plan);
 check(ribbon.steps.length === plan.steps.length, 'ribbon follows the planner sequence');
+
+const cover = findCoverScenario();
+check(cover.decision.dry !== cover.decision.wet, cover.decision.text);
+check(
+  cover.dry.score.team !== cover.wet.score.team || cover.dry.score.points !== cover.wet.score.points,
+  `split ${cover.dry.score.team} ${cover.dry.score.points} vs ${cover.wet.score.team} ${cover.wet.score.points}`,
+);
+check(cover.freeCm <= 40, `cover free draw ${cover.freeCm} cm`);
+check(Math.hypot(cover.dry.x - cover.wet.x, cover.dry.y - cover.wet.y) >= SHEET.stoneR * 2, 'rests do not overlap');
+check(cover.decision.dry.includes('steals') && cover.decision.wet.includes('scores'), cover.decision.text);
+check(cover.decision.text.includes('(6-4)') && cover.decision.text.includes('(8-3)'), cover.decision.text);
+// Negative hammer EV is a steal risk, and this house's no-sweep line is that steal.
+check(cover.decision.dry.startsWith('Bạch steals'), cover.decision.dry);
+check(formatHammerEv(-1.2).includes('steal risk'), 'steal wording matches the no-sweep line');
 
 if (failures.length) {
   console.error(`fix7b selftest FAILED (${failures.length})`);
@@ -296,3 +350,4 @@ console.log(`zones ${zones.map((z) => `${z.label} ${z.lo.toFixed(3)}`).join(' | 
 console.log(`meter ${meter.labelText}`);
 console.log(`hammer EV ${ev.toFixed(3)}`);
 console.log(`plan ${plan.text}`);
+console.log(`cover ${cover.decision.text} (tried ${cover.tried}, free ${cover.freeCm} cm)`);

@@ -47,14 +47,27 @@ export function applyTopDownStoneReadability(THREE, stoneMesh, team) {
   outline.name = 'outline-ring';
   group.add(outline);
 
+  const colors = handleColors(team || (stoneMesh.userData && stoneMesh.userData.team));
+  // CapsuleGeometry lies along local Y. rotation.z = +90° lays that
+  // axis along world -X, so the bar reads across the stone from above.
   const handle = new THREE.Mesh(
-    new THREE.BoxGeometry(radius * 1.22, 0.028, radius * 0.28),
-    new THREE.MeshBasicMaterial({ color: '#FFFFFF' }),
+    new THREE.CapsuleGeometry(radius * 0.14, radius * 0.86, 4, 10),
+    new THREE.MeshBasicMaterial({ color: colors.bar }),
   );
-  handle.position.y = 0.15;
+  handle.rotation.z = Math.PI / 2;
+  handle.position.y = 0.155;
   handle.renderOrder = 8;
   handle.name = 'bright-handle';
   group.add(handle);
+  const grip = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 0.26, 16, 12),
+    new THREE.MeshBasicMaterial({ color: colors.grip }),
+  );
+  grip.scale.y = 0.62;
+  grip.position.y = 0.178;
+  grip.renderOrder = 9;
+  grip.name = 'handle-grip';
+  group.add(grip);
 
   stoneMesh.add(group);
   return group;
@@ -71,4 +84,10 @@ function teamColor(team) {
   const id = String(team || 'hong').toLowerCase();
   if (id === 'bach' || id === 'jade' || id === 'white') return TEAMS.bach.lacquer;
   return TEAMS.hong.lacquer;
+}
+
+function handleColors(team) {
+  const id = String(team || 'hong').toLowerCase();
+  if (id === 'bach' || id === 'jade' || id === 'white') return { bar: '#B8F0E0', grip: '#0C5C4C' };
+  return { bar: '#FFC6D0', grip: '#8E1428' };
 }
