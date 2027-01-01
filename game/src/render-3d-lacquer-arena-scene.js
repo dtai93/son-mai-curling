@@ -5,7 +5,7 @@ import { coverCameraRig, cameraRigFor, projectToScreen, FRAME_W, FRAME_H, THROWE
 import { buildLacquerLanes3D, updateLacquerLanes3D, knotWorldPositions } from './lacquer-memory-lanes-and-gold-jade-knot-3d-inlay.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-distances.js';
-import { predictShotTrajectory } from './physics-sim.js';
+import { computeSweepDecisionSplit } from './sweep-decision-split.js';
 import { SHEET } from './config.js';
 import { buildArenaSheet, updateArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
 import { syncStoneMeshes, abilityColorOf } from './stones-3d-granite-with-team-handles.js';
@@ -255,27 +255,34 @@ function pathData(s) {
     // the house) vs UNSWEPT dashed white (dies on the tee), clearly
     // diverging; the single gradient forecast cone + oval landing zone
     // is built by shot staging, so the old dotted Monte Carlo fan is off.
-    const base = { x: SHEET.hackX, y: 0,
-      aimY: s.aimY == null ? -1.3 : s.aimY,
-      weight: s.weight == null ? 0.39 : s.weight,
-      spin: s.spin == null ? 1 : s.spin };
-    try { unswept = predictShotTrajectory({ ...base, sweep: 0 }) || []; } catch (e) { unswept = []; }
-    try { swept = predictShotTrajectory({ ...base, sweep: 0.3 }) || []; } catch (e) { swept = []; }
-  } else if (s.shotName === 'cover' || s.delivery) {
-    const base = { x: SHEET.hackX, y: 0, aimY: s.aimY == null ? 1.1 : s.aimY,
-      weight: s.weight == null ? 0.27 : s.weight, spin: s.spin == null ? -1 : s.spin };
-    try { unswept = predictShotTrajectory({ ...base, sweep: 0 }) || []; } catch (e) { unswept = []; }
+    // FIX6 PART2: real NO SWEEP vs SWEEP HARD rollouts (stepWorld clones).
     try {
-      const cont = predictShotTrajectory({ ...base, sweep: s.sweepHeat == null ? 0.48 : s.sweepHeat }) || [];
+      const split = computeSweepDecisionSplit(s, {
+        aimY: s.aimY == null ? -1.3 : s.aimY,
+        weight: s.weight == null ? 0.39 : s.weight,
+        spin: s.spin == null ? 1 : s.spin });
+      s.sweepDecision = split;
+      unswept = split.unsweptPoints; swept = split.sweptPoints;
+    } catch (e) { unswept = []; swept = []; }
+  } else if (s.shotName === 'cover' || s.delivery) {
+    // FIX6 PART2: split from the moving stone (or cover aim defaults).
+    try {
+      const split = computeSweepDecisionSplit(s, (s.delivery && s.delivery.moving) ? null : {
+        aimY: s.aimY == null ? 1.1 : s.aimY,
+        weight: s.weight == null ? 0.27 : s.weight,
+        spin: s.spin == null ? -1 : s.spin });
+      s.sweepDecision = split;
+      unswept = split.unsweptPoints;
       const lastX = swept.length ? swept[swept.length - 1].x : 0;
-      swept = swept.concat(cont.filter((pt) => pt.x > lastX));
+      swept = swept.concat(split.sweptPoints.filter((pt) => pt.x > lastX));
     } catch (e) { /* trail only */ }
   }
   const brush = trail.length > 4 ? [trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y + 0.18 })),
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
     forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
-    labelPaths: s.shotName === 'cover' };
+    labelPaths: s.shotName === 'cover',
+    time: s.shotName ? 1.7 : (Number.isFinite(s.clock) ? s.clock : 0) };
 }
 /**
  * Honest frame-area fractions (3D FIX1 B2/D + FIX3 item 1), ray-sampled

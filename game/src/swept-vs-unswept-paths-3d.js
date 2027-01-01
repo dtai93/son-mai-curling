@@ -1,4 +1,8 @@
-/** Swept vs unswept paths in 3D: solid gold ribbon where sweeping carried the stone, white dashes where it would have died, on-ice path tags with leader lines, and the v7 Monte-Carlo landing forecast fan (contours, samples, mean) for the aim shot. */
+/** Swept vs unswept paths in 3D (FIX6 sweep decision split): luminous
+ * gold ribbon where sweeping carries the stone, dashed cool-slate line
+ * where it dies unswept, a crisp white frost-brush chevron trail behind
+ * the brooms, an IF UNSWEPT ghost stone for replay, on-ice path tags,
+ * and the Monte-Carlo landing forecast fan for the aim shot. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { mulberry32 } from './random.js';
@@ -10,6 +14,7 @@ export {
   buildSweptVsUnsweptPaths3D,
   updateSweptVsUnsweptPaths3D,
   buildForecastFan3D,
+  buildGhostStone3D,
   buildPathLabelSprite,
   SWEPT_WIDTH_M,
   UNSWEPT_WIDTH_M,
@@ -21,19 +26,19 @@ export {
 // Spec M3 dimensions (metres). Sheet (x, y) maps to world (x, Y, y).
 // Y stack sits above the house discs (max 0.0055) and the lane inlay
 // (0.003) but below the stone body, so stones occlude the paths correctly.
-const SWEPT_WIDTH_M = 0.12;
+const SWEPT_WIDTH_M = 0.085;
 const SWEPT_Y = 0.007;
-const SWEPT_GLOW_WIDTH_M = 0.3;
+const SWEPT_GLOW_WIDTH_M = 0.24;
 const SWEPT_GLOW_Y = 0.0062;
-const UNSWEPT_WIDTH_M = 0.08;
+const UNSWEPT_WIDTH_M = 0.055;
 const UNSWEPT_Y = 0.0068;
-const UNSWEPT_DASH_M = 0.5;
-const UNSWEPT_GAP_M = 0.3;
-const UNSWEPT_OUTLINE_WIDTH_M = 0.15;
+const UNSWEPT_DASH_M = 0.34;
+const UNSWEPT_GAP_M = 0.22;
+const UNSWEPT_OUTLINE_WIDTH_M = 0.10;
 const UNSWEPT_OUTLINE_Y = 0.0063;
-const BRUSH_SWATH_WIDTH_M = 0.34;
+const BRUSH_SWATH_WIDTH_M = 0.42;
 const BRUSH_SWATH_Y = 0.0058;
-const BRUSH_SWATH_ALPHA = 0.35;
+const BRUSH_SWATH_ALPHA = 0.5;
 
 /**
  * SWEPT path: solid gold ribbon with an additive glow underlay, along the
@@ -55,9 +60,9 @@ function buildSweptPath3D(points, opts = {}) {
     const glow = new THREE.Mesh(
       ribbonGeometry(pts, opts.glowWidthM || SWEPT_GLOW_WIDTH_M),
       new THREE.MeshBasicMaterial({
-        color: '#F2C14E',
+        color: '#F5C542',
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.30,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -70,8 +75,8 @@ function buildSweptPath3D(points, opts = {}) {
   }
 
   const material = new THREE.MeshStandardMaterial({
-    color: '#F2C14E',
-    emissive: '#C9A227',
+    color: '#F5C542',
+    emissive: '#D99A16',
     emissiveIntensity: 0.55,
     roughness: 0.3,
     metalness: 0.3,
@@ -89,14 +94,15 @@ function buildSweptPath3D(points, opts = {}) {
   ribbon.renderOrder = 8;
   group.add(ribbon);
   addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
-  addPathEndRing(group, pts, '#F2C14E', 'swept-end-ring');
+  addPathEndRing(group, pts, '#F5C542', 'swept-end-ring', 0.98);
 
-  if (opts.label) addIceTag(group, pts, 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);
+  if (opts.label) addIceTag(group, pts, opts.labelText || 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);
   return group;
 }
 
 /**
- * UNSWEPT predicted path: white dashed ribbon (dash 0.5 m, gap 0.3 m, walked
+ * UNSWEPT predicted path: cool-slate dashed ribbon (dash 0.34 m, gap
+ * 0.22 m, walked
  * by arc length so dashes stay true on curves) showing where the stone would
  * go without sweeping. points = predicted trajectory [{x, y}, ...], e.g.
  * predictShotTrajectory({ ..., sweep: 0 }) from physics.js, trimmed by the
@@ -136,12 +142,12 @@ function buildUnsweptPath3D(points, opts = {}) {
   }
 
   const material = new THREE.MeshStandardMaterial({
-    color: '#FFFFFF',
-    emissive: '#FFFFFF',
-    emissiveIntensity: 0.25,
+    color: '#5A6E82',
+    emissive: '#5A6E82',
+    emissiveIntensity: 0.18,
     roughness: 0.45,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.97,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -157,17 +163,18 @@ function buildUnsweptPath3D(points, opts = {}) {
     addEndCaps(group, dash, (opts.widthM || UNSWEPT_WIDTH_M) / 2, material, mesh.position.y, 8);
   }
 
-  addPathEndRing(group, pts, '#FFFFFF', 'unswept-end-ring');
-  if (opts.label) addIceTag(group, pts, 'UNSWEPT', '#1F5FBF', '#FFFFFF', opts.labelSide || -1);
+  addPathEndRing(group, pts, '#5A6E82', 'unswept-end-ring', 0.55);
+  if (opts.label) addIceTag(group, pts, opts.labelText || 'UNSWEPT', '#41566B', '#FFFFFF', opts.labelSide || -1);
   return group;
 }
 
 /**
- * Brush frost swath: pale frosted band behind the broom heads, white-blue at
- * alpha 0.35 with seeded streak texture and soft edges. Accepts one point
- * array [{x, y}, ...] (a broom-head path), an array of point arrays (one per
- * sweeper), or [{ points: [...] }, ...]. opts: { widthM (default 0.34),
- * alpha (default 0.35), y }.
+ * Brush frost trail: 0.42 m frosted band behind the broom heads with a
+ * dense zig-zag of white / ice-cyan scrub chevrons and seeded sparkling
+ * ice shavings on top, readable from the high overhead camera. Accepts
+ * one point array [{x, y}, ...] (a broom-head path), an array of point
+ * arrays (one per sweeper), or [{ points: [...] }, ...].
+ * opts: { widthM (default 0.42), alpha (default 0.5), y, chevrons }.
  */
 function buildBrushFrostSwath3D(pointsOrSegments, opts = {}) {
   const group = new THREE.Group();
@@ -179,6 +186,8 @@ function buildBrushFrostSwath3D(pointsOrSegments, opts = {}) {
     segmentCount: segments.length,
     alpha: opts.alpha ?? BRUSH_SWATH_ALPHA,
     widthM: opts.widthM || BRUSH_SWATH_WIDTH_M,
+    chevronCount: 0,
+    sparkleCount: 0,
   };
   if (!segments.length) return group;
 
@@ -207,6 +216,119 @@ function buildBrushFrostSwath3D(pointsOrSegments, opts = {}) {
     group.add(mesh);
     addEndCaps(group, pts, (opts.widthM || BRUSH_SWATH_WIDTH_M) / 2, material, mesh.position.y, 6);
   }
+  if (opts.chevrons !== false) addFrostChevrons(group, segments, opts);
+  return group;
+}
+
+/** Zig-zag scrub marks: a V every 0.22 m of broom travel, apex pointing
+ * down-sheet, alternating white and ice-cyan, plus seeded sparkle
+ * points scattered across the 0.42 m trail. Capped to the freshest
+ * stretch so a full-sheet trail stays a bounded mesh count. */
+function addFrostChevrons(group, segments, opts) {
+  const width = opts.widthM || BRUSH_SWATH_WIDTH_M;
+  const mats = ['#FFFFFF', '#D8F4FF'].map((color) => new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.95, depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  const sparkles = [];
+  segments.forEach((pts, segIdx) => {
+    const frames = [];
+    let arc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]; const b = pts[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len < 1e-9) continue;
+      for (let d = Math.ceil(arc / 0.22) * 0.22; d < arc + len; d += 0.22) {
+        const t = (d - arc) / len;
+        frames.push({
+          x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+          tx: (b.x - a.x) / len, ty: (b.y - a.y) / len,
+        });
+      }
+      arc += len;
+    }
+    const fresh = frames.slice(-90);
+    fresh.forEach((f, i) => {
+      const nx = -f.ty; const ny = f.tx; const half = width / 2;
+      const v = [
+        { x: f.x - f.tx * 0.13 + nx * half, y: f.y - f.ty * 0.13 + ny * half },
+        { x: f.x + f.tx * 0.07, y: f.y + f.ty * 0.07 },
+        { x: f.x - f.tx * 0.13 - nx * half, y: f.y - f.ty * 0.13 - ny * half },
+      ];
+      const mesh = new THREE.Mesh(ribbonGeometry(v, 0.055), mats[i % 2]);
+      mesh.name = 'frost-chevron';
+      mesh.position.y = 0.0085;
+      mesh.renderOrder = 9;
+      group.add(mesh);
+      group.userData.chevronCount += 1;
+    });
+    const rand = mulberry32(0xf2057 + segIdx * 7919);
+    const n = Math.min(160, Math.round(arc * 16));
+    for (let i = 0; i < n; i++) {
+      const f = frames[Math.min(frames.length - 1, (rand() * frames.length) | 0)];
+      if (!f) break;
+      const side = (rand() - 0.5) * width;
+      sparkles.push(f.x - f.ty * side, 0.012, f.y + f.tx * side);
+    }
+  });
+  if (sparkles.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position',
+      new THREE.Float32BufferAttribute(sparkles, 3));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: '#FFFFFF', size: 0.05, transparent: true, opacity: 0.95,
+      depthWrite: false, sizeAttenuation: true,
+    }));
+    points.name = 'frost-sparkles';
+    points.renderOrder = 10;
+    group.add(points);
+    group.userData.sparkleCount = sparkles.length / 3;
+  }
+}
+
+/** IF UNSWEPT ghost stone for replay: translucent slate disc, rim and
+ * handle at the unswept rest spot, beside the real swept stone. */
+function buildGhostStone3D(point, opts = {}) {
+  const group = new THREE.Group();
+  group.name = 'if-unswept-ghost-stone';
+  const pt = normalizePoint(point);
+  group.userData = { kind: 'ghost-stone', sheet: pt };
+  if (!pt) return group;
+  const r = opts.radiusM || 0.292;
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(r, 36),
+    new THREE.MeshBasicMaterial({
+      color: '#5A6E82', transparent: true, opacity: 0.38,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  disc.name = 'ghost-stone-disc';
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.set(pt.x, 0.009, pt.y);
+  disc.renderOrder = 9;
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(r * 0.88, r, 36),
+    new THREE.MeshBasicMaterial({
+      color: '#41566B', transparent: true, opacity: 0.85,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  rim.name = 'ghost-stone-rim';
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.set(pt.x, 0.010, pt.y);
+  rim.renderOrder = 10;
+  const handle = new THREE.Mesh(
+    new THREE.PlaneGeometry(r * 1.15, r * 0.24),
+    new THREE.MeshBasicMaterial({
+      color: '#41566B', transparent: true, opacity: 0.55,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  handle.name = 'ghost-stone-handle';
+  handle.rotation.x = -Math.PI / 2;
+  handle.position.set(pt.x, 0.011, pt.y);
+  handle.renderOrder = 10;
+  group.add(disc, rim, handle);
   return group;
 }
 
@@ -221,6 +343,7 @@ function buildSweptVsUnsweptPaths3D(data = {}, opts = {}) {
   const group = new THREE.Group();
   group.name = 'swept-vs-unswept-paths';
   rebuildBundle(group, data, opts);
+  applySweptRingPulse(group, data.time ?? opts.time);
   return group;
 }
 
@@ -229,7 +352,17 @@ function updateSweptVsUnsweptPaths3D(group, data = {}, opts = {}) {
   if (group.userData.signature !== bundleSignature(data)) {
     rebuildBundle(group, data, opts);
   }
+  // Pulse is a scale on the existing ring, never a rebuild; frozen
+  // shots pass a fixed data.time so captures stay byte-identical.
+  applySweptRingPulse(group, data.time ?? opts.time);
   return group;
+}
+
+function applySweptRingPulse(group, time) {
+  const s = 1 + 0.14 * Math.sin((Number.isFinite(time) ? time : 0) * 4.2);
+  group.traverse((obj) => {
+    if (obj.name === 'swept-end-ring') obj.scale.set(s, s, 1);
+  });
 }
 
 /**
@@ -462,8 +595,11 @@ function rebuildBundle(group, data, opts) {
   clearChildren(group);
   const swept = buildSweptPath3D(data.sweptPoints || [],
     { label: !!data.labelPaths, ...(opts.swept || {}) });
-  const unswept = buildUnsweptPath3D(data.unsweptPoints || [],
-    { label: !!data.labelPaths, ...(opts.unswept || {}) });
+  const unswept = buildUnsweptPath3D(data.unsweptPoints || [], {
+    label: !!data.labelPaths,
+    labelText: data.replay ? 'IF UNSWEPT' : undefined,
+    ...(opts.unswept || {}),
+  });
   const swath = buildBrushFrostSwath3D(data.brushPoints || [], opts.brush || {});
   // Aim forecast fan from the same Monte Carlo data the cards price:
   // data.forecast / data.landingForecast = simulateLandingForecast()
@@ -471,7 +607,13 @@ function rebuildBundle(group, data, opts) {
   const forecast = buildForecastFan3D(
     data.forecast || data.landingForecast || null, opts.forecast || {},
   );
-  group.add(swath, unswept, swept, forecast);
+  // Replay: actual swept path + IF UNSWEPT ghost path and ghost stone
+  // at the unswept rest spot, side by side (the SWEEP SAVE story).
+  const ghostPt = data.ghostStone
+    || (data.replay && unswept.userData.end
+      ? unswept.userData.end.sheet : null);
+  const ghost = buildGhostStone3D(ghostPt, opts.ghost || {});
+  group.add(swath, unswept, swept, forecast, ghost);
   const sweptEnd = swept.userData.end;
   const unsweptEnd = unswept.userData.end;
   group.userData = {
@@ -480,6 +622,7 @@ function rebuildBundle(group, data, opts) {
     unswept: unswept.userData,
     brush: swath.userData,
     forecast: forecast.userData,
+    ghost: ghost.userData,
     endSeparationM: sweptEnd && unsweptEnd
       ? Math.hypot(
         sweptEnd.sheet.x - unsweptEnd.sheet.x,
@@ -500,8 +643,11 @@ function bundleSignature(data) {
     fc.mean ? `${fc.mean.x},${fc.mean.y}` : '',
     fc.label || '',
   ].join(';') : '';
+  const ghost = data.ghostStone
+    ? `${data.ghostStone.x},${data.ghostStone.y}` : '';
   return [sig(data.sweptPoints), sig(data.unsweptPoints), sig(data.brushPoints),
-    data.labelPaths ? 'labels' : '', fcSig].join('\n');
+    data.labelPaths ? 'labels' : '', data.replay ? 'replay' : '', ghost,
+    fcSig].join('\n');
 }
 
 // ---------------------------------------------------------------- geometry
@@ -563,12 +709,12 @@ function addEndCaps(group, pts, radius, material, y, renderOrder) {
  * cap now hides the last dashes; a ring just above cap height
  * keeps the end point readable from the raised cover camera.
  */
-function addPathEndRing(group, pts, colour, name) {
+function addPathEndRing(group, pts, colour, name, opacity = 0.95) {
   const end = pts[pts.length - 1];
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.30, 0.40, 40),
     new THREE.MeshBasicMaterial({
-      color: colour, transparent: true, opacity: 0.95,
+      color: colour, transparent: true, opacity,
       depthWrite: false, side: THREE.DoubleSide,
     }),
   );
@@ -760,7 +906,7 @@ function roundRect(g, x, y, w, h, r) {
 function clearChildren(group) {
   const materials = new Set();
   group.traverse((obj) => {
-    if (obj.isMesh || obj.isSprite) {
+    if (obj.isMesh || obj.isSprite || obj.isPoints) {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) materials.add(obj.material);
     }

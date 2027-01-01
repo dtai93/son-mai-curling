@@ -19,6 +19,7 @@ import './skins-mode-carryover.js';
 import './data-skips.js';
 import './lacquer-lanes-remember-every-path.js';
 import './lacquer-inlay-ice.js';
+import './sweep-decision-split.js';
 import './ice-report-hall-weather.js';
 import './rules.js';
 import './data-feats.js';
