@@ -985,7 +985,7 @@ function hallArchitecture(hallId) {
 function atmosphere() {
   const g = new THREE.Group(); g.name = 'atmosphere';
   // Confetti + li xi (cup celebration; hidden until setArenaCelebration).
-  const COUNT = 260;
+  const COUNT = 130; // FIX4 item 3b: half the confetti
   const confetti = instanced(new THREE.PlaneGeometry(0.11, 0.16),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), COUNT, 'confetti-li-xi');
   const cols = ['#D7263D', '#FFC94A', '#1FA88B', '#E84393', '#2E7FD9', '#FF7A45'];
@@ -993,7 +993,7 @@ function atmosphere() {
   const seeds = [];
   for (let i = 0; i < COUNT; i++) {
     confetti.setColorAt(i, col.set(i % 5 === 0 ? '#C81E3A' : cols[i % cols.length]));
-    seeds.push({ x: 30 + rand() * 12, z: -2.4 + rand() * 4.8, off: rand(), spin: 1 + rand() * 3, drift: rand() * 6.28 });
+    seeds.push({ x: 32.5 + rand() * 7, z: -2.2 + rand() * 3.4, off: rand(), spin: 1 + rand() * 3, drift: rand() * 6.28 });
   }
   if (confetti.instanceColor) confetti.instanceColor.needsUpdate = true;
   confetti.visible = false;
@@ -1143,7 +1143,10 @@ function updateArenaDetail(group, t, opts = null, selfDriven = false) {
   if (a.confetti.visible) {
     a.seeds.forEach((sd, i) => {
       const fall = (sd.off + t * 0.085) % 1;
-      const y = 7.2 - fall * 7.0;
+      // FIX4 item 3b: confetti lives in the top third of the cup
+      // frame (y 2.0..4.6 m over the house), never raining through
+      // the trophy/winners/house hero band.
+      const y = 4.6 - fall * 2.6;
       setInst(a.confetti, i,
         sd.x + Math.sin(t * 1.4 + sd.drift) * 0.45, y,
         sd.z + Math.cos(t * 1.1 + sd.drift) * 0.3,

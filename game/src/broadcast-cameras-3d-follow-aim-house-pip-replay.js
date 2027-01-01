@@ -58,8 +58,11 @@ export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
  *   Live aiming keeps the interactive hack rig as `aim-live`.
  * - replay (Hue night): high near-top-down on the house, tilted
  *   ~24 degrees from vertical, before/after ghosts readable.
- * - cup (Hoi An): low hero angle on the trophy podium in the
- *   foreground, red celebrating team behind the house.
+ * - cup (Hoi An): FIX4 item 3b tight hero shot from south-southwest,
+ *   elevated enough to read the final house beside the podium:
+ *   trophy on its podium west of the house, four red winners in an
+ *   arc north/east of the house, house ~440 px wide, winners
+ *   ~190 px tall (arms up), all between the map and shop panels.
  * House is the orthographic top-down PiP camera; see
  * house-cam-measures-cm-distances.js for its half-width.
  */
@@ -69,7 +72,7 @@ export const CAMERA_RIGS = Object.freeze({
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
   replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [33.5, 11, 4.5], target: [35.4, 0, 0], fov: 38 }),
-  cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [27.2, 1.9, 9.0], target: [35.6, 1.1, 0.1], fov: 43 }),
+  cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [32.2, 4.2, 7.2], target: [35.5, 0.75, 0], fov: 40 }),
   house: Object.freeze({
     type: 'orthographic',
     pos: [SHEET.teeX, 12, 0.001],

@@ -615,28 +615,22 @@ function desiredCast(state) {
   }
 
   if (shot === 'cup') {
-    // Three celebrating winners behind/beside the house, clear of
-    // resting stones, plus one idle rival. Never over the house ring
-    // centre from the cup camera (far side, x beyond the tee).
+    // FIX4 item 3b: FOUR red Hong Hac winners (render overrides the
+    // cast team to hong on cup) in a tight arc north/east of the
+    // final house, beside the podium west of the house, facing the
+    // south-southwest hero camera (yaw turns local +X toward the
+    // camera). No idle rival: the tight frame is trophy + winners
+    // + house only. Spots clear the resting stones and the house
+    // ring; projected heights ~185-205 px (arms up).
     const spots = [
-      [TEE_X + HOUSE_R + 0.85, -1.25],
-      [TEE_X + HOUSE_R + 1.05, 0.05],
-      [TEE_X + HOUSE_R + 0.85, 1.35],
+      [35.7, -2.1], [36.9, -2.25], [37.9, -1.75], [38.35, -0.75], // arc east so the trophy never covers a winner's legs
     ];
     spots.forEach(([x, z], i) => {
-      let zz = z;
-      while (clearOfStones(x, zz, stones, null, 0.7) < 0 && Math.abs(zz) < 2.1) {
-        zz += zz >= 0 ? 0.35 : -0.35;
-      }
       cast.push({
         key: 'celebrating:' + throwerTeam + ':' + i, role: 'celebrating',
         team: throwerTeam, pose: 'celebrating',
-        x, z: zz, yaw: Math.PI, phaseAngle: 0,
+        x, z, yaw: -1.98, phaseAngle: 0, // face the SSW hero camera
       });
-    });
-    cast.push({
-      key: 'idle:' + otherTeam + ':0', role: 'idle', team: otherTeam, pose: 'idle',
-      x: TEE_X + HOUSE_R + 0.5, z: -2.0, yaw: Math.PI, phaseAngle: 0,
     });
     return cast;
   }

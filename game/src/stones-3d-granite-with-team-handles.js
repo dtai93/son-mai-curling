@@ -105,6 +105,7 @@ function parts() {
     bodyGeo: new THREE.LatheGeometry(profile, 48),
     bandGeo: new THREE.CylinderGeometry(RADIUS + 0.002, RADIUS + 0.002, 0.03, 48, 1, true),
     topGeo: new THREE.CircleGeometry(0.24, 48),
+    badgeMats: {},
     baseGeo: new THREE.CylinderGeometry(0.095, 0.11, 0.022, 32),
     postGeo: new THREE.CylinderGeometry(0.02, 0.024, 0.05, 12),
     archGeo: new THREE.TorusGeometry(0.08, 0.023, 12, 28, Math.PI),
@@ -180,6 +181,35 @@ function teamMaterial(team, handleColour) {
 }
 
 /** One stone group, origin at the ice under its centre, handle along +X. */
+/** Numbered rank badge sprite material (white disc, dark outline,
+ * team ring, black numeral), cached per team+rank. */
+function badgeMaterial(team, rank) {
+  const p = parts();
+  const key = `${team}:${rank}`;
+  if (p.badgeMats[key]) return p.badgeMats[key];
+  let tex = null;
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2);
+    g.fillStyle = '#FFF8EC'; g.fill();
+    g.lineWidth = 10; g.strokeStyle = '#1A1420'; g.stroke();
+    g.beginPath(); g.arc(64, 64, 46, 0, Math.PI * 2);
+    g.lineWidth = 7; g.strokeStyle = TEAM_COLOURS[team] || TEAM_COLOURS.hong; g.stroke();
+    g.fillStyle = '#1A1420';
+    g.font = 'bold 62px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(rank), 64, 68);
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  p.badgeMats[key] = new THREE.SpriteMaterial({
+    map: tex || undefined, transparent: true, depthWrite: false,
+  });
+  return p.badgeMats[key];
+}
+
 function createStoneMesh(team, handleColour) {
   const p = parts();
   const mat = teamMaterial(team, handleColour);
@@ -195,6 +225,19 @@ function createStoneMesh(team, handleColour) {
   top.rotation.x = -Math.PI / 2;
   top.position.y = HEIGHT + 0.001;
   stone.add(body, band, top);
+  // FIX4 items 3/5c: numbered badge for counting stones, shown by
+  // syncStoneMeshes when the renderer passes a rank for this stone.
+  // Layer 1 = main view only, so the House Cam PiP stays clean for
+  // its own overlay chips.
+  const badge = new THREE.Sprite(badgeMaterial(team, 1));
+  badge.scale.set(0.38, 0.38, 1);
+  badge.position.set(0, 0.46, 0); // centred: handle rotation must not orbit it
+  badge.name = 'rank-badge';
+  badge.renderOrder = 12;
+  badge.visible = false;
+  badge.layers.set(1);
+  stone.add(badge);
+  stone.userData.rankBadge = badge;
   // Chrome rim highlights above/below the striking band.
   for (const y of [HEIGHT / 2 + 0.017, HEIGHT / 2 - 0.017]) {
     const rim = new THREE.Mesh(p.rimGeo, p.chrome);
@@ -292,7 +335,7 @@ function createStoneMesh(team, handleColour) {
  * handle rotation follows stone.rot / stone.angle / stone.rotation when present.
  * Meshes are pooled in poolMap (keyed by stone.id, else index) and reused.
  */
-function syncStoneMeshes(group, stones, poolMap, cosmetics) {
+function syncStoneMeshes(group, stones, poolMap, cosmetics, ranks) {
   const pool = poolMap || new Map();
   const seen = new Set();
   const list = stones || [];
@@ -308,6 +351,16 @@ function syncStoneMeshes(group, stones, poolMap, cosmetics) {
       mesh = createStoneMesh(stone.team, handleColour);
       pool.set(key, mesh);
       group.add(mesh);
+    }
+    // FIX4 items 3/5c: numbered badge on counting stones. `ranks`
+    // is a Map (or plain object) stone.id -> 1/2/3 from the renderer.
+    const rank = ranks
+      ? (typeof ranks.get === 'function' ? ranks.get(stone.id) : ranks[stone.id])
+      : null;
+    const badge = mesh.userData.rankBadge;
+    if (badge) {
+      badge.visible = !!rank && stone.alive !== false;
+      if (rank) badge.material = badgeMaterial(stone.team, rank);
     }
     mesh.position.set(stone.x || 0, 0, stone.y || 0);
     const angle = stone.rot ?? stone.angle ?? stone.rotation ?? 0;

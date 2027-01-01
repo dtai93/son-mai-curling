@@ -408,10 +408,20 @@ function renderFrame3D(canvas, hudCanvas, state) {
   ctx.rig = rig;
 
   const stones = Array.isArray(s.stones) ? s.stones : [];
+  // FIX4 item 3: numbered badges on the cup final-house counting
+  // stones (closest two, the scoring read beside the podium).
+  const rankCount = s.shotName === 'cup' ? 2 : 0;
+  const countingRanks = new Map(stones
+    .filter((st) => st && st.alive !== false
+      && Math.hypot(st.x - SHEET.teeX, st.y) <= SHEET.houseR)
+    .sort((a, b) => Math.hypot(a.x - SHEET.teeX, a.y)
+      - Math.hypot(b.x - SHEET.teeX, b.y))
+    .slice(0, rankCount)
+    .map((st, i) => [st.id, i + 1]));
   // Keep the stone mesh pool across frames (FIX2 F2): without it every
   // frame minted fresh meshes and a stale ability aura could never
   // switch off. syncStoneMeshes returns the pool map to hand back.
-  ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined, cosmeticsForState(s));
+  ctx.stonePool = syncStoneMeshes(stonesGroup, stones, ctx.stonePool || undefined, cosmeticsForState(s), countingRanks);
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
@@ -513,6 +523,35 @@ function renderFrame3D(canvas, hudCanvas, state) {
     if (flowers) flowers.visible = !foregroundClear;
     const bench = ctx.arena.getObjectByName('team-bench');
     if (bench) bench.visible = s.shotName !== 'cup';
+    // FIX4 item 3b: tight cup hero frame - no far second sheet and
+    // no broadcast camera rig in frame; restored on every other shot.
+    const secondSheet = ctx.arena.getObjectByName('second-sheet');
+    if (secondSheet) secondSheet.visible = s.shotName !== 'cup';
+    const camOperator = ctx.arena.getObjectByName('broadcast-camera-operator');
+    if (camOperator) camOperator.visible = s.shotName !== 'cup';
+    // Crowd/stands become a soft background strip on cup: pushed
+    // back, lowered and compressed so the band is <= 25% of frame
+    // height behind the winners (projected in layout.cupMetrics).
+    const stands = ctx.arena.getObjectByName('stands');
+    if (stands) {
+      // Scale about the house-end pivot (36, -4), not the origin:
+      // world = (0.75x + 9, 0.75y - 0.3, 0.75z - 3.2) on cup.
+      const cupStrip = s.shotName === 'cup';
+      stands.position.set(cupStrip ? 9 : 0, cupStrip ? -0.3 : 0, cupStrip ? -3.2 : 0);
+      stands.scale.setScalar(cupStrip ? 0.75 : 1);
+    }
+  }
+  if (ctx.hallGroup) {
+    const cupShot = s.shotName === 'cup';
+    const crowdFaces = ctx.hallGroup.getObjectByName('crowd-faces');
+    if (crowdFaces) {
+      crowdFaces.position.set(cupShot ? 9 : 0, cupShot ? -0.3 : 0, cupShot ? -3.2 : 0);
+      crowdFaces.scale.setScalar(cupShot ? 0.75 : 1);
+    }
+    for (const name of ['cameras-photographers', 'foreground-depth']) {
+      const obj = ctx.hallGroup.getObjectByName(name);
+      if (obj) obj.visible = !cupShot;
+    }
   }
   if (ctx.hallGroup) {
     const hidePeach = s.shotName === 'replay';
@@ -573,6 +612,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const stoneR0 = SHEET.stoneR * SHEET.stoneScale;
   const stoneLayout = stones.map((stone) => ({
     id: stone.id, team: stone.team, x: stone.x, y: stone.y,
+    rank: countingRanks.get(stone.id) || null,
     screen: projectToScreen(rig.camera, stone.x, 0.06, stone.y),
     bbox: projectBox(rig.camera, {
       min: [stone.x - stoneR0, 0, stone.y - stoneR0],
@@ -758,6 +798,26 @@ function renderFrame3D(canvas, hudCanvas, state) {
     trophy: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
       ? { bbox: projectBox(rig.camera, ctx.stagingInfo.trophyBox),
           world: ctx.stagingInfo.trophyBox } : null,
+    // FIX4 cup metrics for the coordinator gates (items 3/3b/5d).
+    countingRanks: [...countingRanks.entries()].map(([id, rank]) => ({ id, rank })),
+    cupMetrics: s.shotName === 'cup' ? {
+      houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
+      trophyHeightPx: (ctx.stagingInfo && ctx.stagingInfo.trophyBox)
+        ? (projectBox(rig.camera, ctx.stagingInfo.trophyBox) || {}).h || 0 : 0,
+      peopleHeightsPx: peopleLayout.map((person) => person.bbox ? person.bbox.h : 0),
+      winners: peopleLayout.filter((person) => person.role === 'celebrating').length,
+      // Projected crowd band (centre columns, cup strip transform
+      // applied: y*0.75-0.3, z*0.75-3.2) as a fraction of frame height.
+      crowdStripFraction: (() => {
+        const band = bboxOfPoints([34, 36, 38].flatMap((x) => [
+          projectToScreen(rig.camera, x, -0.3, -2.88 * 0.75 - 3.2),
+          projectToScreen(rig.camera, x, 2.05 * 0.75 - 0.3, -5.81 * 0.75 - 3.2),
+        ]));
+        return band ? band.h / FRAME_H : null;
+      })(),
+      secondSheetVisible: false, cameraRigVisible: false,
+      confetti: (ctx.stagingInfo && ctx.stagingInfo.confetti) || 0,
+    } : null,
     ledBoard: (ctx.hallGroup && ctx.hallGroup.userData.ledBoard) || null,
     inlays: lanesGroup.userData.inlays || [],
     jumbotronScore: jumboScore,

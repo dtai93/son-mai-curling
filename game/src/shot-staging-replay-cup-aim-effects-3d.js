@@ -202,17 +202,22 @@ function buildCup(state) {
   const group = new THREE.Group();
   group.name = 'shot-staging-cup';
   const ladder = (state.cup && state.cup.ladder) || [];
-  // FIX2 A cup: podium in the foreground of the low hero camera,
-  // trophy fully visible, nothing covering it.
-  const px = 33.8; const pz = 1.8;
+  // FIX4 items 3/3b/5d: podium BESIDE the final house (west edge,
+  // on the ice inside the near board), tight hero camera from the
+  // south-southwest. The podium base sits in front of / above the
+  // near-board sightline, so no barrier covers the trophy base;
+  // the old foreground board dressing is removed below.
+  const px = 33.55; const pz = 1.0; // clear of the map panel, base above the near-board sightline
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
-    trophyBox: { min: [px - 0.95, 0, pz - 0.75], max: [px + 0.95, 2.55, pz + 0.75] } };
+    podium: { x: px, z: pz },
+    finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [1, 2] },
+    trophyBox: { min: [px - 0.85, 0, pz - 0.62], max: [px + 0.85, 2.32, pz + 0.62] } };
   const lacquerMat = std('#B3261E', 0.4, 0.08);
   const goldMat = std(GOLD, 0.22, 0.85, { emissive: GOLD_DEEP, emissiveIntensity: 0.28 });
-  group.add(box(2.2, 0.22, 1.4, lacquerMat, px, 0.11, pz));
-  group.add(box(1.7, 0.22, 1.1, std(LACQUER, 0.4, 0.08), px, 0.33, pz));
-  group.add(box(1.2, 0.24, 0.8, lacquerMat, px, 0.56, pz));
-  group.add(box(2.24, 0.06, 1.44, goldMat, px, 0.24, pz));
+  group.add(box(1.9, 0.18, 1.2, lacquerMat, px, 0.09, pz));
+  group.add(box(1.5, 0.18, 0.95, std(LACQUER, 0.4, 0.08), px, 0.27, pz));
+  group.add(box(1.1, 0.2, 0.72, lacquerMat, px, 0.46, pz));
+  group.add(box(1.94, 0.05, 1.24, goldMat, px, 0.2, pz));
 
   // Procedural gold trophy: lathe cup, stem, foot, twin handles, red gems.
   const trophy = new THREE.Group();
@@ -240,30 +245,25 @@ function buildCup(state) {
   const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), goldMat);
   star.position.y = 1.62;
   trophy.add(star);
-  trophy.scale.setScalar(0.95);
-  trophy.position.set(px, 0.68, pz);
+  trophy.scale.setScalar(1.0);
+  trophy.position.set(px, 0.56, pz);
   group.add(trophy);
-  const yawToCamera = Math.atan2(28.5 - px, 8.2 - pz);
-  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.9, 0.52, px - 0.2, 0.36, pz + 0.78, yawToCamera));
+  const yawToCamera = Math.atan2(32.2 - px, 7.2 - pz);
+  group.add(plate(['TẾT CUP', 'LACQUER CUP 2027'], 1.7, 0.46, px - 0.1, 0.3, pz + 0.66, yawToCamera));
 
-  // Eight skip name plates along the far boards, facing the camera.
-  ladder.slice(0, 8).forEach((entry, i) => {
-    const x = 30.2 + i * 1.78;
-    group.add(box(1.68, 0.52, 0.1, std(LACQUER, 0.45, 0.05), x, 0.62, -2.86));
-    group.add(plate([entry.name, entry.result], 1.6, 0.46, x, 0.62, -2.79));
-    info.skipPlates += 1;
-  });
+  // FIX4 item 3b: the eight 3D skip plates along the far boards are
+  // removed from the tight hero frame (the HUD skip roster strip at
+  // the bottom still carries all eight names/results).
+  void ladder;
 
   // Frozen fireworks above the stands: seeded radial spark bursts.
   const rand = rng(0xF17E);
   const bursts = [
-    { x: 30, y: 3.6, z: -5.5, color: '#FF4B3E', r: 1.5 },
-    { x: 35, y: 4.2, z: -6, color: GOLD, r: 1.8 },
-    { x: 40, y: 3.8, z: -5.5, color: JADE, r: 1.6 },
-    { x: 43, y: 4.4, z: -6, color: '#FFC94A', r: 1.7 },
-    { x: 32.5, y: 4.5, z: -5, color: CREAM, r: 1.2 },
+    { x: 34, y: 4.4, z: -6, color: GOLD, r: 1.3 },
+    { x: 38.5, y: 4.0, z: -5.5, color: '#FF4B3E', r: 1.1 },
+    { x: 31, y: 4.7, z: -5, color: JADE, r: 1.0 },
   ];
-  const perBurst = 44;
+  const perBurst = 26;
   const sparks = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.52, 0.06, 0.06),
     new THREE.MeshBasicMaterial({ color: '#FFFFFF' }),
@@ -301,18 +301,20 @@ function buildCup(state) {
   const confetti = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(0.13, 0.19),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
-    140,
+    70, // FIX4 item 3b: half the confetti
   );
   const confCols = ['#D7263D', '#FFC94A', '#1FA88B', '#E84393', '#2E7FD9', '#FF7A45'];
   const cRand = rng(0xC09F);
   const cDummy = new THREE.Object3D();
   const cCol = new THREE.Color();
-  for (let i = 0; i < 140; i++) {
-    const nearTrophy = i < 70;
+  for (let i = 0; i < 70; i++) {
+    // Mostly in the top third of the frame: high over the podium /
+    // winners, only a few drifting lower at the edges.
+    const high = i < 52;
     cDummy.position.set(
-      nearTrophy ? px + (cRand() - 0.5) * 4.4 : 38.6 + (cRand() - 0.5) * 2.6,
-      0.4 + cRand() * 2.8,
-      nearTrophy ? pz + (cRand() - 0.5) * 3.2 : (cRand() - 0.5) * 3.6,
+      px + 1.6 + (cRand() - 0.5) * 6.4,
+      high ? 2.5 + cRand() * 1.7 : 1.6 + cRand() * 0.8,
+      (cRand() - 0.5) * 3.4,
     );
     cDummy.rotation.set(cRand() * Math.PI, cRand() * Math.PI, cRand() * Math.PI);
     cDummy.updateMatrix();
@@ -321,55 +323,14 @@ function buildCup(state) {
   }
   confetti.name = 'cup-confetti-li-xi';
   group.add(confetti);
-  info.confetti = 140;
+  info.confetti = 70;
 
-  // FIX3 item 9: the big red foreground board (near board of the
-  // neighbouring sheet, z 4.54, filling the cup foreground) is no
-  // longer empty: TẾT CUP 2027 emblem plate centred on it, peach
-  // blossom sprigs at both ends and a lì xì unlock row along its
-  // face. All below the trophy sightline, clear of the podium.
-  const board = new THREE.Group();
-  board.name = 'cup-foreground-board-dressing';
-  const emblem = plate(['TẾT CUP 2027', '★ LACQUER CUP ★'], 3.4, 0.72, 33.1, 0.46, 4.72, -0.32);
-  board.add(emblem);
-  let blossoms = 0;
-  const bRand = rng(0xB10550);
-  for (const cx of [30.9, 35.3]) {
-    // Peach sprig: short branch + pink blossom cluster in a small pot
-    // standing on the board line.
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.24, 12), std('#A51F16', 0.55));
-    pot.position.set(cx, 0.12, 4.78);
-    board.add(pot);
-    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.85, 8), std('#4A2E1B', 0.9));
-    branch.position.set(cx, 0.6, 4.78);
-    branch.rotation.z = cx < 33 ? -0.22 : 0.22;
-    board.add(branch);
-    for (let i = 0; i < 14; i++) {
-      const a = bRand() * Math.PI * 2;
-      const rr = 0.08 + bRand() * 0.3;
-      const bloom = new THREE.Mesh(
-        new THREE.SphereGeometry(0.07 + bRand() * 0.055, 10, 8),
-        std(bRand() < 0.4 ? '#E84393' : '#F7A8C4', 0.8));
-      bloom.position.set(cx + Math.cos(a) * rr, 0.78 + bRand() * 0.5, 4.78 + Math.sin(a) * rr * 0.6);
-      board.add(bloom);
-      blossoms += 1;
-    }
-  }
-  // Lì xì unlock row: six red envelopes with gold seals under emblem.
-  let liXi = 0;
-  for (let i = 0; i < 6; i++) {
-    const ex = 31.55 + i * 0.62;
-    const env = box(0.34, 0.46, 0.035, std('#C81E3A', 0.45), ex, 0.24, 4.8, -0.1);
-    env.castShadow = false;
-    board.add(env);
-    const seal = new THREE.Mesh(new THREE.CircleGeometry(0.075, 20), basic('#FFD95E', 0.98));
-    seal.position.set(ex + 0.02, 0.3, 4.83);
-    seal.rotation.y = -0.1;
-    board.add(seal);
-    liXi += 1;
-  }
-  group.add(board);
-  info.cupBoard = { emblem: 'TẾT CUP 2027', peachBlossoms: blossoms, liXi };
+  // FIX4 items 3b/5d: the big red foreground board dressing (emblem
+  // plate, peach sprigs, li xi row at z 4.72) is REMOVED, and the
+  // renderer hides the second sheet + camera rig on the cup shot,
+  // so nothing stands between the hero camera and the trophy base.
+  info.cupBoard = { removed: true, foregroundBoard: 0 };
+
   return { group, info };
 }
 
