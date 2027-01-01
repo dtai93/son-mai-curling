@@ -19,7 +19,6 @@
 
 import { PALETTE, SHEET, TEAMS } from './config.js';
 import { noteBox, noteLabel } from './layout-log.js';
-import { drawStone } from './render-stones.js';
 import { SANS, labelWidth, roundRect, text } from './theme.js';
 
 /** Canonical PiP size; paintHouseCam scales its insides to any rect. */
@@ -260,6 +259,35 @@ function paintMeasureLines(ctx, measured, shot, second, cx, cy, ppm, stoneR, toC
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = PALETTE.ink;
   ctx.stroke();
+  ctx.restore();
+}
+
+/** Compact granite stone for the PiP (was render-stones drawStone;
+ * local since the dead 2D renderer was removed in FIX6 part 1). */
+function drawStone(ctx, x, y, r, team, handle) {
+  if (!(r > 0)) return;
+  const hong = team !== 'bach';
+  ctx.save();
+  ctx.fillStyle = 'rgba(18, 20, 24, 0.38)';
+  ctx.beginPath(); ctx.ellipse(x + r * 0.16, y + r * 0.30, r * 1.05, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+  const body = ctx.createRadialGradient(x - r * 0.38, y - r * 0.42, r * 0.08, x, y, r);
+  body.addColorStop(0, '#8B9096'); body.addColorStop(0.55, '#3C4146'); body.addColorStop(1, '#15171A');
+  ctx.fillStyle = body;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = Math.max(1.5, r * 0.18); ctx.strokeStyle = '#07080A'; ctx.stroke();
+  const top = ctx.createRadialGradient(x - r * 0.24, y - r * 0.28, r * 0.04, x, y, r * 0.72);
+  if (hong) { top.addColorStop(0, '#FF6A45'); top.addColorStop(0.55, '#D7263D'); top.addColorStop(1, '#8D140E'); }
+  else { top.addColorStop(0, '#5FE3D2'); top.addColorStop(0.55, '#1FA88B'); top.addColorStop(1, '#0B6B5C'); }
+  ctx.fillStyle = top;
+  ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = Math.max(1.25, r * 0.10); ctx.strokeStyle = '#F5C542'; ctx.stroke();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(handle || 0);
+  ctx.fillStyle = hong ? '#6E100C' : '#084E44';
+  const barW = r * 0.5, barH = Math.max(2, r * 0.11);
+  roundRect(ctx, -barW / 2, -r * 0.5, barW, barH, barH / 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath(); ctx.ellipse(x - r * 0.28, y - r * 0.34, r * 0.15, r * 0.08, -0.7, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 

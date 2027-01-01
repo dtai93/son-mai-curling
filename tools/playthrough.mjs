@@ -1318,8 +1318,8 @@ function readInlayBias(pearlTiles, eggTiles, x, y) {
 }
 
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const port = 19451; // unique to this playthrough; only own children are killed
-const gamePort = 18108;
+const port = Number(process.env.PLAY_DEBUG_PORT || 19451); // unique per run; only own children are killed
+const gamePort = Number(process.env.PLAY_GAME_PORT || 18108);
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const profile = mkdtempSync(join(tmpdir(), 'sonmai-play-'));
 
@@ -1398,7 +1398,7 @@ async function evalJson(expression) {
 }
 
 async function openGame() {
-  await send('Page.navigate', { url: `http://127.0.0.1:${gamePort}/?renderer=2d` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${gamePort}/` }); // FIX6: 2D fallback removed, drive the 3D renderer
   for (let i = 0; i < 40; i++) {
     await delay(100);
     const ready = await evalJson(`document.body && document.body.dataset.ready || ''`);
@@ -1435,7 +1435,7 @@ async function hold(on) {
 }
 
 async function pump(n) {
-  return evalJson(`window.__sonMaiPump(${n | 0}, 0.05)`);
+  return evalJson(`window.__sonMaiPump(${n | 0}, 0.05, false)`);
 }
 
 async function key(code) {
@@ -1530,7 +1530,7 @@ try {
   errors.length = 0;
   await openGame();
   await hold(true);
-  await clickButton('local');
+  await key('Digit4'); // title-screen local start (was 2D 'local' button)
   await hold(true);
   const localStart = await snap();
   if (localStart.mode !== 'local') throw new Error(`local start landed on ${localStart.mode} ${localStart.phase}`);
