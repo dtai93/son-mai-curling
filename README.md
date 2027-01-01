@@ -1,14 +1,17 @@
-# Sơn Mài Curling — Living Lacquer Ice
+# Sơn Mài Curling — sweep gold lacquer into the ice: 8 rival skips, 5 Vietnamese halls, 12 trials, 18 feats, an 8-call shot wheel and a NO SWEEP vs SWEEP HARD decision on every last stone
 
 **Sơn Mài Curling in full 3D — Sweep Gold-Leaf Lanes, Braid Gold-Jade Knots, Outsmart 8 Adaptive Skips Across Vietnamese Lacquer Halls.**
 
 - **Full 3D lacquer halls** — procedural arenas with crowd, lanterns and broadcast cameras; press **C** to cycle broadcast → aim → house → replay, and watch the delivery follow-cam chase the stone from the hack to the house.
 - **Tactical House Cam** — a top-down picture-in-picture of the house with the closest stones numbered 1/2/3, the three plan paths drawn as arrows with their win % at the tips, and each stone's distance to the button in cm.
+- **NO SWEEP vs SWEEP HARD decision split** — two real physics rollouts from the moving stone (sweep effort 0 vs 1) drawn on the ice as a dashed slate line and a luminous gold ribbon with a frost-brush trail, plus a decision card with the exact carry/curl delta in cm and who lies shot rock either way.
+- **Dynamic ice wear** — a 12×36 pebble grid wears down under every stone and broom stroke across ends 1–8: burnished fast channels glide farther, frost-bitten wings bite more curl, and the physics, forecast and sweep split all read the same grid. Resurface (**R**) resets it.
+- **Brass caliper MEASURE CAM + AI intent** — tight measures get a brass vernier inset from the button pin to the two closest stones (real cm to 0.1, press **M**); the aim screen previews the rival skip's real next call (e.g. KHÓI NEXT: TAKEOUT #1) from the same AI that will throw it.
 - **Full-sheet minimap + HURRY HARD!** — a top-down strip tracks every stone from HACK to HOUSE while you play; sweeping throws a big HURRY HARD! call over the ice and lights the sweep bar.
 - **Monte Carlo forecast** — every plan card is a real simulated delivery on the remembered ice, with a curved forecast fan, a translucent ghost stone at the predicted rest spot, live win / blank / steal odds and S/A/B/C shot grades.
 - **Weight meter + 8-call shot wheel** — GUARD / DRAW / TAKEOUT / PEEL zones on the meter match glowing bands on the ice; the wheel calls Draw, Guard, Freeze, Tap-back, Peel, Raise, Double and Runback (keys **1–8**).
 - **Living Lacquer Memory** — every stone polishes a gold-leaf or jade lane that persists up to 5 ends; where the two colours cross they braid a Gold-Jade Knot, the fastest ice on the sheet. Resurface twice a match (**R**) to wipe the memory clean.
-- **Lacquer inlay** — from end 3, worn ice reveals xà cừ mother-of-pearl (+8% glide) and vỏ trứng eggshell (+25% curl) tiles, called out on the ice with their real multipliers.
+- **Lacquer inlay** — from end 3, worn ice reveals xà cừ mother-of-pearl (+8% glide) and vỏ trứng eggshell (+25% curl) tiles, rendered as translucent lacquer under the ice (no sticker rims), with their real multipliers in the legend-free clean HUD.
 - **8 rival skips, once-per-match abilities** — Mai (Lotus Draw), Khói (Smoke Freeze), Lan (Jade Raise), Bình (River Takeout), Tùng (Pine Guard), Ngọc (Pearl Tick), Hùng (Drum Double) and Sơn (Lacquer Corner), each with a signature shot and an ability card (**E**) that fires once per match; the rival reads your habits and counters your dominant turn.
 - **5 halls, 5 ice reports** — Cửu Long, Hà Nội Red Pavilion, Đà Lạt Pine Sheet, Huế Imperial Rink and Hội An Lantern Sheet, each with a per-hall ice report (temperature, friction, curl) priced into the physics, the forecast and the weight meter.
 - **Momentum + crowd** — shot quality swings a momentum bar, lifts the 3D crowd to its feet and triggers a synthesized roar on big stones.
@@ -17,9 +20,11 @@
 - **Real curling underneath** — hammer and last-stone tactics, the five-rock Free Guard Zone, eight ends and an extra end if the hall is level, 3 broom rigs with sweeper stamina and broom heat.
 - **Offline, no network** — vendored three.js r170 (`game/vendor/three.module.min.js`, MIT, see `game/vendor/THREE-LICENSE.txt`) + procedural models, synthesized WebAudio; no build step.
 
-[![bounty](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/b/best-curling-game-20261228-2125)
-[![rank](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/rank.svg)](https://make.fun/b/best-curling-game-20261228-2125)
-[![reward](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/reward.svg)](https://make.fun/b/best-curling-game-20261228-2125)
+[![bounty](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+
+Bounty: https://make.fun/bounty/best-curling-game-20261228-2125
 
 ## Play
 
@@ -53,7 +58,7 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 
 ## Shot frames
 
-- `?shot=cover&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone sweeping home in 3D, HURRY HARD! over the ice, forecast line to the ghost stone, minimap, inlay callouts and the House Cam with numbered stones.
+- `?shot=cover&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone sweeping home in 3D, HURRY HARD! over the ice, forecast line to the ghost stone, minimap, the NO SWEEP vs SWEEP HARD decision card and the labelled HOUSE CAM with numbered stones.
 - `?shot=aim&seed=1` — 3D aim view: 8-call shot wheel, weight meter with ice bands, Monte Carlo forecast fan and 3-plan deck, ice report, ability cards and the rival's read on you.
 - `?shot=replay&seed=1` — multicam slow-mo replay of a double takeout, Trial 5/12, before-ghosts at the displaced stones' pre-impact spots, momentum needle and crowd on its feet.
 - `?shot=cup&seed=1` — Vietnam tour map with Hội An marked as the final stop, Tết Cup 2027 trophy and bracket, lì xì shop unlocks, daily challenge, stars and feats.
