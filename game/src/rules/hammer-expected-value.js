@@ -18,10 +18,16 @@ export function hammerExpectedValue(state, planner) {
   return acc / weightSum;
 }
 
-/** One decimal, sign on the positive side: "+1.7 pts". Shared with the scoreboard. */
+/**
+ * Expected points for the team that holds the hammer.
+ * Positive: "+1.7 pts". Negative means the other team is favoured to
+ * score, so the scoreboard reads "HAMMER · steal risk 1.2" (the hammer
+ * word is already on the board; this function supplies the rest).
+ */
 export function formatHammerEv(value) {
   if (!Number.isFinite(value)) return '';
   const rounded = Math.round(value * 10) / 10;
+  if (rounded < 0) return `· steal risk ${Math.abs(rounded).toFixed(1)}`;
   const sign = rounded > 0 ? '+' : '';
   return `${sign}${rounded.toFixed(1)} pts`;
 }

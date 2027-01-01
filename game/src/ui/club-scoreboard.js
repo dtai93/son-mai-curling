@@ -126,13 +126,13 @@ const CSS = [
   '#club-scoreboard .mid-meta{padding-left:8px;display:flex;gap:6px;align-items:center;}',
   '#club-scoreboard .end-label{font-size:30px;line-height:28px;font-weight:800;color:#F2D16B;letter-spacing:0;}',
   '#club-scoreboard .last-stone{font-size:12px;font-weight:800;color:#2B1B12;background:#F2D16B;padding:1px 4px;letter-spacing:0;}',
-  '#club-scoreboard .hammer-slot{display:flex;align-items:center;gap:6px;padding-right:8px;white-space:nowrap;}',
+  '#club-scoreboard .hammer-slot{display:flex;align-items:center;gap:4px;padding-right:6px;white-space:nowrap;}',
   '#club-scoreboard .hammer-slot[hidden]{display:none;}',
-  '#club-scoreboard .hammer-icon{width:18px;height:18px;flex:0 0 18px;background:',
-  'linear-gradient(#F2D16B,#F2D16B) 0 2px/18px 6px no-repeat,',
-  'linear-gradient(#FFF8EC,#FFF8EC) 7px 8px/5px 10px no-repeat;}',
-  '#club-scoreboard .hammer-word{font-size:26px;line-height:30px;font-weight:800;letter-spacing:0;color:#F2D16B;}',
-  '#club-scoreboard .ev-slot{font-size:20px;font-weight:800;color:#FFF8EC;letter-spacing:0;}',
+  '#club-scoreboard .hammer-icon{width:16px;height:16px;flex:0 0 16px;background:',
+  'linear-gradient(#F2D16B,#F2D16B) 0 2px/16px 5px no-repeat,',
+  'linear-gradient(#FFF8EC,#FFF8EC) 6px 7px/4px 9px no-repeat;}',
+  '#club-scoreboard .hammer-word{font-size:18px;line-height:26px;font-weight:800;letter-spacing:0;color:#F2D16B;}',
+  '#club-scoreboard .ev-slot{font-size:15px;font-weight:800;color:#FFF8EC;letter-spacing:0;}',
 ].join('');
 
 function ensureStyle() {
