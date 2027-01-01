@@ -3288,8 +3288,104 @@ function distToSegment(point, a, b) {
 
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('tools/shots-check.mjs')) main();
 
+/** FIX7B clean captures. Old layouts (no revision) keep the FIX2 gates. */
+function checkLayoutFix7b(shot, layout, fails) {
+  const bad = (what) => fails.push(`${shot.id} fix7b ${what}`);
+  const cam = layout.camera || {};
+  if (!Array.isArray(cam.pos) || cam.pos.length !== 3 || !Array.isArray(cam.target) || cam.target.length !== 3
+    || !Number.isFinite(cam.fov)) bad('camera geometry');
+  const wantName = {
+    cover: 'overhead-house-cover',
+    aim: 'overhead-aim-aim',
+    replay: 'overhead-house-replay',
+    cup: 'overhead-cup-cup',
+  }[shot.kind];
+  if (cam.name !== wantName) bad(`camera ${cam.name} want ${wantName}`);
+  const stones = Array.isArray(layout.stones) ? layout.stones : [];
+  const visible = stones.filter((st) => st.screen && !st.screen.behind
+    && st.screen.x >= 0 && st.screen.x <= 1280 && st.screen.y >= 0 && st.screen.y <= 800);
+  if (shot.kind === 'cover') {
+    if (visible.length < 6) bad(`stones ${visible.length}`);
+    const teams = new Set(visible.map((st) => st.team));
+    if (!teams.has('hong') || !teams.has('bach')) bad('both teams');
+  }
+  const oh = layout.overhead || {};
+  if (shot.kind !== 'cup') {
+    const lo = shot.kind === 'aim' ? 60 : 65;
+    const hi = shot.kind === 'aim' ? 70 : 72;
+    if (!(oh.pitchDeg >= lo && oh.pitchDeg <= hi)) bad(`pitch ${oh.pitchDeg}`);
+    if (!(oh.ringEllipseRatio >= 0.9)) bad(`ellipse ${oh.ringEllipseRatio}`);
+    if (!oh.houseInside) bad('house outside');
+  }
+  const pip = layout.pip && layout.pip.rect;
+  if (!pip || pip.x !== 1018 || pip.y !== 96 || pip.w !== 250 || pip.h !== 168) bad('pip rect');
+  if (!Array.isArray(layout.pip && layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
+  const ui = Array.isArray(layout.ui) ? layout.ui : [];
+  const names = ui.map((rect) => rect.name);
+  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter']);
+  if (ui.length > 5) bad(`ui count ${ui.length}`);
+  for (const name of names) if (!allowed.has(name)) bad(`ui ${name}`);
+  for (const name of ['scoreboard', 'house-cam-pip', 'decision-card']) {
+    if (!names.includes(name)) bad(`missing ${name}`);
+  }
+  if (shot.kind === 'aim' && !names.includes('weight-meter')) bad('missing weight-meter');
+  if (shot.kind !== 'aim' && names.includes('weight-meter')) bad('weight meter off aim');
+  const text = String(layout.decisionCard || '');
+  const extra = shot.kind === 'aim' ? String((layout.weightZone || {}).label || '') : '';
+  const words = `${text} ${extra}`.split(/\s+/).filter(Boolean).length;
+  if (words > 25) bad(`words ${words}`);
+  if (shot.kind === 'cover') {
+    if (!text.includes('NO SWEEP:') || !text.includes('SWEEP HARD:') || !text.includes('Hồng') || !text.includes('Bạch')) bad(`card ${text}`);
+  }
+  if (shot.kind === 'aim') {
+    const zone = layout.weightZone || {};
+    const id = String(zone.id || '');
+    if (!id || !String(zone.label || '').toUpperCase().includes(id.toUpperCase())) bad(`zone ${JSON.stringify(zone)}`);
+    if (!(layout.aimDots >= 8)) bad(`aim dots ${layout.aimDots}`);
+  }
+  if (shot.kind === 'replay') {
+    if (!/scores \d/.test(text) || !text.includes('→')) bad(`card ${text}`);
+    const ranks = layout.countingRanks || [];
+    if (ranks.length < 3) bad(`ranks ${ranks.length}`);
+    if (!layout.sweepDecision || !layout.sweepDecision.isSweepSave) bad('sweep save');
+  }
+  if (shot.kind === 'cup') {
+    const tb = layout.trophy && layout.trophy.bbox;
+    if (!tb || tb.h < 200 || tb.w <= 0 || tb.h > tb.w * 4
+      || tb.x < 0 || tb.y < 88 || tb.x + tb.w > 1280 || tb.y + tb.h > 800) bad(`trophy ${JSON.stringify(tb)}`);
+    if (!text.includes('Hội An')) bad(`card ${text}`);
+    if (layout.cupMetrics && layout.cupMetrics.confetti > 0) bad('confetti');
+    const winners = (layout.people || []).filter((person) => person.role === 'celebrating' && !person.offFrame);
+    if (winners.length < 2) bad(`winners ${winners.length}`);
+    for (const winner of winners) {
+      const legs = winner.parts || {};
+      if (!legs.leftLeg || !legs.rightLeg) bad('winner legs');
+    }
+  }
+  const rects = ui.filter((r) => r && r.opaque >= 0.5);
+  const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
+  const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+  let area = 0;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    for (let j = 0; j + 1 < ys.length; j++) {
+      const cx = (xs[i] + xs[i + 1]) / 2;
+      const cy = (ys[j] + ys[j + 1]) / 2;
+      if (rects.some((r) => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h)) {
+        area += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+      }
+    }
+  }
+  const pct = area / (1280 * 800) * 100;
+  const gate = shot.kind === 'cover' ? 20 : 25;
+  if (pct > gate) bad(`hud ${pct.toFixed(2)}% > ${gate}%`);
+  const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'hoi-an' }[shot.kind];
+  if (wantHall && layout.hall !== wantHall) bad(`hall ${layout.hall} want ${wantHall}`);
+  REPORT.push(`${shot.id} fix7b ${cam.name} hud ${pct.toFixed(1)}%`);
+}
+
 /** M1 3D gates: camera recorded, stones projected in frame, both teams. */
 function checkLayout3d(shot, layout, fails, jpg) {
+  if (layout.revision === 'fix7b') return checkLayoutFix7b(shot, layout, fails, jpg);
   if (!layout.camera || !Array.isArray(layout.camera.pos)) fails.push(`${shot.id} 3d-camera-missing`);
   const stones = Array.isArray(layout.stones) ? layout.stones : [];
   const visible = stones.filter((st) => st.screen && !st.screen.behind && st.screen.x >= 0 && st.screen.x <= 1280 && st.screen.y >= 0 && st.screen.y <= 800);

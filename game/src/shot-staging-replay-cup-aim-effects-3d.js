@@ -107,8 +107,9 @@ function plate(lines, w, h, x, y, z, yaw = 0) {
 
 function ghostStone(pose, tint) {
   const group = new THREE.Group();
+  const ghostR = SHEET.stoneR * (SHEET.stoneScale || 1);
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.345, 0.345, 0.115, 40),
+    new THREE.CylinderGeometry(ghostR, ghostR, 0.114, 28),
     std(tint, 0.3, 0.05, { transparent: true, opacity: 0.35, emissive: tint, emissiveIntensity: 0.25, depthWrite: false }),
   );
   body.position.y = 0.058;
@@ -146,7 +147,8 @@ function buildReplay(state) {
   // FIX3 item 7: extra gold circle rings removed entirely; the flake
   // burst at the single impact point carries the collision.
 
-  // Gold-leaf flake particles: seeded quads frozen mid-burst at the marks.
+  // Gold-leaf burst stays behind Tab. A rest shot shows the stones.
+  if (state && state.hudDetail) {
   const rand = rng(0xC1EA4);
   const perMark = 44; // FIX3: single impact point, slightly denser burst
   const flakes = new THREE.InstancedMesh(
@@ -175,6 +177,7 @@ function buildReplay(state) {
   flakes.count = idx;
   info.flakes = idx;
   group.add(flakes);
+  }
 
   // FIX3 item 7 / FIX2 G anti-clutter: motion-streak ribbons and speed
   // lines removed; ghosts + dotted arrows + one burst tell the story.
@@ -196,7 +199,7 @@ function buildCup(state) {
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
     podium: { x: px, z: pz },
     finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [1, 2] },
-    trophyBox: { min: [px - 0.85, 0, pz - 0.62], max: [px + 0.85, 2.32, pz + 0.62] } };
+    trophyBox: { min: [px - 1.02, 0, pz - 0.72], max: [px + 1.02, 2.40, pz + 0.72] } };
   const lacquerMat = std('#B3261E', 0.4, 0.08);
   const goldMat = std(GOLD, 0.22, 0.85, { emissive: GOLD_DEEP, emissiveIntensity: 0.28 });
   group.add(box(1.9, 0.18, 1.2, lacquerMat, px, 0.09, pz));
@@ -244,7 +247,9 @@ function buildCup(state) {
   // the bottom still carries all eight names/results).
   void ladder;
 
-  // Frozen fireworks above the stands: seeded radial spark bursts.
+  // Fireworks stay in the game behind the Tab detail toggle.
+  // Clean captures keep the trophy and the winners, not the sparks.
+  if (state && state.hudDetail) {
   const rand = rng(0xF17E);
   const bursts = [
     { x: 34, y: 4.4, z: -6, color: GOLD, r: 1.3 },
@@ -285,6 +290,7 @@ function buildCup(state) {
   sparks.count = idx;
   info.fireworks = idx;
   group.add(sparks);
+  }
   // FIX2 A cup: confetti + li xi envelopes frozen around podium/team.
   const confetti = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(0.13, 0.19),
@@ -427,7 +433,7 @@ function buildAim(state) {
   });
   spine[0] = { x: SHEET.hackX, y: 0 };
   spine[spine.length - 1] = { x: mean.x, y: mean.y };
-  if (spine.length > 2) {
+  if (spine.length > 2 && state && state.hudDetail) {
     const ACROSS = [-1, -0.55, 0, 0.55, 1]; // edge .. core .. edge
     const positions = [];
     const colors = [];
@@ -488,6 +494,8 @@ function buildAim(state) {
   }
   // Concentric oval landing zone at the forecast mean: red edge
   // (alpha 0.55) -> orange -> gold core (alpha 0.92), cream ring.
+  // Clean captures use the dotted curl path instead of this fan.
+  if (state && state.hudDetail) {
   const ovalLayers = [
     { sx: 1.95, sz: 1.08, colour: '#E83A1E', alpha: 0.55, y: 0.058 },
     { sx: 1.38, sz: 0.76, colour: '#FF7A1E', alpha: 0.70, y: 0.062 },
@@ -509,6 +517,7 @@ function buildAim(state) {
   ovalRing.renderOrder = 7;
   ovalRing.traverse((o) => o.layers.set(1));
   group.add(ovalRing);
+  }
 
   // FIX3 item 6: neighbouring sheet (right of frame, centre z 7.1) is
   // in use: two sweepers practising a draw, a skip calling it, their

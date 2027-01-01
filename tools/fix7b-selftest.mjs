@@ -126,6 +126,16 @@ check(cele.ringEllipseRatio >= 0.9, `celebration ellipse ${cele.ringEllipseRatio
 check(cele.bounds.z0 < -SHEET.halfWidth, `celebration far-side room z0 ${cele.bounds.z0}`);
 check(!cele.secondSheetVisible, 'second sheet is outside the celebration frame');
 
+const cupCam = cam.frameCupClose();
+check(cupCam.pitchDeg >= 65 && cupCam.pitchDeg <= 72, `frameCupClose pitch ${cupCam.pitchDeg}`);
+check(cupCam.screenRightIsPlusX, 'cup sheet +X is screen right');
+check(cupCam.farSideIsUp, 'cup far side is toward the top of the frame');
+check(cupCam.trophyPx && cupCam.trophyPx.h >= 200, `cup trophy height ${cupCam.trophyPx && cupCam.trophyPx.h}`);
+check(cupCam.trophyPx && cupCam.trophyPx.y >= 90, `cup trophy top ${cupCam.trophyPx && cupCam.trophyPx.y}`);
+check(cupCam.trophyPx && cupCam.trophyPx.y + cupCam.trophyPx.h <= 720, `cup trophy bottom ${cupCam.trophyPx && (cupCam.trophyPx.y + cupCam.trophyPx.h)}`);
+check(cupCam.trophyPx && cupCam.trophyPx.x >= 0 && cupCam.trophyPx.x + cupCam.trophyPx.w <= 1280, 'cup trophy inside the width');
+check(cupCam.trophyPx && cupCam.trophyPx.h < cupCam.trophyPx.w * 4, 'cup trophy is not a stretched pole');
+
 const scene = new THREE.Scene();
 const trail = createBrushFrostTrail(THREE, scene);
 const width = frostRibbonWidth();
@@ -346,6 +356,7 @@ if (failures.length) {
 console.log('fix7b selftest passed');
 console.log(`house pitch ${house.pitchDeg.toFixed(2)} ellipse ${house.ringEllipseRatio.toFixed(3)}`);
 console.log(`hog pitch ${hog.pitchDeg.toFixed(2)} celebration pitch ${cele.pitchDeg.toFixed(2)}`);
+console.log(`cup pitch ${cupCam.pitchDeg.toFixed(2)} trophy ${cupCam.trophyPx.h.toFixed(0)}px at ${cupCam.trophyPx.x.toFixed(0)},${cupCam.trophyPx.y.toFixed(0)} ${cupCam.trophyPx.w.toFixed(0)}x${cupCam.trophyPx.h.toFixed(0)}`);
 console.log(`zones ${zones.map((z) => `${z.label} ${z.lo.toFixed(3)}`).join(' | ')}`);
 console.log(`meter ${meter.labelText}`);
 console.log(`hammer EV ${ev.toFixed(3)}`);

@@ -382,7 +382,9 @@ function desiredCast(state) {
     x: x == null ? TEE_X + HOUSE_R + 0.5 : x, z: z == null ? skipZ : z, yaw: Math.PI, phaseAngle: 0,
   });
 
-  const sliding = (shot === 'cover' || shot === 'replay' || phase === 'slide' || phase === 'replay') && state.delivery;
+  const speed = state.delivery ? Math.hypot(state.delivery.vx || 0, state.delivery.vy || 0) : 0;
+  const stoneMoving = !!(state.delivery && (shot === 'cover' || speed > 0.12 || (state.delivery.moving && shot !== 'replay')));
+  const sliding = stoneMoving && state.delivery;
   if (sliding) {
     const stone = state.delivery;
     const speed = Math.hypot(stone.vx || 0, stone.vy || 0);
@@ -454,25 +456,24 @@ function desiredCast(state) {
   }
 
   if (shot === 'cup') {
-    // FIX4 item 3b: FOUR red Hong Hac winners (render overrides the
-    // cast team to hong on cup) in a tight arc north/east of the
-    // final house, beside the podium west of the house, facing the
-    // south-southwest hero camera (yaw turns local +X toward the
-    // camera). No idle rival: the tight frame is trophy + winners
-    // + house only. Spots clear the resting stones and the house
-    // ring; projected heights ~185-205 px (arms up).
-    // FIX7 PART4: arc moved south/east off the far barrier so both
-    // slim legs read fully on the ice, clear of the LED board line.
+    // Closer cup camera sits on the near side (+Z) looking toward -Z.
+    // Local +X is the figure front; yaw -π/2 sends that front to world
+    // +Z, toward the camera. Three winners stand just east of the
+    // podium (x 33.08) and outside the 12-ft ring, on the near ice.
     const spots = [
-      [36.1, -1.62], [37.25, -1.78], [38.15, -1.32], [38.55, -0.42],
+      [34.55, 1.22], [35.25, 1.62], [35.95, 1.12],
     ];
     spots.forEach(([x, z], i) => {
       cast.push({
         key: 'celebrating:' + throwerTeam + ':' + i, role: 'celebrating',
         team: throwerTeam, pose: 'celebrating',
-        x, z, yaw: -1.98, phaseAngle: 0, // face the SSW hero camera
+        x, z, yaw: -Math.PI / 2, phaseAngle: 0,
       });
     });
+    return cast;
+  }
+  if (shot === 'replay') {
+    addSkip(1.35, 37.4);
     return cast;
   }
   addSkip(0.62);

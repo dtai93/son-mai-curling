@@ -509,8 +509,10 @@ function drawHouseCamOverlay(g, stones, options = {}) {
     g.fillText(label, cx, cy + 1);
   }
 
-  // Title pill, top-left inside the frame.
-  if (title) {
+  // Clean captures drop the title and the cm sentence so the pip
+  // stays a picture of the rings. The measures are still returned.
+  const quiet = !!options.quiet;
+  if (title && !quiet) {
     fitFont(g, title, 17, rect.w - 40);
     const w = g.measureText(title).width + 24;
     roundedRectPath(g, rect.x + 8, rect.y + 8, w, 26, 13);
@@ -527,6 +529,7 @@ function drawHouseCamOverlay(g, stones, options = {}) {
 
   // Cm summary pill along the bottom inside the frame; the whole
   // measure line always fits by shrinking, never by truncating.
+  if (!quiet) {
   fitFont(g, summary, 17, rect.w - 36);
   roundedRectPath(g, footerRect.x, footerRect.y, footerRect.w, footerRect.h, 13);
   g.fillStyle = 'rgba(122,23,18,0.92)';
@@ -538,6 +541,7 @@ function drawHouseCamOverlay(g, stones, options = {}) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(summary, rect.x + rect.w / 2, rect.y + rect.h - 20);
+  }
 
   // Rounded lacquer frame (4px) with gold border (2px), kept inside rect.
   roundedRectPath(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, 12);

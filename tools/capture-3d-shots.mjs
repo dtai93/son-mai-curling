@@ -23,10 +23,10 @@ const QUALITY_LO = 60;
 // rig name across shots fails capture (checked in capturePass), and a
 // shot recorded on any other rig fails validateLayout.
 const CAMERA_NAMES = {
-  cover: 'broadcast-dalat',
-  aim: 'behind-thrower-hanoi',
-  replay: 'house-topdown-hue',
-  cup: 'podium-hero-hoian',
+  cover: 'overhead-house-cover',
+  aim: 'overhead-aim-aim',
+  replay: 'overhead-house-replay',
+  cup: 'overhead-cup-cup',
 };
 
 // Windows paths: import.meta.url gives /E:/... on win32, so strip the
@@ -235,91 +235,95 @@ function validateLayout(shot, layout) {
     if (!('broom' in parts)) bad(`person ${person.role} parts.broom`);
   }
   if (!Array.isArray(layout.knots)) bad('knots');
-  for (const knot of layout.knots) if (!knot.screen || !knot.bbox) bad('knot screen/bbox');
+  for (const knot of layout.knots) {
+    if (!knot.screen) bad('knot screen');
+    if (knot.screen && !knot.screen.behind && !knot.bbox) bad('knot bbox');
+  }
   if (!Array.isArray(layout.lanes)) bad('lanes');
   for (const lane of layout.lanes) {
     if (!Array.isArray(lane.screen) || lane.screen.length < 2) bad(`lane ${lane.team} screen points`);
   }
   const paths = layout.paths || {};
   if (!Array.isArray(paths.sweptPoints) || !Array.isArray(paths.unsweptPoints)) bad('paths swept/unswept points');
-  // FIX2 A/E: House Cam top-right on cover/aim/replay; the aim thrower
-  // inset is gone (thrower is big in the behind-hack main view).
-  if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
-    const rect = layout.pip && layout.pip.rect;
-    if (!rect || rect.x !== 1018 || rect.y !== 64 || rect.w !== 250 || rect.h !== 200) bad('pip rect 1018,64 250x200');
-    if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
-  } else if (layout.pip) bad('pip present on cup');
-  if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');
+  if (layout.revision !== 'fix7b') bad('revision fix7b');
+  if (layout.throwerPip) bad('throwerPip present');
+  const oh = layout.overhead || {};
+  if (shot !== 'cup') {
+    const lo = shot === 'aim' ? 60 : 65;
+    const hi = shot === 'aim' ? 70 : 72;
+    if (!(oh.pitchDeg >= lo && oh.pitchDeg <= hi)) bad(`overhead pitch ${oh.pitchDeg}`);
+    if (!(oh.ringEllipseRatio >= 0.9)) bad(`ring ellipse ${oh.ringEllipseRatio}`);
+    if (!oh.houseInside) bad('house outside the frame');
+    if (!oh.teeFrac || !(oh.teeFrac.x >= 0.6)) bad(`tee x ${oh.teeFrac && oh.teeFrac.x}`);
+  }
+  const pip = layout.pip && layout.pip.rect;
+  if (!pip || pip.x !== 1018 || pip.y !== 96 || pip.w !== 250 || pip.h !== 168) bad('pip rect 1018,96 250x168');
+  if (pip.w / FRAME_W > 0.2) bad('pip wider than 20%');
+  if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
+  const ui = Array.isArray(layout.ui) ? layout.ui : [];
+  const uiNames = ui.map((rect) => rect.name);
+  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter']);
+  if (ui.length > 5) bad(`ui count ${ui.length}`);
+  for (const name of uiNames) if (!allowed.has(name)) bad(`ui ${name}`);
+  for (const name of ['scoreboard', 'house-cam-pip', 'decision-card']) {
+    if (!uiNames.includes(name)) bad(`ui ${name}`);
+  }
+  if (shot === 'aim' && !uiNames.includes('weight-meter')) bad('ui weight-meter');
+  if (shot !== 'aim' && uiNames.includes('weight-meter')) bad('weight meter off aim');
+  const cardRect = ui.find((rect) => rect.name === 'decision-card');
+  if (cardRect && (cardRect.w > 560 || cardRect.h > 70)) bad(`decision card ${cardRect.w}x${cardRect.h}`);
+  const text = String(layout.decisionCard || '');
+  const cardWords = text.split(/\s+/).filter(Boolean).length
+    + (shot === 'aim' ? String((layout.weightZone || {}).label || '').split(/\s+/).filter(Boolean).length : 0);
+  if (cardWords > 25) bad(`words outside scoreboard ${cardWords}`);
+  if (shot === 'cover') {
+    const lines = text.split('\n');
+    if (lines.length !== 2 || !lines[0].startsWith('NO SWEEP:') || !lines[1].includes('SWEEP HARD:')) bad(`cover card ${text}`);
+    if (lines[0] === lines[1]) bad('cover outcomes identical');
+    if (!text.includes('Hồng') || !text.includes('Bạch')) bad('cover diacritics');
+    const sweepers = (layout.people || []).filter((person) => person.role === 'sweeper' && !person.offFrame);
+    if (sweepers.length < 2) bad(`sweepers ${sweepers.length}`);
+    if (!(paths.swept > 2) || !(paths.unswept > 2)) bad('cover frost paths');
+  }
   if (shot === 'aim') {
-    const fc = layout.forecast || {};
-    if (fc.kind !== 'curved-gradient-fan') bad(`forecast kind ${fc.kind} want curved-gradient-fan`);
-    if (!Number.isFinite(fc.inHousePct) || fc.inHousePct < 0 || fc.inHousePct > 100) bad('forecast inHousePct');
-    if (typeof fc.label !== 'string' || !fc.label.includes(`${fc.inHousePct}% IN HOUSE`)) bad('forecast label % IN HOUSE');
-    if (!fc.mean || !Number.isFinite(fc.mean.x) || !Number.isFinite(fc.mean.y)) bad('forecast mean');
-    if (!layout.staging || !(layout.staging.forecastPoints > 2)) bad('staging forecastPoints >2 (cone spine)');
-    const thrower = (layout.people || []).find((person) => person.role === 'thrower');
-    if (!thrower || thrower.offFrame || !(thrower.screenHeightPx >= 220)) {
-      bad(`aim thrower height ${thrower && thrower.screenHeightPx} want >=220 in frame`);
+    const zone = layout.weightZone || {};
+    const id = String(zone.id || '');
+    const label = String(zone.label || '');
+    if (!id || !label.toUpperCase().includes(id.toUpperCase())) bad(`weight zone ${JSON.stringify(zone)}`);
+    const index = ['guard', 'draw', 'tap', 'takeout', 'peel'].indexOf(id);
+    if (index < 0 || !(zone.markerPct >= index * 20 && zone.markerPct <= (index + 1) * 20 + 0.05)) {
+      bad(`marker ${zone.markerPct} outside ${id}`);
     }
+    if (!(layout.aimDots >= 8)) bad(`aim dots ${layout.aimDots}`);
+  }
+  if (shot === 'replay') {
+    if (!/scores \d/.test(text) || !text.includes('→')) bad(`replay card ${text}`);
+    if (!/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)) bad('replay diacritics');
+    const ranks = layout.countingRanks || [];
+    if (ranks.length < 3) bad(`counting ranks ${ranks.length}`);
+    const sd = layout.sweepDecision || {};
+    if (!sd.isSweepSave) bad('replay sweepDecision isSweepSave');
   }
   if (shot === 'cup') {
     const tb = layout.trophy && layout.trophy.bbox;
-    if (!tb || !(tb.w > 0) || !(tb.h > 0) || tb.x < 0 || tb.y < 0
-      || tb.x + tb.w > FRAME_W || tb.y + tb.h > FRAME_H) bad('trophy bbox fully in frame');
-  }
-  const led = layout.ledBoard || {};
-  if (led.heightM !== 0.5 || typeof led.text !== 'string' || !led.text.includes('CURLING')) {
-    bad('ledBoard 0.5m scrolling board');
-  }
-  const uiNames = (layout.ui || []).map((rect) => rect.name);
-  // FIX2 F6/G: cup consolidates scoreboard/hint into banner+shop+roster.
-  if (shot !== 'cup') {
-    for (const name of ['scoreboard', 'hint-bar']) {
-      if (!uiNames.includes(name)) bad(`ui ${name}`);
+    if (!tb || !(tb.h >= 200) || !(tb.w > 0) || tb.h > tb.w * 4
+      || tb.x < 0 || tb.y < 0 || tb.x + tb.w > FRAME_W || tb.y + tb.h > FRAME_H) {
+      bad(`trophy ${JSON.stringify(tb)} want natural >=200px in frame`);
     }
-  } else if (uiNames.includes('scoreboard') || uiNames.includes('hint-bar')
-    || !uiNames.includes('li-xi-shop')) {
-    bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
-  }
-  if (shot === 'cover' && !uiNames.includes('call-card')) bad('ui call-card');
-  if (shot === 'replay' && !uiNames.includes('replay-comparison')) bad('ui replay-comparison');
-  if (shot === 'replay' && uiNames.includes('call-card')) bad('replay call-card present, want comparison strip');
-  if (shot === 'cover' && !uiNames.includes('sweep-decision-card')) bad('ui sweep-decision-card');
-  if (shot === 'aim') {
-    // FIX2 F1: meter + wheel replace the call strip on the aim shot.
-    for (const name of ['weight-meter', 'shot-wheel']) {
-      if (!uiNames.includes(name)) bad(`ui ${name}`);
-    }
-    if (uiNames.includes('call-card') || uiNames.includes('legend')) {
-      bad('aim call-card/legend present, want meter+wheel instead');
-    }
-    const meter = layout.weightMeter || {};
-    if (!meter.rect || meter.rect.w > 60 || meter.zone !== 'draw') {
-      bad(`weightMeter ${JSON.stringify(meter)} want <=60px DRAW needle`);
-    }
-    const wheel = layout.shotWheel || {};
-    if (!wheel.rect || wheel.diameter > 220 || wheel.selected !== 'draw'
-      || !Array.isArray(wheel.calls) || wheel.calls.length !== 8) {
-      bad(`shotWheel ${JSON.stringify(wheel)} want <=220px 8 calls DRAW selected`);
-    }
-    const bands = layout.weightBands || {};
-    if (!bands.visible || !Array.isArray(bands.bands) || bands.bands.length !== 3
-      || bands.zone !== 'draw') {
-      bad(`weightBands ${JSON.stringify(bands)} want 3 visible bands, DRAW active`);
+    if (!text.includes('Hội An')) bad(`cup card ${text}`);
+    if (layout.cupMetrics && layout.cupMetrics.confetti > 0) bad('cup confetti');
+    const winners = (layout.people || []).filter((person) => person.role === 'celebrating' && !person.offFrame);
+    if (winners.length < 2) bad(`winners ${winners.length}`);
+    for (const winner of winners) {
+      const legs = winner.parts || {};
+      if (!legs.leftLeg || !legs.rightLeg) bad(`winner legs ${winner.role}`);
+      for (const leg of [legs.leftLeg, legs.rightLeg]) {
+        if (leg.y < 80 || leg.y + leg.h > 790) bad(`winner leg clipped ${leg.y}`);
+      }
     }
   }
-  if (shot === 'replay' && !uiNames.includes('measure-cam')) bad('ui measure-cam');
-  if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
-  if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');
-  if (!Array.isArray(layout.propTypes) || new Set(layout.propTypes).size < 8) bad('propTypes >=8');
-  if (!Number.isFinite(layout.uiFreeFraction)) bad('uiFreeFraction');
-  if (!Number.isFinite(layout.iceFraction)) bad('iceFraction');
-  if (!Number.isFinite(layout.actualIceFraction)) bad('actualIceFraction');
-  // FIX7 PART3 HUD budget: union of ALL panels with alpha >= 0.5
-  // (House Cam, scoreboard, hint bar and staging included, alpha
-  // counted in full so lowering opacity cannot evade it).
   {
-    const rects = (layout.ui || []).filter((r) => r && r.opaque >= 0.5);
+    const rects = ui.filter((r) => r && r.opaque >= 0.5);
     const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
     const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
     let area = 0;
@@ -333,19 +337,11 @@ function validateLayout(shot, layout) {
       }
     }
     const pct = area / (FRAME_W * FRAME_H) * 100;
-    const gate = shot === 'cover' ? 28 : 30;
+    const gate = shot === 'cover' ? 20 : 25;
     layout.hudUnionPct = Math.round(pct * 100) / 100;
-    if (pct > gate) bad(`hud union ${pct.toFixed(2)}% > ${gate}% (alpha>=0.5, all panels)`);
+    if (pct > gate) bad(`hud union ${pct.toFixed(2)}% > ${gate}%`);
   }
-  if (shot === 'replay') {
-    const sd = layout.sweepDecision || {};
-    if (!sd.isSweepSave) bad('replay sweepDecision isSweepSave');
-    const mc = layout.measureCam || {};
-    if (!(mc.deltaCm <= 10)) bad(`replay measure delta ${mc.deltaCm}cm want <=10`);
-    if (!paths.swept || !paths.unswept) bad('replay swept/unswept paths');
-  }
-  if (!Array.isArray(layout.texts) || !layout.texts.length) bad('texts');
-  if (!Array.isArray(layout.tags)) bad('tags');
+  if (!Number.isFinite(layout.uiFreeFraction)) bad('uiFreeFraction');
   if (typeof layout.hall !== 'string' || !layout.hall) bad('hall id');
 }
 

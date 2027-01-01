@@ -25,6 +25,16 @@ export function createOverheadCam(THREE, sheet, opts) {
     frameCelebration() {
       return applySolved(THREE, api, S, viewWidth, viewHeight, celebrationTarget(S, viewWidth, viewHeight, insets));
     },
+    /**
+     * Closer Hội An frame. Same placeCamera as the sheet views
+     * (near side +Z, looking toward -Z, camera.up +Y) so sheet +X
+     * stays screen-right. Pitch stays inside 65–72. The look point
+     * sits between the podium and the button so a natural ~2.4 m
+     * trophy reads at least 200 px, with the house still to the right.
+     */
+    frameCupClose() {
+      return applyCupClose(THREE, api, S, viewWidth, viewHeight);
+    },
     pitchDeg() {
       return measurePitch(THREE, camera);
     },
@@ -159,6 +169,53 @@ function celebrationTarget(S, viewWidth, viewHeight, insets) {
   };
 }
 
+/** Podium in buildCup: (33.08, 1.72), mesh crown about 2.4 m. */
+const CUP_TROPHY_BOX = Object.freeze({
+  min: [33.08 - 1.02, 0, 1.72 - 0.72],
+  max: [33.08 + 1.02, 2.4, 1.72 + 0.72],
+});
+
+function applyCupClose(THREE, api, S, viewWidth, viewHeight) {
+  const camera = api.camera;
+  const pitchDeg = 66;
+  const pitch = pitchDeg * Math.PI / 180;
+  camera.fov = 32;
+  camera.aspect = viewWidth / viewHeight;
+  let lookX = 35.05;
+  let lookZ = 0.35;
+  let height = 10.2;
+  let proj = null;
+  for (let i = 0; i < 18; i++) {
+    placeCamera(camera, lookX, lookZ, height, pitch);
+    proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
+    if (!proj || proj.h < 8) {
+      height *= 0.92;
+      continue;
+    }
+    const errH = Math.log(proj.h / 250);
+    height *= Math.exp(errH * 0.5);
+    height = Math.max(6.2, Math.min(16, height));
+    lookX += (proj.cx / viewWidth - 0.30) * 1.6;
+    if (proj.y < 108) lookZ -= 0.12;
+    else if (proj.y + proj.h > 680) lookZ += 0.1;
+  }
+  placeCamera(camera, lookX, lookZ, height, pitch);
+  proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
+  api.bounds = {
+    x0: CUP_TROPHY_BOX.min[0] - 0.4,
+    x1: S.teeX + S.houseR * 0.8,
+    z0: -0.6,
+    z1: CUP_TROPHY_BOX.max[2] + 0.4,
+    pitch: pitchDeg,
+    lookX,
+    lookZ,
+    name: 'cup',
+  };
+  const measured = api.measure(viewWidth, viewHeight);
+  measured.trophyPx = proj;
+  return measured;
+}
+
 function applySolved(THREE, api, S, viewWidth, viewHeight, target) {
   const camera = api.camera;
   camera.fov = target.fov;
@@ -221,6 +278,36 @@ function projectGround(THREE, camera, x, z) {
   const v = new THREE.Vector3(x, 0, z);
   v.project(camera);
   return v;
+}
+
+function projectPx(THREE, camera, x, y, z, viewWidth, viewHeight) {
+  const v = new THREE.Vector3(x, y, z);
+  v.project(camera);
+  return {
+    behind: v.z > 1,
+    x: (v.x * 0.5 + 0.5) * viewWidth,
+    y: (0.5 - v.y * 0.5) * viewHeight,
+  };
+}
+
+function projectAabb(THREE, camera, box, viewWidth, viewHeight) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      for (const z of [box.min[2], box.max[2]]) {
+        const p = projectPx(THREE, camera, x, y, z, viewWidth, viewHeight);
+        if (p.behind) return null;
+        if (p.x < x0) x0 = p.x;
+        if (p.y < y0) y0 = p.y;
+        if (p.x > x1) x1 = p.x;
+        if (p.y > y1) y1 = p.y;
+      }
+    }
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2 };
 }
 
 function measurePitch(THREE, camera) {

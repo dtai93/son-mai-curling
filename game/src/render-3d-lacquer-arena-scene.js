@@ -33,6 +33,7 @@ import { endPlanFromPlanner } from './ai/end-plan-from-planner.js';
 import * as landingForecast from './landing-forecast-monte-carlo.js';
 import * as khoi from './khoi-ai-reads-your-habits.js';
 import { predictShotTrajectory } from './physics-sim.js';
+import { scoreEnd } from './rules.js';
 
 function initContext(canvas) {
   const ctx = initRendererContext(canvas, {
@@ -58,8 +59,9 @@ function initContext(canvas) {
 /** Overhead is the default. C cycles to the other rigs. */
 function overheadMode(state) {
   const s = state || {};
-  if (s.shotName === 'cup' || s.phase === 'over') return 'celebration';
+  if (s.shotName === 'cup' || s.phase === 'over') return 'cup';
   if (s.shotName === 'aim' || (!s.shotName && s.phase === 'aim')) return 'aim';
+  if (s.shotName === 'cover' || s.shotName === 'replay') return 'house';
   if (s.phase === 'slide') {
     const stone = s.delivery;
     if (stone && stone.x >= SHEET.hogX) return 'house';
@@ -72,6 +74,7 @@ function frameOverhead(api, mode) {
   if (mode === 'aim') return api.frameAim();
   if (mode === 'hog') return api.frameSheetFromHog();
   if (mode === 'celebration') return api.frameCelebration();
+  if (mode === 'cup') return api.frameCupClose();
   return api.frameHouse();
 }
 
@@ -148,7 +151,7 @@ function applyReadableStones(pool, stones) {
 }
 
 function syncAimDots(group, points) {
-  const geo = group.userData.dotGeo || new THREE.SphereGeometry(0.03, 8, 6);
+  const geo = group.userData.dotGeo || new THREE.BoxGeometry(0.22, 0.015, 0.05);
   const mat = group.userData.dotMat || new THREE.MeshBasicMaterial({
     color: '#F2D16B', toneMapped: false,
   });
@@ -172,7 +175,9 @@ function syncAimDots(group, points) {
       walked += step;
       carry = 0;
       const dot = new THREE.Mesh(geo, mat);
-      dot.position.set(prev.x + ux * walked, 0.025, (prev.y || 0) + uy * walked);
+      dot.position.set(prev.x + ux * walked, 0.045, (prev.y || 0) + uy * walked);
+      // Local +X is the dash. rotation.y sends local +X to (cos θ, 0, -sin θ).
+      dot.rotation.y = Math.atan2(-uy, ux);
       group.add(dot);
     }
     carry += seg - walked;
@@ -204,6 +209,30 @@ function hudCacheKey(state) {
   return sig;
 }
 
+function teamName(team) {
+  if (team === 'hong') return 'Hồng';
+  if (team === 'bach') return 'Bạch';
+  return '';
+}
+
+/** Live split line. sweepDecisionLabel stays the WINS wording the playthrough asserts. */
+function splitPhrase(state, outcome) {
+  if (!outcome) return '';
+  const projected = outcome.projectedScore || [0, 0];
+  const score = `${projected[0]}-${projected[1]}`;
+  if (!outcome.team) return `blank (${score})`;
+  const verb = outcome.team === state.hammer ? 'scores' : 'steals';
+  return `${teamName(outcome.team)} ${verb} ${outcome.points} (${score})`;
+}
+
+function endResultPhrase(state) {
+  const alive = (state.stones || []).filter((stone) => stone && stone.alive !== false);
+  let scored = null;
+  try { scored = scoreEnd(alive); } catch (err) { scored = null; }
+  if (!scored || !scored.team || !scored.points) return 'Blank end';
+  return `${teamName(scored.team)} scores ${scored.points}`;
+}
+
 function refreshClubHud(state) {
   const widgets = window.__sonMaiWidgets;
   if (!widgets || !state) return;
@@ -224,20 +253,36 @@ function refreshClubHud(state) {
   widgets.scoreboard.update(state);
   const aiming = state.phase === 'aim' || state.shotName === 'aim';
   const detail = !!state.hudDetail;
-  const splitLabel = sweepDecisionLabel(state.sweepDecision);
+  const split = state.sweepDecision;
   let card = '';
-  if (state.shotName === 'cover' || (state.phase === 'slide' && splitLabel)) {
-    if (splitLabel) card = `NO SWEEP: ${splitLabel.noSweep}\nSWEEP HARD: ${splitLabel.sweep}`;
+  if (state.shotName === 'cover' || (state.phase === 'slide' && state.shotName !== 'replay' && split && split.unsweptOutcome)) {
+    if (split && split.unsweptOutcome && split.sweptOutcome) {
+      card = `NO SWEEP: ${splitPhrase(state, split.unsweptOutcome)}\nSWEEP HARD: ${splitPhrase(state, split.sweptOutcome)} · LACQUER LANE`;
+    }
+  } else if (state.shotName === 'replay' || state.phase === 'replay') {
+    const happened = endResultPhrase(state);
+    const planned = state.callId
+      || (state.endPlan && state.endPlan.steps && state.endPlan.steps[0])
+      || 'draw';
+    card = `${happened}\n${planned} → ${happened}`;
   } else if (aiming && state.endPlan && state.endPlan.text) {
     card = state.endPlan.text;
-  } else if (state.endPlan && state.endPlan.text
-    && (state.shotName === 'replay' || state.shotName === 'cup'
-      || state.phase === 'summary' || state.phase === 'over')) {
-    card = state.endPlan.text;
+  } else if (state.shotName === 'cup' || state.phase === 'over' || state.phase === 'summary') {
+    const totals = state.totals || {};
+    const hong = Number.isFinite(totals.hong) ? totals.hong : 0;
+    const bach = Number.isFinite(totals.bach) ? totals.bach : 0;
+    card = `Hội An · Hồng ${hong}-${bach}`;
   }
+  state.decisionCard = card;
   const showMeter = aiming && (detail || !state.shotName || state.shotName === 'aim');
-  const showCard = !!card && (detail || state.shotName !== 'cup' || !!state.endPlan);
+  const showCard = !!card;
   if (showMeter) widgets.weightMeter.update(state);
+  const meterApi = widgets.weightMeter;
+  state.weightZone = showMeter && meterApi ? {
+    id: meterApi.zoneId || '',
+    label: meterApi.labelText || '',
+    markerPct: meterApi.markerPct,
+  } : null;
   setWidgetHidden(widgets.weightMeter && widgets.weightMeter.element, !showMeter);
   if (showCard && widgets.planRibbon) {
     widgets.planRibbon.element.textContent = card;
@@ -948,7 +993,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
         label: '', // FIX6 PART6: forecast curve/ghost only, no brown tag box
       };
     })() });
-  if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
+  if (showPip && hudCtx) {
+    pip = drawHouseCamOverlay(hudCtx, stones, s.hudDetail ? {} : { title: '', quiet: true });
+  }
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));
   const stagingHud = s.hudDetail
@@ -1006,13 +1053,19 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const areaFractions = frameAreaFractions(rig.camera, allUi);
   const actualIce = areaFractions.ice;
   s.layout = {
+    revision: 'fix7b',
     camera: { name: rig.name, id: rig.id, pos: rig.pos.slice(), target: rig.target.slice(), fov: rig.fov },
     overhead: overheadMeasure ? {
       pitchDeg: overheadMeasure.pitchDeg,
       ringEllipseRatio: overheadMeasure.ringEllipseRatio,
       teeFrac: overheadMeasure.teeFrac,
+      houseInside: overheadMeasure.houseInside,
       mode: ctx.overhead.bounds && ctx.overhead.bounds.name,
+      trophyPx: overheadMeasure.trophyPx || null,
     } : null,
+    decisionCard: s.decisionCard || '',
+    weightZone: s.weightZone || null,
+    aimDots: ctx.aimDots ? ctx.aimDots.children.length : 0,
     ice: sheet.ice,
     house: sheet.house,
     stones: stoneLayout,
