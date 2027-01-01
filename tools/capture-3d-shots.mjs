@@ -308,15 +308,22 @@ function validateLayout(shot, layout) {
     if (!sd.isSweepSave) bad('replay sweepDecision isSweepSave');
   }
   if (shot === 'cup') {
+    if (!(oh.pitchDeg >= 20 && oh.pitchDeg <= 35)) bad(`cup pitch ${oh.pitchDeg}`);
     const tb = layout.trophy && layout.trophy.bbox;
-    if (!tb || !(tb.h >= 200) || !(tb.w > 0) || tb.h > tb.w * 4
+    if (!tb || !(tb.h >= 240) || !(tb.w > 0) || tb.h > tb.w * 4
       || tb.x < 0 || tb.y < 0 || tb.x + tb.w > FRAME_W || tb.y + tb.h > FRAME_H) {
-      bad(`trophy ${JSON.stringify(tb)} want natural >=200px in frame`);
+      bad(`trophy ${JSON.stringify(tb)} want natural >=240px in frame`);
     }
-    if (!text.includes('Hội An')) bad(`cup card ${text}`);
+    const icePts = (layout.ice && layout.ice.polygon || []).filter((p) => p && !p.behind);
+    const iceYs = icePts.map((p) => p.y);
+    const nearBand = iceYs.length ? (FRAME_H - Math.max(...iceYs)) / FRAME_H : 1;
+    if (!(layout.iceFraction >= 0.65) || nearBand > 0.08) {
+      bad(`cup ice ${layout.iceFraction} near ${nearBand.toFixed(3)}`);
+    }
+    if (!text.includes('Hội An Final')) bad(`cup card ${text}`);
     if (layout.cupMetrics && layout.cupMetrics.confetti > 0) bad('cup confetti');
     const winners = (layout.people || []).filter((person) => person.role === 'celebrating' && !person.offFrame);
-    if (winners.length < 2) bad(`winners ${winners.length}`);
+    if (winners.length < 4) bad(`winners ${winners.length}`);
     for (const winner of winners) {
       const legs = winner.parts || {};
       if (!legs.leftLeg || !legs.rightLeg) bad(`winner legs ${winner.role}`);

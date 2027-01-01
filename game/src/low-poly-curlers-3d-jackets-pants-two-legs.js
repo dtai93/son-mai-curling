@@ -447,12 +447,12 @@ function desiredCast(state) {
   }
 
   if (shot === 'cup') {
-    // Closer cup camera sits on the near side (+Z) looking toward -Z.
+    // Cup camera sits on the near side (+Z) looking toward -Z.
     // Local +X is the figure front; yaw -π/2 sends that front to world
-    // +Z, toward the camera. Three winners stand just east of the
-    // podium (x 33.08) and outside the 12-ft ring, on the near ice.
+    // +Z, toward the camera. Four winners stand just east of the
+    // podium (x ends 34.10) on the near ice, clear of the 12-ft ring.
     const spots = [
-      [34.55, 1.22], [35.25, 1.62], [35.95, 1.12],
+      [34.60, 1.82], [35.15, 2.00], [35.70, 1.76], [36.25, 2.00],
     ];
     spots.forEach(([x, z], i) => {
       cast.push({

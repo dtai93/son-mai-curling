@@ -135,12 +135,14 @@ check(cele.bounds.z0 < -SHEET.halfWidth, `celebration far-side room z0 ${cele.bo
 check(!cele.secondSheetVisible, 'second sheet is outside the celebration frame');
 
 const cupCam = cam.frameCupClose();
-check(cupCam.pitchDeg >= 65 && cupCam.pitchDeg <= 72, `frameCupClose pitch ${cupCam.pitchDeg}`);
+check(cupCam.pitchDeg >= 20 && cupCam.pitchDeg <= 35, `frameCupClose pitch ${cupCam.pitchDeg}`);
 check(cupCam.screenRightIsPlusX, 'cup sheet +X is screen right');
 check(cupCam.farSideIsUp, 'cup far side is toward the top of the frame');
-check(cupCam.trophyPx && cupCam.trophyPx.h >= 200, `cup trophy height ${cupCam.trophyPx && cupCam.trophyPx.h}`);
+check(cupCam.trophyPx && cupCam.trophyPx.h >= 240, `cup trophy height ${cupCam.trophyPx && cupCam.trophyPx.h}`);
 check(cupCam.trophyPx && cupCam.trophyPx.y >= 90, `cup trophy top ${cupCam.trophyPx && cupCam.trophyPx.y}`);
-check(cupCam.trophyPx && cupCam.trophyPx.y + cupCam.trophyPx.h <= 720, `cup trophy bottom ${cupCam.trophyPx && (cupCam.trophyPx.y + cupCam.trophyPx.h)}`);
+check(cupCam.trophyPx && cupCam.trophyPx.y + cupCam.trophyPx.h <= 735, `cup trophy bottom ${cupCam.trophyPx && (cupCam.trophyPx.y + cupCam.trophyPx.h)}`);
+check(cupCam.iceFraction >= 0.65, `cup ice ${cupCam.iceFraction}`);
+check(cupCam.nearBand <= 0.08, `cup near band ${cupCam.nearBand}`);
 check(cupCam.trophyPx && cupCam.trophyPx.x >= 0 && cupCam.trophyPx.x + cupCam.trophyPx.w <= 1280, 'cup trophy inside the width');
 check(cupCam.trophyPx && cupCam.trophyPx.h < cupCam.trophyPx.w * 4, 'cup trophy is not a stretched pole');
 

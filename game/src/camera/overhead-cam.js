@@ -26,11 +26,11 @@ export function createOverheadCam(THREE, sheet, opts) {
       return applySolved(THREE, api, S, viewWidth, viewHeight, celebrationTarget(S, viewWidth, viewHeight, insets));
     },
     /**
-     * Closer Hội An frame. Same placeCamera as the sheet views
-     * (near side +Z, looking toward -Z, camera.up +Y) so sheet +X
-     * stays screen-right. Pitch stays inside 65–72. The look point
-     * sits between the podium and the button so a natural ~2.4 m
-     * trophy reads at least 200 px, with the house still to the right.
+     * Hội An cup only. Same placeCamera as the sheet views (near
+     * side +Z, looking toward -Z, camera.up +Y) so sheet +X stays
+     * screen-right. Pitch is 34.5°, inside 20–35, low enough that
+     * the lathe cup, handles and base read as a trophy. The 5 m
+     * sheet fills the frame; the hall stays as a band behind it.
      */
     frameCupClose() {
       return applyCupClose(THREE, api, S, viewWidth, viewHeight);
@@ -193,30 +193,20 @@ const CUP_TROPHY_BOX = Object.freeze({
 
 function applyCupClose(THREE, api, S, viewWidth, viewHeight) {
   const camera = api.camera;
-  const pitchDeg = 66;
+  // Pitch 34.5° (inside 20–35). fov 17 and this look point put the
+  // near ice edge at ~92% of the frame and the far edge at ~22%, so
+  // the sheet fills the picture and the hall stays behind it. The
+  // unscaled 2.4 m cup then reads at about 630 px, clear of the
+  // scoreboard above and the result card below.
+  const pitchDeg = 34.5;
   const pitch = pitchDeg * Math.PI / 180;
-  camera.fov = 32;
+  camera.fov = 17;
   camera.aspect = viewWidth / viewHeight;
-  let lookX = 35.05;
-  let lookZ = 0.35;
-  let height = 10.2;
-  let proj = null;
-  for (let i = 0; i < 18; i++) {
-    placeCamera(camera, lookX, lookZ, height, pitch);
-    proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
-    if (!proj || proj.h < 8) {
-      height *= 0.92;
-      continue;
-    }
-    const errH = Math.log(proj.h / 250);
-    height *= Math.exp(errH * 0.5);
-    height = Math.max(6.2, Math.min(16, height));
-    lookX += (proj.cx / viewWidth - 0.30) * 1.6;
-    if (proj.y < 108) lookZ -= 0.12;
-    else if (proj.y + proj.h > 680) lookZ += 0.1;
-  }
+  const lookX = 34.35;
+  const lookZ = -0.15;
+  const height = 8;
   placeCamera(camera, lookX, lookZ, height, pitch);
-  proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
+  const proj = projectAabb(THREE, camera, CUP_TROPHY_BOX, viewWidth, viewHeight);
   api.bounds = {
     x0: CUP_TROPHY_BOX.min[0] - 0.4,
     x1: S.teeX + S.houseR * 0.8,

@@ -417,7 +417,7 @@ function refreshClubHud(state) {
     const totals = state.totals || {};
     const hong = Number.isFinite(totals.hong) ? totals.hong : 0;
     const bach = Number.isFinite(totals.bach) ? totals.bach : 0;
-    card = `Hội An · Hồng ${hong}-${bach}`;
+    card = `Hội An Final · Hồng ${hong}-${bach}`;
   }
   state.decisionCard = card;
   const showMeter = aiming && (detail || !state.shotName || state.shotName === 'aim');
