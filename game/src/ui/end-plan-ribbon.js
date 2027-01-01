@@ -20,8 +20,8 @@ export function createEndPlanRibbon(root) {
 const CSS = [
   '#end-plan-ribbon{box-sizing:border-box;display:inline-block;max-width:100%;',
   'background:#6A100E;color:#FFF8EC;border:2px solid #F2D16B;padding:4px 10px;',
-  'font-family:Georgia,"Times New Roman",serif;font-size:16px;font-weight:700;',
-  'letter-spacing:0.02em;white-space:nowrap;}',
+  'font-family:"Segoe UI","Segoe UI Variable",Candara,"Trebuchet MS",sans-serif;font-size:16px;font-weight:700;',
+  'letter-spacing:0;white-space:nowrap;}',
 ].join('');
 
 function ensureStyle() {

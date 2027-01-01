@@ -41,9 +41,7 @@ export function createWeightZoneMeter(root, physics) {
         spin: state && state.spin < 0 ? -1 : 1,
       });
       const cm = Math.round(Math.hypot(stop.x - SHEET.teeX, stop.y) * 100);
-      // Nearest tenth of gauge×10. Integer rounding so 0.435 displays 4.4, not 4.3.
-      const shown = (Math.round(weight * 100 + 1e-6) / 10).toFixed(1);
-      const text = `${zone.label} weight ${shown} -> stops ${cm} cm from button`;
+      const text = `${zone.label} · stops ${cm} cm from button`;
       label.textContent = text;
       marker.style.left = `${markerPercent(zones, weight)}%`;
       host.dataset.zone = zone.id;
@@ -67,12 +65,13 @@ import { WEIGHT_MAX, WEIGHT_MIN } from '../weight-meter-guard-draw-takeout-zones
 
 const CSS = [
   '#weight-zone-meter{box-sizing:border-box;width:460px;background:#2B1B12;color:#FFF8EC;',
-  'border:2px solid #F2D16B;padding:6px 8px 7px;font-family:Georgia,"Times New Roman",serif;}',
+  'border:2px solid #F2D16B;padding:6px 8px 7px;',
+  'font-family:"Segoe UI","Segoe UI Variable",Candara,"Trebuchet MS",sans-serif;}',
   '#weight-zone-meter .zone-bar{position:relative;display:flex;height:28px;border:1px solid #F2D16B;}',
   '#weight-zone-meter .zone-seg{flex:1;display:flex;align-items:center;justify-content:center;',
   'font-size:11px;font-weight:700;letter-spacing:0.04em;color:#1A120C;}',
-  '#weight-zone-meter .zone-marker{position:absolute;top:-2px;width:4px;height:9px;background:#FFFFFF;',
-  'box-shadow:0 0 0 1px #2B1B12;transform:translateX(-2px);}',
+  '#weight-zone-meter .zone-marker{position:absolute;top:-8px;width:14px;height:36px;background:#FFFFFF;',
+  'border:2px solid #2B1B12;border-radius:2px;box-shadow:0 0 0 1px #F2D16B;transform:translateX(-7px);}',
   '#weight-zone-meter .zone-label{margin-top:4px;font-size:14px;font-weight:700;letter-spacing:0.01em;}',
 ].join('');
 

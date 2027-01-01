@@ -4,10 +4,11 @@ export function endPlanFromPlanner(state, planner) {
   const guard = typeof ai.evaluateGuardTarget === 'function' ? ai.evaluateGuardTarget(state, read) : null;
   const draw = typeof ai.evaluateDrawTarget === 'function' ? ai.evaluateDrawTarget(state) : null;
   const take = typeof ai.evaluateTakeoutTarget === 'function' ? ai.evaluateTakeoutTarget(state) : null;
+  const family = shotFamily(state);
   const steps = [];
-  if (guard) steps.push(guardLabel(guard));
-  if (draw) steps.push(drawLabel(draw, state));
-  if (take) steps.push(takeLabel(take));
+  if (family !== 'take' && guard) steps.push(guardLabel(guard));
+  if (family !== 'take' && draw) steps.push(drawLabel(draw, state));
+  if (family !== 'draw' && take) steps.push(takeLabel(take));
   const shown = steps.slice(0, 3);
   return {
     steps: shown,
@@ -19,6 +20,16 @@ export function endPlanFromPlanner(state, planner) {
 import { SHEET } from '../config.js';
 import * as khoi from '../khoi-ai-reads-your-habits.js';
 import { scoreEnd } from '../rules.js';
+
+function shotFamily(state) {
+  const call = String((state && (state.callId || state.shotCall)) || '');
+  if (/take|peel|double|hit/.test(call)) return 'take';
+  if (call) return 'draw';
+  const weight = Number(state && state.weight);
+  if (!Number.isFinite(weight)) return 'any';
+  if (weight >= 0.62) return 'take';
+  return 'draw';
+}
 
 function guardLabel(shot) {
   const side = shot.guardSide === 'left' || shot.guardSide === 'right' ? shot.guardSide : 'corner';
