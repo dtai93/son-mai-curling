@@ -122,12 +122,16 @@ function playCenterNdc(insets) {
   return 1 - 2 * pixel;
 }
 
-/** House cover: tee at 70% width, ring ~60% of the height under the scoreboard. */
+/**
+ * House cover and replay. Pitch 61° (inside 58–65): still a sheet
+ * from above, tilted enough that a standing body shows torso, both
+ * legs and shoes. Tee stays near 70% of the width.
+ */
 function houseTarget(S, viewWidth, viewHeight, insets) {
   const avail = Math.max(0.2, 1 - insets.top - insets.bottom);
   return {
     name: 'house',
-    pitch: 70,
+    pitch: 61,
     fov: 24,
     ndcX: 0.40,
     ndcY: playCenterNdc(insets),
@@ -141,12 +145,12 @@ function houseTarget(S, viewWidth, viewHeight, insets) {
 
 /** Hog line through the back line, sheet still running left to right. */
 function hogTarget(S, viewWidth, viewHeight, insets) {
-  return spanTarget(S, viewWidth, viewHeight, insets, 'hog', 68, S.hogX, S.backX);
+  return spanTarget(S, viewWidth, viewHeight, insets, 'hog', 62, S.hogX, S.backX);
 }
 
-/** Skip's aim: hog line to back line, pitch inside 60–70. */
+/** Skip's aim: hog line to back line, pitch inside 58–65. */
 function aimTarget(S, viewWidth, viewHeight, insets) {
-  return spanTarget(S, viewWidth, viewHeight, insets, 'aim', 67, S.hogX - 0.15, S.backX + 0.2);
+  return spanTarget(S, viewWidth, viewHeight, insets, 'aim', 60, S.hogX - 0.15, S.backX + 0.2);
 }
 
 function spanTarget(S, viewWidth, viewHeight, insets, name, pitch, xLeft, xRight) {

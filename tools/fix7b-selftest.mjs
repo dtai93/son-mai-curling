@@ -95,8 +95,8 @@ installDom();
 
 const cam = createOverheadCam(THREE, SHEET, { aspect: 1280 / 800, viewWidth: 1280, viewHeight: 800 });
 const house = cam.measure();
-check(house.pitchDeg >= 65 && house.pitchDeg <= 72, `frameHouse pitch ${house.pitchDeg}`);
-check(house.ringEllipseRatio >= 0.9, `frameHouse ellipse ${house.ringEllipseRatio}`);
+check(house.pitchDeg >= 58 && house.pitchDeg <= 65, `frameHouse pitch ${house.pitchDeg}`);
+check(house.ringEllipseRatio >= 0.8, `frameHouse ellipse ${house.ringEllipseRatio}`);
 check(house.houseInside, 'frameHouse keeps the 12-ft ring inside the frame');
 check(house.screenRightIsPlusX, 'sheet +X is screen right');
 check(house.farSideIsUp, 'far side of the sheet is toward the top of the frame');
@@ -106,17 +106,17 @@ check(house.hogFrac > 0.02 && house.hogFrac < house.teeFrac.x, `approach on the 
 check(!house.secondSheetVisible, 'second sheet house is outside the house frame');
 
 const hog = cam.frameSheetFromHog();
-check(hog.pitchDeg >= 65 && hog.pitchDeg <= 72, `frameSheetFromHog pitch ${hog.pitchDeg}`);
+check(hog.pitchDeg >= 58 && hog.pitchDeg <= 65, `frameSheetFromHog pitch ${hog.pitchDeg}`);
 check(hog.hogFrac < 0.2 && hog.backFrac > 0.8, `hog span ${hog.hogFrac}..${hog.backFrac}`);
 check(hog.houseInside, 'hog frame keeps the house inside');
-check(hog.ringEllipseRatio >= 0.9, `hog ellipse ${hog.ringEllipseRatio}`);
+check(hog.ringEllipseRatio >= 0.8, `hog ellipse ${hog.ringEllipseRatio}`);
 check(!hog.secondSheetVisible, 'second sheet is outside the hog frame');
 
 const aim = cam.frameAim();
-check(aim.pitchDeg >= 60 && aim.pitchDeg <= 70, `frameAim pitch ${aim.pitchDeg}`);
+check(aim.pitchDeg >= 58 && aim.pitchDeg <= 65, `frameAim pitch ${aim.pitchDeg}`);
 check(aim.hogFrac < 0.2 && aim.backFrac > 0.8, `aim span ${aim.hogFrac}..${aim.backFrac}`);
 check(aim.houseInside, 'aim frame keeps the house inside');
-check(aim.ringEllipseRatio >= 0.9, `aim ellipse ${aim.ringEllipseRatio}`);
+check(aim.ringEllipseRatio >= 0.8, `aim ellipse ${aim.ringEllipseRatio}`);
 check(aim.teeFrac.x >= 0.68 && aim.teeFrac.x <= 0.72, `aim tee x ${aim.teeFrac.x}`);
 
 const cele = cam.frameCelebration();

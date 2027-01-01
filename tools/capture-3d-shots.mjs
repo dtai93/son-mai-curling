@@ -249,10 +249,10 @@ function validateLayout(shot, layout) {
   if (layout.throwerPip) bad('throwerPip present');
   const oh = layout.overhead || {};
   if (shot !== 'cup') {
-    const lo = shot === 'aim' ? 60 : 65;
-    const hi = shot === 'aim' ? 70 : 72;
+    const lo = 58;
+    const hi = 65;
     if (!(oh.pitchDeg >= lo && oh.pitchDeg <= hi)) bad(`overhead pitch ${oh.pitchDeg}`);
-    if (!(oh.ringEllipseRatio >= 0.9)) bad(`ring ellipse ${oh.ringEllipseRatio}`);
+    if (!(oh.ringEllipseRatio >= 0.8)) bad(`ring ellipse ${oh.ringEllipseRatio}`);
     if (!oh.houseInside) bad('house outside the frame');
     if (!oh.teeFrac || !(oh.teeFrac.x >= 0.6)) bad(`tee x ${oh.teeFrac && oh.teeFrac.x}`);
   }

@@ -3311,10 +3311,10 @@ function checkLayoutFix7b(shot, layout, fails) {
   }
   const oh = layout.overhead || {};
   if (shot.kind !== 'cup') {
-    const lo = shot.kind === 'aim' ? 60 : 65;
-    const hi = shot.kind === 'aim' ? 70 : 72;
+    const lo = 58;
+    const hi = 65;
     if (!(oh.pitchDeg >= lo && oh.pitchDeg <= hi)) bad(`pitch ${oh.pitchDeg}`);
-    if (!(oh.ringEllipseRatio >= 0.9)) bad(`ellipse ${oh.ringEllipseRatio}`);
+    if (!(oh.ringEllipseRatio >= 0.8)) bad(`ellipse ${oh.ringEllipseRatio}`);
     if (!oh.houseInside) bad('house outside');
   }
   const pip = layout.pip && layout.pip.rect;
