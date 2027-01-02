@@ -5,7 +5,7 @@ import { simulatePlanOutcomes, simulateLandingForecast } from './landing-forecas
 import { sweepDecisionLabel } from './sweep-decision-split.js';
 import { noteBox } from './theme.js';
 import { PALETTE, SHEET, TEAMS, otherTeam } from './config.js';
-import { BUTTON, measureHouseStones, setHouseCamPlans } from './camera/house-cam.js';
+import { BUTTON, measureEndLines, measureHouseStones, setHouseCamPlans } from './camera/house-cam.js';
 import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
 import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop, ensureDaily, ensureSkins, isSkinsMode, skinsAtStake, hotseatHudPrompt, isHotseat } from './li-xi-shop-cosmetics.js';
 import { computeAiIntentPreview, drawAiIntentPill } from './khoi-ai-reads-your-habits.js';
@@ -2987,6 +2987,55 @@ const SHOT_CALL_META_LABEL = {
   'hit-and-roll': 'HIT & ROLL',
 };
 
+/** Closed end, the M key, or ?measure=1. Cup podium stays clear of the banner. */
+export function measureViewActive(state) {
+  if (!state || state.shotName === 'cup') return false;
+  return state.phase === 'summary'
+    || state.phase === 'end_summary'
+    || state.measureMode === true
+    || state.measure === true;
+}
+
+export function endMeasureSelection(state) {
+  const view = measureEndLines(state && state.stones);
+  const closest = view.lines[0] || view.ranked[0] || null;
+  const teamName = view.team && TEAMS[view.team] ? TEAMS[view.team].short : 'BLANK';
+  const scoreBit = view.blank || !view.points ? 'BLANK' : `${teamName} SCORES ${view.points}`;
+  const closeBit = closest ? `CLOSEST ${closest.cm} cm` : 'NO STONES';
+  return {
+    ...view,
+    closestCm: closest ? closest.cm : null,
+    banner: `MEASURE · ${scoreBit} · ${closeBit}`,
+  };
+}
+
+/** Right of the end plan, under the club board, left of the house cam. */
+export const END_MEASURE_RECT = Object.freeze({ x: 340, y: 100, w: 560, h: 54 });
+
+function drawEndMeasure(g, state, result) {
+  if (!g || !measureViewActive(state)) return null;
+  const view = endMeasureSelection(state);
+  const rect = END_MEASURE_RECT;
+  g.save();
+  roundRectPath(g, rect.x, rect.y, rect.w, rect.h, 8);
+  g.fillStyle = '#FFF8EC';
+  g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = '#8A5E00';
+  g.stroke();
+  text(g, view.banner, rect.x + 12, rect.y + 18, 15, '#3A2410', 'left', 800, rect.w - 24);
+  const chips = view.lines.map((entry) => `${entry.cm} cm`).join('   ');
+  if (chips) text(g, chips, rect.x + 12, rect.y + 40, 16, '#8A1C14', 'left', 800, rect.w - 24);
+  g.restore();
+  if (result && Array.isArray(result.uiRects)) {
+    result.uiRects.push({
+      name: 'end-measure', x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+      opaque: 1, label: view.banner,
+    });
+  }
+  return view;
+}
+
 function drawSweepOutcomeTags(g, state, opts, result) {
   const screen = state && state.sweepOutcomeScreen;
   if (!g || !screen || state.shotName) return;
@@ -2999,6 +3048,7 @@ function drawSweepOutcomeTags(g, state, opts, result) {
       h: 20,
     })
     .concat(endPlanOrigin(state))
+    .concat(measureViewActive(state) ? [END_MEASURE_RECT] : [])
     .concat(HUD_LAYOUT.pip)
     .concat(Array.isArray(opts && opts.avoidRects) ? opts.avoidRects : []);
   const placed = [];
@@ -3272,6 +3322,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     if (!opts.clubScoreboard && !isCup) drawGoldSeamRule(g);
     if (!isCup) {
       drawEndPlan(g, state, result);
+      drawEndMeasure(g, state, result);
       drawSweepOutcomeTags(g, state, opts, result);
     }
     if (detail) {

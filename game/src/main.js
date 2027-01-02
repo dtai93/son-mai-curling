@@ -9,6 +9,7 @@ import './render/sheet-3d-renderer.js';
 import './render/brush-frost-trail.js';
 import './camera/overhead-cam.js';
 import './camera/house-cam.js';
+import './camera/hack-cam.js';
 import { createClubScoreboard } from './ui/club-scoreboard.js';
 import { createWeightZoneMeter } from './ui/weight-zone-meter.js';
 import './config.js';
@@ -34,7 +35,8 @@ import './swept-vs-unswept-paths-3d.js';
 import './replay.js';
 import './khoi-ai-reads-your-habits.js';
 import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
-import { ensureV61State } from './state-init.js';
+import { ensureV61State, refreshTactics } from './state-init.js';
+import { startPuzzle, getRealContentCounts, formatContentStrip } from './tet-cup.js';
 import { stepMatch } from './match-loop.js';
 import { bindShortcutKeys, createInputActions } from './input.js';
 import { loadShop } from './li-xi-shop-cosmetics.js';
@@ -54,6 +56,7 @@ export {
   shopBuyEquip, dailyClaim, cycleHall, toggleAbilityCard,
 } from './input.js';
 export { startTrial } from './state-init.js';
+export { startPuzzle, getRealContentCounts, formatContentStrip };
 export { iceWearSummary } from './ice-wear-end-evolution.js';
 
 /** Boot a match (or a frozen ?shot= scene) on the 3D canvas. */
@@ -62,8 +65,25 @@ export function bootSonMai(canvas) {
   const params = new URLSearchParams(window.location.search);
   const shot = params.get('shot');
   const seed = Number(params.get('seed'));
+  const puzzleParam = params.get('puzzle');
+  const camParam = params.get('cam');
+  const measureParam = params.get('measure');
   const box = { state: shot ? buildShotScene(shot, Number.isFinite(seed) ? seed : 1) : createMatch(1, 'ai') };
   ensureV61State(box.state);
+  if (!shot && puzzleParam != null && puzzleParam !== '') {
+    const puzzleIndex = Number(puzzleParam);
+    startPuzzle(box.state, Number.isFinite(puzzleIndex) ? puzzleIndex : 0);
+    ensureV61State(box.state);
+    refreshTactics(box.state);
+  }
+  if (!shot && camParam) {
+    box.state.cameraId = camParam;
+    box.state.cameraMode = camParam;
+  }
+  if (measureParam === '1' || measureParam === 'true') {
+    box.state.measure = true;
+    box.state.measureMode = true;
+  }
   if (!shot) { loadShop(box.state); ensureV61State(box.state); } // F6 wallet persists live
   const widgets = mountLiveWidgets();
   box.widgets = widgets;

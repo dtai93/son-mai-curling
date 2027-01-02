@@ -14,7 +14,7 @@ import { predictShotTrajectory, measureRestVsForecast, setActiveHall, laneBiasCa
 import { armDefaultCalledShot, callShotForStone, calledShotNeedsDefault, evaluateCalledShot } from './called-shot-plan.js';
 import { khoiCalledShotType } from './ai/khoi-shot-planner.js';
 import { hallById } from './data-skips.js';
-import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
+import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, notePuzzleResult, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { syncHumanSweep } from './input.js';
 import { applySweepStamina } from './sweep-decision-split.js';
 import { syncWeightNeedle, tickWeightMeter } from './hud-3d-clean-scoreboard-call-card-hints.js';
@@ -57,6 +57,7 @@ export function finishDelivery(state) {
   if (ruling.violation) restoreGuards(state, ruling.restored);
   recordStoppedShot(state);
   evaluateCalledShot(state, state.beforeStones || state.beforeShotStones || [], state.stones, delivery);
+  notePuzzleResult(state);
   state.lastGrade = gradeShot(state.beforeShotStones || [], state.stones, state.shotCallId || state.callId, team);
   // v7-M5 F6/F7: grade toast + caster line from the real outcome:
   // rival stones cleared from the house, own stone to the button,
@@ -164,6 +165,7 @@ export function finishDelivery(state) {
     const result = scoreEnd(state.stones);
     state.summary = result;
     state.measure = true;
+    state.measureMode = true;
     state.phase = 'summary';
     state.endObjective = evaluateEndObjective(state);
     const kind = state.mode === 'local' || result.blank ? 'end' : result.team === state.human ? 'win' : 'loss';
@@ -403,6 +405,8 @@ export function closeEnd(state) {
       state.message += ` End ${state.end} objective: ${state.endObjective.text}.`;
       if (skinRow) state.message += ` ${skinsEndMessage(skinRow)}`;
     }
+    state.measure = false;
+    state.measureMode = false;
     collectFeats(state);
     armDefaultCalledShot(state);
     return state;
@@ -428,6 +432,7 @@ export function closeEnd(state) {
   state.end = played;
   state.summary = result;
   state.measure = true;
+  state.measureMode = true;
   state.delivery = null;
   const winner = skinRow
     ? skinsWinner(state, state.totals)

@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
-import { HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON, PLAN_ARROW_COLOURS, houseCamPlans, houseCamThrower, setHouseCamPlans, measureStoneCm, measureHouseStones, nearestTwoStones, measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip, housePipStoneRadiusPx } from './camera/house-cam.js';
+import { HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON, PLAN_ARROW_COLOURS, houseCamPlans, houseCamThrower, setHouseCamPlans, measureStoneCm, measureHouseStones, measureEndLines, nearestTwoStones, measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip, housePipStoneRadiusPx } from './camera/house-cam.js';
 import { findLacquerKnots, inlayTilesForState, INLAY_LEGEND } from './lacquer-lanes-remember-every-path.js';
 import { goldSeamsForState, generateGoldSeams, GOLD_SEAM_RULE } from './gold-seam-lanes.js';
 import { mulberry32 } from './random.js';
@@ -9,11 +9,12 @@ import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
 import { predictShotTrajectory, bendPathByLanes, broadcastTelemetry, formatTacticalRail, laneCurlDelta, simulateSweepOutcomes } from './physics-sim.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { computeSweepDecisionSplit, sweepDecisionLabel } from './sweep-decision-split.js';
-import { caliperMeasure, drawHud3D, coveredArea, buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT, SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle, calledShotButtonRects } from './hud-3d-clean-scoreboard-call-card-hints.js';
+import { caliperMeasure, drawHud3D, coveredArea, buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT, SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle, calledShotButtonRects, measureViewActive } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 import { crowdReactionFor } from './momentum-crowd-roar.js';
 import { contexts, initContext as initRendererContext } from './render/sheet-3d-renderer.js';
 import { createOverheadCam } from './camera/overhead-cam.js';
+import { createHackCam, applyHackCam } from './camera/hack-cam.js';
 import { attachMotionStreak, createBrushFrostTrail } from './render/brush-frost-trail.js';
 import { applyTopDownStoneReadability, readableStoneRadius } from './render/stone-top-readability.js';
 import { hammerExpectedValue, scoreEnd } from './rules.js';
@@ -1872,6 +1873,27 @@ function drawHouseCamOverlay(g, stones, options = {}) {
   g.lineWidth = 1.5;
   g.strokeStyle = PALETTE.deep;
   g.stroke();
+  if (options.measure) {
+    const ruled = measureEndLines(stones);
+    g.font = '800 14px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let i = 0; i < ruled.lines.length; i++) {
+      const entry = ruled.lines[i];
+      const at = projectHousePip(entry.x, entry.y, rect);
+      const dx = at.x - buttonPx.x;
+      const dy = at.y - buttonPx.y;
+      const span = Math.hypot(dx, dy) || 1;
+      const lx = at.x + (dx / span) * (stoneRPx + 16);
+      const ly = at.y + (dy / span) * (stoneRPx + 14);
+      const label = `${entry.cm} cm`;
+      g.lineWidth = 3;
+      g.strokeStyle = '#FFF8EC';
+      g.strokeText(label, lx, ly);
+      g.fillStyle = '#3A2410';
+      g.fillText(label, lx, ly);
+    }
+  }
   g.restore();
 
   // Win % bubbles (FIX5 item 6): placed past each arrow end,
@@ -1971,7 +1993,7 @@ export const FRAME_H = 800;
  * Live-play camera cycle for the C key (spec M3):
  * broadcast -> aim -> house top -> replay -> broadcast ...
  */
-export const CAMERA_CYCLE_ORDER = Object.freeze(['overhead', 'broadcast', 'aim', 'house', 'replay']);
+export const CAMERA_CYCLE_ORDER = Object.freeze(['overhead', 'broadcast', 'aim', 'hack', 'house', 'replay']);
 
 /** Live-follow target clamp and per-frame lerp factor (spec section 5). */
 export const LIVE_FOLLOW = Object.freeze({ minTargetX: 12, maxTargetX: 34, lerp: 0.04, stoneLeadX: 2 });
@@ -2069,6 +2091,8 @@ const RIG_ALIASES = {
   live: 'live-follow',
   overhead: 'overhead',
   'overhead-cam': 'overhead',
+  hack: 'hack',
+  'hack-cam': 'hack',
 };
 
 export function resolveCameraId(name) {
@@ -2238,11 +2262,28 @@ export function updateLiveFollowRig(rig, stone) {
  * 'live-follow' (options: { stone, previous }). An existing camera of the
  * matching type is reused when passed as options.camera.
  */
+function hackCameraRig(existingCamera) {
+  const camera = existingCamera && existingCamera.isPerspectiveCamera
+    ? existingCamera
+    : new THREE.PerspectiveCamera(46, FRAME_W / FRAME_H, 0.1, 200);
+  applyHackCam(camera, null, SHEET, { aspect: FRAME_W / FRAME_H, fov: 46 });
+  return {
+    id: 'hack',
+    name: 'hack-cam',
+    type: 'perspective',
+    camera,
+    pos: [camera.position.x, camera.position.y, camera.position.z],
+    target: [SHEET.teeX - 2, 0.45, 0],
+    fov: camera.fov,
+  };
+}
+
 function cameraRigFor(name, options = {}) {
   const id = resolveCameraId(name);
   if (id === 'live-follow') return liveFollowCameraRig(options.stone, options.previous);
   if (id === 'house') return houseOrthoCameraRig(options.camera);
   if (id === 'thrower') return throwerCameraRig(options.camera);
+  if (id === 'hack') return hackCameraRig(options.camera);
   // The overhead rig is built by createOverheadCam. Callers that ask
   // for it by name get the broadcast rig only as a last resort; the
   // renderer substitutes the overhead camera before this runs.
@@ -8015,6 +8056,70 @@ function updateGoldSeams3D(group, state) {
   group.userData.count = seams.length;
 }
 
+function ensureMeasureGroup(ctx) {
+  if (ctx.measureLines) return ctx.measureLines;
+  const group = new THREE.Group();
+  group.name = 'end-measure-lines';
+  ctx.scene.add(group);
+  ctx.measureLines = group;
+  return group;
+}
+
+function measureRibbon(x0, z0, x1, z1, color) {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len * 0.012;
+  const nz = dx / len * 0.012;
+  const y = 0.02;
+  const positions = new Float32Array([
+    x0 + nx, y, z0 + nz,
+    x0 - nx, y, z0 - nz,
+    x1 - nx, y, z1 - nz,
+    x0 + nx, y, z0 + nz,
+    x1 - nx, y, z1 - nz,
+    x1 + nx, y, z1 + nz,
+  ]);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mesh = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({
+    color,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  }));
+  mesh.renderOrder = 6;
+  return mesh;
+}
+
+function updateEndMeasureLines(group, state) {
+  const active = measureViewActive(state);
+  const view = active ? measureEndLines(state && state.stones) : null;
+  const sig = !view ? '' : view.lines.map((entry) => `${entry.id}:${entry.cm}:${entry.team}`).join('|');
+  if (group.userData.signature === sig) {
+    group.visible = !!sig;
+    return;
+  }
+  while (group.children.length) {
+    const child = group.children.pop();
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  }
+  group.userData.signature = sig;
+  group.visible = !!(view && view.lines.length);
+  if (!group.visible) return;
+  for (let i = 0; i < view.lines.length; i++) {
+    const entry = view.lines[i];
+    const color = entry.team === 'bach' ? 0x1FA88B : 0xE23B2F;
+    const mesh = measureRibbon(BUTTON.x, BUTTON.y, entry.x, entry.y, color);
+    mesh.name = `measure-line-${entry.id}`;
+    group.add(mesh);
+  }
+}
+
 function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
   const s = state || {};
@@ -8031,7 +8136,24 @@ function renderFrame3D(canvas, hudCanvas, state) {
   let rig;
   let overheadMeasure = null;
   let shotId = 'overhead';
-  if (wantsOverhead(s) && ctx.overhead && !multicamRig) {
+  const hackLive = (s.cameraId === 'hack' || s.cameraMode === 'hack')
+    && !s.shotName && !multicamRig;
+  if (hackLive) {
+    if (!ctx.hackCam) {
+      ctx.hackCam = createHackCam(THREE, SHEET, { aspect: FRAME_W / FRAME_H, fov: 46 });
+    }
+    applyHackCam(ctx.hackCam, s, SHEET, { aspect: FRAME_W / FRAME_H, fov: 46 });
+    const cam = ctx.hackCam;
+    rig = {
+      id: 'hack',
+      name: 'hack-cam',
+      camera: cam,
+      pos: [cam.position.x, cam.position.y, cam.position.z],
+      target: [SHEET.teeX - 2, 0.45, 0],
+      fov: cam.fov,
+    };
+    shotId = 'hack';
+  } else if (wantsOverhead(s) && ctx.overhead && !multicamRig) {
     const mode = overheadMode(s);
     overheadMeasure = frameOverhead(ctx.overhead, mode);
     rig = overheadAsRig(ctx.overhead, mode, s.shotName || '');
@@ -8076,6 +8198,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
   updateGoldSeams3D(ensureGoldSeamGroup(ctx), s);
+  updateEndMeasureLines(ensureMeasureGroup(ctx), s);
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
   publishSweepOutcomeScreen(s, rig && rig.camera);
@@ -8415,7 +8538,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
       };
     })() });
   if (showPip && hudCtx) {
-    pip = drawHouseCamOverlay(hudCtx, stones, s.hudDetail ? {} : { quiet: true });
+    pip = drawHouseCamOverlay(hudCtx, stones, {
+      ...(s.hudDetail ? {} : { quiet: true }),
+      measure: measureViewActive(s),
+    });
   }
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));

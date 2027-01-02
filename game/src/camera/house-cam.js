@@ -74,6 +74,37 @@ export function nearestTwoStones(stones) {
   return measureHouseStones(stones).slice(0, 2);
 }
 
+/** End-measure set: scoring counters, plus the closest opposing stone.
+ * A blank end shows the two stones nearest the button. `cm` stays the
+ * edge gap from measureHouseStones.
+ */
+export function measureEndLines(stones) {
+  const ranked = measureHouseStones(stones);
+  const inHouse = ranked.filter((entry) => entry.inHouse);
+  if (!inHouse.length) {
+    return {
+      ranked, scoring: [], compare: null, lines: ranked.slice(0, 2),
+      team: null, points: 0, blank: true,
+    };
+  }
+  const team = inHouse[0].team;
+  const scoring = [];
+  for (let i = 0; i < inHouse.length; i++) {
+    if (inHouse[i].team !== team) break;
+    scoring.push(inHouse[i]);
+  }
+  const compare = inHouse.find((entry) => entry.team !== team) || null;
+  return {
+    ranked,
+    scoring,
+    compare,
+    lines: compare ? scoring.concat([compare]) : scoring.slice(),
+    team,
+    points: scoring.length,
+    blank: false,
+  };
+}
+
 /** Label for one measured entry, e.g. "SHOT ROCK 12 cm" or "#2 38 cm". */
 export function measureLabel(entry) {
   if (!entry) return '';

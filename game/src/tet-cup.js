@@ -1,6 +1,11 @@
-import { RIVAL_SKIPS, hallById, skipById } from './data-skips.js';
+import { HALLS, RIVAL_SKIPS, hallById, skipById } from './data-skips.js';
+import { SHEET } from './config.js';
 import { mulberry32 } from './random.js';
 import { SANS, roundRect, text, noteBox } from './theme.js';
+import { generateGoldSeams } from './gold-seam-lanes.js';
+import { callShotForStone } from './called-shot-plan.js';
+import { scoreEnd } from './rules/end-scoring-hammer.js';
+import { setActiveHall } from './physics-sim.js';
 
 /** Vietnam tour map: gold-outline country on deep red lacquer, route Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An final, hall medallions with stars, position marker, 8-skip roster cards. */
 
@@ -858,4 +863,214 @@ export function paintTetReplayBanner(ctx, state, rect) {
   ctx.fillStyle = 'rgba(66,12,8,0.88)';
   ctx.fill();
   text(ctx, label, x + w / 2, y + h / 2 - 9, 16, '#F2D16B', 'center');
+}
+
+/** The five playable modes. Counts read this list; they do not hardcode its length. */
+export const PLAY_MODES = Object.freeze(['quick', 'cup', 'trial', 'skins', 'hotseat']);
+
+const PUZZLE_CALLS = ['draw', 'guard', 'take-out', 'freeze', 'hit-and-roll'];
+
+const PUZZLE_ROWS = [
+  ['button-draw', 'Button Draw', 'Draw the last stone onto the button and lie shot.'],
+  ['centre-guard', 'Centre Guard', 'Park a centre guard in front of the shot rock.'],
+  ['open-hit', 'Open Hit', 'Take the open rival stone out of the house.'],
+  ['tight-freeze', 'Tight Freeze', 'Freeze tight to the rival stone without clearing it.'],
+  ['roll-to-cover', 'Roll to Cover', 'Hit the rival stone and roll the shooter into the house.'],
+  ['four-foot-draw', 'Four-Foot Draw', 'Draw into the four-foot and sit shot rock.'],
+  ['high-guard', 'High Guard', 'Set a high guard on the centre line.'],
+  ['peel-the-shot', 'Peel the Shot', 'Remove the shot rock and leave the house to your side.'],
+  ['nose-freeze', 'Nose Freeze', 'Freeze on the nose of the rival counter.'],
+  ['hit-and-stay', 'Hit and Stay', 'Promote a hit and keep the shooter in the rings.'],
+  ['come-to-button', 'Come to Button', 'Draw around the traffic and finish on the button.'],
+  ['corner-guard', 'Corner Guard', 'Hide a corner guard in front of the house.'],
+  ['clear-the-house', 'Clear the House', 'Clear the rival counter out of the rings.'],
+  ['bite-freeze', 'Bite Freeze', 'Bite onto the rival stone and stay in the house.'],
+  ['roll-in', 'Roll In', 'Catch a piece of the rival stone and roll in.'],
+  ['soft-draw', 'Soft Draw', 'Draw soft and steal the shot rock.'],
+  ['long-guard', 'Long Guard', 'Throw a long guard that still holds the lane.'],
+  ['take-the-counter', 'Take the Counter', 'Take out the counting rival stone.'],
+  ['side-freeze', 'Side Freeze', 'Freeze on the side of the rival stone.'],
+  ['wick-and-roll', 'Wick and Roll', 'Wick the rival stone and roll to cover.'],
+  ['last-draw', 'Last Draw', 'The last draw: sit closer than every rival stone.'],
+  ['door-guard', 'Door Guard', 'Guard the door in front of a buried stone.'],
+  ['runback-hit', 'Runback Hit', 'Hit the front rival stone through the house.'],
+  ['button-freeze', 'Button Freeze', 'Freeze beside the stone that sits on the button.'],
+];
+
+function puzzleStone(id, team, x, y) {
+  return {
+    id,
+    team,
+    x: Math.round(x * 1000) / 1000,
+    y: Math.round(y * 1000) / 1000,
+  };
+}
+
+function puzzleLayout(index, callType, targetPoints) {
+  const side = ((index % 8) - 3.5) * 0.09;
+  const nudge = (index % 3) * 0.07 + index * 0.004;
+  const tee = SHEET.teeX;
+  const hog = SHEET.hogX;
+  const stones = [];
+  if (callType === 'draw') {
+    stones.push(puzzleStone(1, 'bach', tee - 0.55 + nudge, 0.48 + side));
+    if (targetPoints >= 2) stones.push(puzzleStone(2, 'hong', tee - 0.12, -0.22 + side * 0.4));
+  } else if (callType === 'guard') {
+    stones.push(puzzleStone(1, 'bach', tee + 0.1 + nudge, side * 0.4));
+    stones.push(puzzleStone(2, 'hong', tee + 0.55, 0.6 - side));
+  } else if (callType === 'take-out') {
+    stones.push(puzzleStone(1, 'bach', tee - 0.26 + nudge, 0.18 + side));
+    if (targetPoints >= 2) stones.push(puzzleStone(2, 'hong', tee - 0.04, -0.46));
+    else stones.push(puzzleStone(2, 'bach', tee + 0.42, -0.34 + side * 0.3));
+  } else if (callType === 'freeze') {
+    stones.push(puzzleStone(1, 'bach', tee - 0.08 + nudge * 0.2, 0.3 + side));
+    stones.push(puzzleStone(2, 'hong', hog + 1.3 + nudge, -0.16));
+  } else {
+    stones.push(puzzleStone(1, 'bach', tee - 0.18 + nudge * 0.3, 0.4 + side));
+    stones.push(puzzleStone(2, 'hong', hog + 1.05 + nudge, -0.3));
+    if (targetPoints >= 2) stones.push(puzzleStone(3, 'hong', tee + 0.12, -0.52));
+  }
+  return stones;
+}
+
+function cloneSeams(seams) {
+  return (seams || []).map((seam) => ({
+    id: seam.id,
+    name: seam.name,
+    points: (seam.points || []).map((point) => ({ x: point.x, y: point.y })),
+  }));
+}
+
+/** 24 last-stone puzzles. Stones, seams and the hammer are real sheet data. */
+export const LAST_STONE_PUZZLES = PUZZLE_ROWS.map((row, index) => {
+  const callType = PUZZLE_CALLS[index % PUZZLE_CALLS.length];
+  const hall = HALLS[index % HALLS.length].id;
+  const rivalSkip = RIVAL_SKIPS[index % RIVAL_SKIPS.length].id;
+  const hammer = index % 5 === 4 ? 'bach' : 'hong';
+  const targetPoints = callType === 'guard' ? 0 : (index % 4 === 0 ? 2 : 1);
+  const laid = puzzleLayout(index, callType, targetPoints);
+  const stones = hammer === 'bach'
+    ? laid.map((stone) => ({ ...stone, team: stone.team === 'bach' ? 'hong' : 'bach' }))
+    : laid;
+  return {
+    id: `ls-${index + 1}-${row[0]}`,
+    title: row[1],
+    hall,
+    rivalSkip,
+    callType,
+    goalDesc: row[2],
+    targetPoints,
+    stones,
+    goldSeams: generateGoldSeams(index + 1, hall),
+    hammer,
+  };
+});
+
+export function getRealContentCounts(state) {
+  const solved = state && Array.isArray(state.puzzlesSolved) ? state.puzzlesSolved : [];
+  const cup = (state && (state.cup || state.tetCup)) || null;
+  const roundNames = cup && Array.isArray(cup.roundNames) ? cup.roundNames : null;
+  let cupRound = TET_STAGES.length - TET_STAGES.length;
+  if (cup && Number.isFinite(cup.match)) cupRound = cup.match;
+  else if (cup && Number.isFinite(cup.stage)) cupRound = cup.stage;
+  return {
+    puzzles: LAST_STONE_PUZZLES.length,
+    puzzlesSolved: solved.length,
+    skips: RIVAL_SKIPS.length,
+    rinks: HALLS.length,
+    halls: HALLS.length,
+    clubs: TOUR_STOPS.length,
+    cupRound,
+    cupTotalRounds: roundNames ? roundNames.length : TET_STAGES.length,
+    modes: PLAY_MODES.length,
+  };
+}
+
+export function formatContentStrip(state) {
+  const counts = getRealContentCounts(state);
+  return `${counts.skips} SKIPS · ${counts.halls} HALLS · ${counts.puzzles} PUZZLES · TẾT CUP · 2P · DAILY`;
+}
+
+/** Load one of the 24 puzzles onto a live match. The human throws the last stone. */
+export function startPuzzle(state, index) {
+  if (!state || state.frozen) return state;
+  const total = LAST_STONE_PUZZLES.length;
+  const puzzleIndex = ((index | 0) % total + total) % total;
+  const puzzle = LAST_STONE_PUZZLES[puzzleIndex];
+  const hall = hallById(puzzle.hall);
+  const owner = puzzle.hammer === 'bach' ? 'bach' : 'hong';
+  if (!Array.isArray(state.puzzlesSolved)) state.puzzlesSolved = [];
+  state.puzzleIndex = puzzleIndex;
+  state.puzzle = {
+    id: puzzle.id,
+    title: puzzle.title,
+    goalDesc: puzzle.goalDesc,
+    targetPoints: puzzle.targetPoints,
+    callType: puzzle.callType,
+    rivalSkip: puzzle.rivalSkip,
+    hall: puzzle.hall,
+    hammer: puzzle.hammer,
+  };
+  if (state.gameMode !== 'hotseat') {
+    state.gameMode = 'quick';
+    state.mode = 'ai';
+  }
+  state.hallId = hall.id;
+  state.hall = hall;
+  state.personality = puzzle.rivalSkip;
+  state.hammer = owner;
+  state.thrower = owner;
+  state.human = owner;
+  state.phase = 'aim';
+  state.end = state.end || 1;
+  state.stonesThrown = SHEET.rocksPerEnd - 1;
+  state.stones = puzzle.stones.map((stone) => ({
+    id: stone.id,
+    team: stone.team,
+    x: stone.x,
+    y: stone.y,
+    vx: 0,
+    vy: 0,
+    spin: 1,
+    handle: 0,
+    r: SHEET.stoneR,
+    alive: true,
+    moving: false,
+    crossedHog: true,
+    out: null,
+  }));
+  state.nextId = state.stones.reduce((max, stone) => Math.max(max, stone.id), 0) + 1;
+  state.goldSeams = cloneSeams(puzzle.goldSeams);
+  state.delivery = null;
+  state.sweeping = false;
+  state.summary = null;
+  state.measure = false;
+  state.measureMode = false;
+  state.aiPlan = null;
+  state.pendingPlan = null;
+  state.beforeStones = null;
+  state.calledShot = null;
+  state.endPlan = null;
+  callShotForStone(state, owner, puzzle.callType);
+  setActiveHall(hall, state.end, state.stonesThrown);
+  state.message = `${puzzle.title}: ${puzzle.goalDesc} ${formatContentStrip(state)}`;
+  return state;
+}
+
+/** Record a solved puzzle from the real score or a hit called shot. */
+export function notePuzzleResult(state) {
+  if (!state || !state.puzzle) return null;
+  const owner = state.human || 'hong';
+  const target = state.puzzle.targetPoints;
+  const scored = scoreEnd(state.stones || []);
+  let met = false;
+  if (target > 0) met = scored.team === owner && scored.points >= target;
+  else met = !!scored.blank || !scored.team || scored.team === owner;
+  if (state.calledShot && state.calledShot.status === 'hit') met = true;
+  if (!Array.isArray(state.puzzlesSolved)) state.puzzlesSolved = [];
+  if (met && state.puzzlesSolved.indexOf(state.puzzle.id) < 0) {
+    state.puzzlesSolved.push(state.puzzle.id);
+  }
+  state.puzzle.solved = met;
+  return { solved: met, scored };
 }

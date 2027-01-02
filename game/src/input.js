@@ -1,4 +1,4 @@
-import { clamp, ensureV61State, freshMatch, humanTurn, modeMessage, normalizeGameMode, normalizeSkipId, refreshTactics, setBroomStyle, setHall, startTrial, syncArmedAura } from './state-init.js';
+import { clamp, ensureV61State, freshMatch, humanTurn, modeMessage, normalizeGameMode, normalizeSkipId, refreshTactics, setBroomStyle, setHall, startTrial, startPuzzle, PLAY_MODES, syncArmedAura } from './state-init.js';
 import { playResurfaceScrape, unlockAudio } from './audio.js';
 import { nextCameraId } from './render-3d-lacquer-arena-scene.js';
 import { claimDailyReward, ensureDaily, buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
@@ -173,7 +173,7 @@ export function startMatch(prev, mode, personality) {
 export function cycleMode(state) {
   if (!state || state.frozen) return state;
   ensureV61State(state);
-  const order = ['quick', 'cup', 'trial', 'skins', 'hotseat'];
+  const order = PLAY_MODES;
   const current = order.indexOf(state.gameMode);
   return switchGameMode(state, order[(Math.max(0, current) + 1) % order.length]);
 }
@@ -207,7 +207,12 @@ export function createInputActions(box, unlock) {
     nudgeAim: (d) => aim((s) => { s.aimY = clamp((s.aimY || 0) + d, -1.55, 1.55); }),
     toggleSpin: () => aim((s) => { s.spin = s.spin > 0 ? -1 : 1; }),
     replay: () => { const s = box.state; if (s.phase === 'replay') stopShotReplay(s); else if (!s.frozen && s.phase !== 'slide') startShotReplay(s); },
-    measure: () => { if (!box.state.frozen) box.state.measure = !box.state.measure; },
+    measure: () => {
+      if (box.state.frozen) return;
+      const on = !box.state.measure;
+      box.state.measure = on;
+      box.state.measureMode = on;
+    },
     mode: () => { box.state = cycleMode(box.state); },
     gameMode: (name) => { box.state = switchGameMode(box.state, name); },
     skip: () => { box.state = cycleSkip(box.state); },
@@ -218,6 +223,12 @@ export function createInputActions(box, unlock) {
     shopMode: (mode) => { box.state = shopModeSwitch(box.state, mode); },
     hall: () => cycleHall(box.state),
     trial: () => { const s = box.state; box.state = startTrial(s, (s.trialIndex || 0) + (s.gameMode === 'trial' ? 1 : 0)); },
+    puzzle: (index) => {
+      const s = box.state;
+      const next = index == null ? ((s.puzzleIndex || 0) + 1) : index;
+      startPuzzle(s, next);
+      refreshTactics(s);
+    },
     next: () => { box.state = requestNext(box.state); },
     start: (mode, personality) => { box.state = startMatch(box.state, mode, personality); },
   };
@@ -241,7 +252,11 @@ export function bindShortcutKeys(box) {
     } else if (event.code === 'KeyB') cycleBroomStyle(state);
     else if (event.code === 'KeyH') cycleHall(state);
     else if (event.code === 'KeyG') box.state = cycleMode(state);
-    else if (event.code === 'KeyC') state.cameraId = nextCameraId(state.cameraId || 'overhead');
+    else if (event.code === 'KeyC') {
+      const next = nextCameraId(state.cameraId || state.cameraMode || 'overhead');
+      state.cameraId = next;
+      state.cameraMode = next;
+    }
     else if (event.code === 'KeyE') toggleAbilityCard(state);
     else if (event.code === 'KeyS') {
       state.shopOpen = !state.shopOpen;

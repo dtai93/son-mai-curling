@@ -14,6 +14,7 @@ import { evaluateEndObjective, snapshotStones } from './rules.js';
 import { applyShotWheelCall, tickWeightMeter } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { createMatch } from './shots.js';
 import { cupHallId, cupSkipId, TOUR_ROUTE, tourSummary } from './tet-cup.js';
+export { startPuzzle, getRealContentCounts, formatContentStrip, LAST_STONE_PUZZLES, notePuzzleResult, PLAY_MODES } from './tet-cup.js';
 
 /** 18 Lacquer Feats: medals earned from real match, trial, cup and lane state. */
 
