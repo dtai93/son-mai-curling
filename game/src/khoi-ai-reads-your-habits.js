@@ -1,19 +1,413 @@
+import { skipById, RIVAL_SKIPS } from './data-skips.js';
+import { FREEZE_GAP_M, FREEZE_MAX_SPEED, PINE_TAP_MAX_REL, doubleLaneBias, SHEET, otherTeam, SKIPS } from './config.js';
+import { abilityStoneFlags, chooseAiShot, analyzePlayerHabits, registerAiEvaluators, clamp } from './ai/khoi-shot-planner.js';
+import { measureHouseStones } from './camera/house-cam.js';
+import { computeWinBlankSteal } from './landing-forecast-monte-carlo.js';
+import { applyMomentumToAiPlan } from './momentum-crowd-roar.js';
+import { releaseVelocity, stepWorld, laneBiasCached, weightZoneBounds } from './physics-sim.js';
+import { mulberry32, seedFrom } from './random.js';
+import { scoreEnd, snapshotStones } from './rules/end-scoring-hammer.js';
+import { evaluateFreeGuardZone, measureButtonDistances } from './rules.js';
+import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
+
+/** F2 SKIP ABILITY CARDS: one once-per-match ability per skip, real physics.
+ *
+ * Each of the 8 skips owns one ability that can be armed for exactly one
+ * throw per match. The card state lives outside the stones:
+ *
+ *   const abilities = createAbilityState(playerSkipId, rivalSkipId);
+ *   armAbility(abilities, 'hong');            // player taps the card
+ *   const ability = consumeArmedAbility(abilities, 'hong'); // at release
+ *   stone.ability = abilityStoneFlags(ability);             // on the rock
+ *
+ * Team keys are the game's real team ids: 'hong' (Hồng Hạc, the human by
+ * default, state.human) and 'bach' (Bạch Ngọc, the rival skip in
+ * state.personality). createAbilityState(player, rival) therefore puts the
+ * player on 'hong' and the rival on 'bach'; pass { playerTeam: 'bach' }
+ * for hot-seat / swapped sides.
+ *
+ * Effects are not cosmetic. Error scales shrink the execution error of the
+ * armed throw (applyAbilityError / abilityThrowMods; the AI path in
+ * khoi-ai-reads-your-habits.js already applies them to its delivery noise),
+ * and the stone flags are honoured by the real integrator:
+ *   curlScale      physics-sim stepStoneMotion scales lateral curl
+ *   settleDrag     physics-sim: extra drag as the rock dies, so a weight
+ *                  error overshoots ~30% less in the settle phase
+ *   laneReadTwice  physics-sim doubles the lacquer-lane/knot bias deviation
+ *   freezeGap      collisions: rock stops dead that many metres (surface
+ *                  gap) short of the stone it was about to touch
+ *   pineGuard      collisions: a resting guard cannot be moved by a tap
+ *                  (closing speed <= PINE_TAP_MAX_REL); a peel still moves it
+ *   momentumScale  collisions: first contact transfers that much momentum
+ *   carryThrough   collisions: after first contact the striker keeps that
+ *                  fraction of its pre-hit velocity (the double window)
+ *   tickReach      collisions: first glancing contact connects that many
+ *                  metres early (the precise tick window)
+ * One-shot contact flags (momentumScale / carryThrough / tickReach /
+ * freezeGap) are spent on first use; curlScale / settleDrag / pineGuard /
+ * laneReadTwice ride the stone for the whole throw (pineGuard for as long
+ * as the guard sits there). Everything is deterministic: no Math.random.
+ */
+
+
+
+
+export { FREEZE_GAP_M, FREEZE_MAX_SPEED, PINE_TAP_MAX_REL, doubleLaneBias };
+function jacketOf(skipId, fallback) {
+  const skip = skipById(skipId);
+  return (skip && skip.jacket) || fallback;
+}
+
+function defineAbility(skipId, name, icon, short, kinds, flags) {
+  const weightErrorScale = flags.weightErrorScale != null ? flags.weightErrorScale : 1;
+  const aimErrorScale = flags.aimErrorScale != null ? flags.aimErrorScale : 1;
+  return Object.freeze({
+    skipId,
+    id: skipId,
+    name,
+    icon,
+    color: jacketOf(skipId, '#C9A227'),
+    short,
+    kinds: Object.freeze(kinds.slice()),
+    weightErrorScale,
+    aimErrorScale,
+    flags: Object.freeze({ ...flags }),
+  });
+}
+
+/** skipId -> ability card. `kinds` are the shot kinds the card is for
+ * (used by the AI to pick its moment; the human may arm it any throw). */
+export const SKIP_ABILITIES = Object.freeze({
+  mai: defineAbility('mai', 'Lotus Draw', '🪷', '-30% weight error, one throw',
+    ['draw', 'freeze', 'corner'],
+    { weightErrorScale: 0.7, settleDrag: 0.8 }),
+  khoi: defineAbility('khoi', 'Smoke Freeze', '🌫', 'Stops dead 10 cm short of contact',
+    ['freeze', 'draw'],
+    { freezeGap: FREEZE_GAP_M }),
+  lan: defineAbility('lan', 'Jade Raise', '◆', '+20% momentum transfer on contact',
+    ['raise', 'takeout', 'hack', 'double'],
+    { momentumScale: 1.2 }),
+  binh: defineAbility('binh', 'River Takeout', '〰', 'Straighter line: 70% less curl',
+    ['takeout', 'hack', 'peel', 'double'],
+    { curlScale: 0.3 }),
+  tung: defineAbility('tung', 'Pine Guard', '🌲', 'This guard cannot be moved by a tap',
+    ['guard'],
+    { pineGuard: true }),
+  ngoc: defineAbility('ngoc', 'Pearl Tick', '●', 'Precise tick: -75% aim error, wider tick window',
+    ['tick', 'takeout', 'hack'],
+    { aimErrorScale: 0.25, tickReach: 0.035 }),
+  hung: defineAbility('hung', 'Drum Double', '🥁', 'Wider double window: carries through first contact',
+    ['double', 'takeout', 'peel'],
+    { carryThrough: 0.25 }),
+  son: defineAbility('son', 'Lacquer Corner', '◈', 'Reads the lacquer lane twice: lane bias doubled',
+    ['corner', 'draw', 'freeze'],
+    { laneReadTwice: true }),
+});
+
+/** Ability card for a skip id (or an object carrying one), else null. */
+export function abilityForSkip(skipId) {
+  const id = skipId && typeof skipId === 'object' ? skipId.id || skipId.skipId : skipId;
+  if (typeof id !== 'string') return null;
+  return SKIP_ABILITIES[id.toLowerCase()] || null;
+}
+
+function slotFor(skipId) {
+  const ability = abilityForSkip(skipId);
+  return {
+    skipId: ability ? ability.skipId : (typeof skipId === 'string' ? skipId : null),
+    used: false,
+    armed: false,
+  };
+}
+
+/**
+ * Fresh once-per-match card state for both teams.
+ * Default sides match the game: player = 'hong', rival = 'bach'.
+ * opts.playerTeam ('hong'|'bach') swaps the sides.
+ * Returns { hong: {skipId, used, armed}, bach: {skipId, used, armed} }.
+ */
+export function createAbilityState(playerSkipId, rivalSkipId, opts) {
+  const playerTeam = opts && opts.playerTeam === 'bach' ? 'bach' : 'hong';
+  const rivalTeam = playerTeam === 'hong' ? 'bach' : 'hong';
+  const state = { hong: null, bach: null };
+  state[playerTeam] = slotFor(playerSkipId);
+  state[rivalTeam] = slotFor(rivalSkipId);
+  return state;
+}
+
+function slotOf(abilities, team) {
+  if (!abilities || (team !== 'hong' && team !== 'bach')) return null;
+  const slot = abilities[team];
+  return slot && typeof slot === 'object' ? slot : null;
+}
+
+/** Arm a team's card for its next throw. False if unknown/used/armed. */
+export function armAbility(abilities, team) {
+  const slot = slotOf(abilities, team);
+  if (!slot || slot.used || slot.armed) return false;
+  if (!abilityForSkip(slot.skipId)) return false;
+  slot.armed = true;
+  return true;
+}
+
+/** Un-arm without spending the card (player taps the card again). */
+export function disarmAbility(abilities, team) {
+  const slot = slotOf(abilities, team);
+  if (!slot || !slot.armed) return false;
+  slot.armed = false;
+  return true;
+}
+
+/** The armed, unspent ability card for a team, else null. */
+export function activeAbility(abilities, team) {
+  const slot = slotOf(abilities, team);
+  if (!slot || slot.used || !slot.armed) return null;
+  return abilityForSkip(slot.skipId);
+}
+
+/**
+ * Spend the armed card at release: marks it used and returns the ability
+ * card, or null when nothing was armed (the common case). Call exactly
+ * once per delivery, when the stone is created.
+ */
+export function consumeArmedAbility(abilities, team) {
+  const slot = slotOf(abilities, team);
+  if (!slot || slot.used || !slot.armed) return null;
+  const ability = abilityForSkip(slot.skipId);
+  if (!ability) return null;
+  slot.armed = false;
+  slot.used = true;
+  return ability;
+}
+
+/** True while a team's card is still available (not used). */
+export function abilityAvailable(abilities, team) {
+  const slot = slotOf(abilities, team);
+  return !!slot && !slot.used && !!abilityForSkip(slot.skipId);
+}
+
+/**
+ * Fresh stone-flag object for an ability (card, skip id, or null):
+ * { ...flags, id, skipId, name, icon, color }. Put it on the delivered
+ * stone as stone.ability; physics/collisions read the flags and spend
+ * the one-shot ones in place, so never share one object between stones.
+ */
+
+export { abilityStoneFlags };
+export function applyAbilityError(ability, errors) {
+  const card = ability && typeof ability === 'object' && ability.flags
+    ? ability
+    : abilityForSkip(ability);
+  const weightErrorScale = card ? card.weightErrorScale : 1;
+  const aimErrorScale = card ? card.aimErrorScale : 1;
+  const src = errors || {};
+  const weightError = Number.isFinite(src.weightError) ? src.weightError : 0;
+  const aimError = Number.isFinite(src.aimError) ? src.aimError : 0;
+  return {
+    weightError: weightError * weightErrorScale,
+    aimError: aimError * aimErrorScale,
+    weightErrorScale,
+    aimErrorScale,
+  };
+}
+
+/**
+ * Merge an ability into a throw-mod object for the delivery code:
+ * abilityThrowMods(card, { weight, aimY, weightError, aimError }) returns
+ * a copy with errors scaled (when present), the scales attached, and
+ * stoneFlags ready for stone.ability. Intended weight/aim are untouched:
+ * the card shrinks the error around the call, it does not move the call.
+ */
+export function abilityThrowMods(ability, mods) {
+  const card = ability && typeof ability === 'object' && ability.flags
+    ? ability
+    : abilityForSkip(ability);
+  const out = { ...(mods || {}) };
+  const scaled = applyAbilityError(card, out);
+  if (Number.isFinite(out.weightError)) out.weightError = scaled.weightError;
+  if (Number.isFinite(out.aimError)) out.aimError = scaled.aimError;
+  out.weightErrorScale = scaled.weightErrorScale;
+  out.aimErrorScale = scaled.aimErrorScale;
+  out.ability = card
+    ? { skipId: card.skipId, name: card.name, icon: card.icon, color: card.color }
+    : null;
+  out.stoneFlags = abilityStoneFlags(card);
+  return out;
+}
+
+/** Does this card fit a shot kind ('draw', 'guard', 'double', ...)? */
+export function abilityFitsShot(ability, kind) {
+  const card = ability && typeof ability === 'object' && ability.flags
+    ? ability
+    : abilityForSkip(ability);
+  if (!card || !kind) return false;
+  return card.kinds.indexOf(kind) >= 0;
+}
+
+/**
+ * Lacquer Corner: read the lane twice. Doubles a lane/knot bias deviation
+ * from neutral (drag 0.88 -> 0.76, curl 1.15 -> 1.30; knot drag 0.78 ->
+ * 0.56, curl 1.22 -> 1.44), clamped so the rock stays physical. Marks
+ * laneDoubled so physics never doubles the same bias twice. Null-safe.
+ */
+
+/** FIX6 PART4: live AI next-shot intent. Real chooseAiShot on a */
+
+
+
+
+
+
+
+
+
+export const AI_INTENT_PILL_RECT=Object.freeze({x:880,y:754,w:240,h:38});const cache=new WeakMap();
+const TARGETS='takeout double peel hack freeze tick raise';
+
+function boardKey(s,rival){const stones=(s.stones||[]).filter(t=>t&&t.alive)
+   .map(t=>`${t.id}:${t.team}:${t.x.toFixed(3)},${t.y.toFixed(3)}`).join('|');
+ return [s.seed,s.end,s.stonesThrown,s.thrower,rival,s.personality,s.hammer,
+   s.difficulty,(s.habits||{}).total||0,s.iceWear?s.iceWear.version:-1,
+   s.pendingPlan?`p:${s.pendingPlan.kind}`:'',stones].join('#');}
+/* Clone minus rng: live state never touched. */
+function snapshot(s,rival){const {rng,...rest}=s;const snap=JSON.parse(JSON.stringify(rest));
+ snap.thrower=rival; snap.pendingPlan=null; snap.delivery=null;if(s.thrower!==rival)
+   snap.stonesThrown=Math.min(SHEET.rocksPerEnd-1,(s.stonesThrown||0)+1);
+ snap.stones=(snap.stones||[]).map(t=>({...t,vx:0,vy:0,moving:false}));return snap;}
+function simulatePlan(s,rival,plan){const snap=snapshot(s,rival);const resting=snap.stones.filter(t=>t.alive);
+ const v=releaseVelocity(SHEET.hackX,0,plan.aimY,plan.weight,plan.spin);
+ const d={id:'intent',team:rival,x:SHEET.hackX,y:0,vx:v.vx,vy:v.vy,spin:plan.spin,
+   handle:plan.spin>0?-0.5:0.5,r:SHEET.stoneR,alive:true,moving:true,crossedHog:false,out:null};
+ const sim={...snap,stones:resting.concat(d),delivery:d,phase:'slide',sweeping:false,
+   sweepHeat:0,sweepPower:plan.sweepPower||1,trails:[],particles:[],impacts:[],
+   fastSim:true,forecastOnly:true,fgzSnapshot:snapshotStones(resting),rng:mulberry32(4242)};for(let t=0;t<22;t+=1/30){
+   if(!sim.stones.some(u=>u.alive&&u.moving))break;
+   sim.sweeping=plan.sweepFrom!=null&&d.alive&&d.moving&&d.x>=plan.sweepFrom;stepWorld(sim,1/30);}
+ return scoreEnd(sim.stones);}
+const diff=(sc,team)=>!sc.team?0:sc.team===team?sc.points:-sc.points;
+
+/** {skipName,callLabel,targetStoneRank,winSwingPct,habitRead,...} */
+export function computeAiIntentPreview(s){if(!s)return null;
+ const rival=otherTeam(s.human||'hong'),key=boardKey(s,rival);const hit=cache.get(s);
+ if(hit&&hit.key===key)return hit.intent;const snap=snapshot(s,rival);
+ const plan=s.pendingPlan&&s.thrower===rival?s.pendingPlan
+   :applyMomentumToAiPlan(snap,chooseAiShot(snap,mulberry32(seedFrom(key))));const skip=skipById(s.personality);
+ const skipName=((skip&&skip.name)||(plan.personality&&plan.personality.name)||'Rival').toUpperCase();
+ const target=TARGETS.includes(plan.kind)
+   ?measureHouseStones(s.stones).find(e=>e.inHouse&&e.team!==rival):null;
+ const callLabel=(plan.signature&&plan.signature.name?plan.signature.name.toUpperCase()
+   :(plan.kind==='hack'?'TAKEOUT':String(plan.kind||'draw').toUpperCase()))
+   +(target?` #${target.rank}`:'');const after=simulatePlan(s,rival,plan);const quality=Math.max(-1,Math.min(1,
+   (diff(after,rival)-diff(scoreEnd(s.stones||[]),rival))/2));const pct=w=>w.hammer===rival?w.winPct:w.stealPct;
+ const winSwingPct=pct(computeWinBlankSteal(snap,quality))-pct(computeWinBlankSteal(snap,0));
+ const read=plan.read||{};const habitRead=!read.total?'no habit read yet'
+   :read.confidence>=0.6?`counters your ${read.pct}% ${read.dominantTurn}`
+   :`reads ${read.pct}% ${read.dominantTurn}`;const intent={skipName,skipId:s.personality||null,
+   badgeColour:(skip&&skip.jacket)||'#37474F',team:rival,kind:plan.kind,callLabel,
+   targetStoneRank:target?target.rank:null,winSwingPct,habitRead,
+   projected:{team:after.team,points:after.points},
+   provisional:s.thrower!==rival,plan};cache.set(s,{key,intent});return intent;}
+/* Plan for match-loop to execute verbatim; null if board moved. */
+export function cachedAiIntentPlan(s){if(!s||s.thrower!==otherTeam(s.human||'hong'))return null;
+ const hit=cache.get(s);return hit&&hit.key===boardKey(s,s.thrower)?hit.intent.plan:null;}
+/** Pill <=240x38: badge,"KHÓI NEXT: TAKEOUT #1",swing,habit read. */
+export function drawAiIntentPill(g,intent,rect=AI_INTENT_PILL_RECT){
+ if(!g||!intent||!rect)return{drawn:false,label:''};
+ const{x,y,w,h}=rect,label=`${intent.skipName} NEXT: ${intent.callLabel}`;
+ const swing=`${intent.winSwingPct>0?'+':''}${intent.winSwingPct}%`;g.save();g.beginPath();g.moveTo(x+10,y);
+ g.arcTo(x+w,y,x+w,y+h,10);g.arcTo(x+w,y+h,x,y+h,10);g.arcTo(x,y+h,x,y,10);g.arcTo(x,y,x+w,y,10);g.closePath();
+ g.fillStyle='rgba(22,16,14,0.88)';g.fill();g.strokeStyle=intent.badgeColour;g.lineWidth=1.6;g.stroke();
+ g.beginPath();g.arc(x+17,y+h/2,11,0,Math.PI*2);g.fillStyle=intent.badgeColour;g.fill();
+ g.textBaseline='middle';g.textAlign='left';let size=13;g.font=`bold ${size}px system-ui,sans-serif`;
+ while(size>9&&g.measureText(label).width>w-82){size-=0.5;g.font=`bold ${size}px system-ui,sans-serif`;}
+ g.fillStyle='#F4E9D8';g.fillText(label,x+34,y+12);
+ g.font='10.5px system-ui,sans-serif';g.fillStyle='rgba(244,233,216,0.78)';g.fillText(intent.habitRead,x+34,y+h-10);
+ g.textAlign='right';g.font='bold 13px system-ui,sans-serif';g.fillStyle=intent.winSwingPct>=0?'#F2D16B':'#9FB4C7';
+ g.fillText(swing,x+w-9,y+h/2);g.restore();return{drawn:true,label:`${label} · ${swing}`};}
+
+export function endPlanFromPlanner(state, planner) {
+  const ai = planner || khoi;
+  const read = typeof ai.analyzePlayerHabits === 'function' ? ai.analyzePlayerHabits(state) : null;
+  const guard = typeof ai.evaluateGuardTarget === 'function' ? ai.evaluateGuardTarget(state, read) : null;
+  const draw = typeof ai.evaluateDrawTarget === 'function' ? ai.evaluateDrawTarget(state) : null;
+  const take = typeof ai.evaluateTakeoutTarget === 'function' ? ai.evaluateTakeoutTarget(state) : null;
+  const family = shotFamily(state);
+  const steps = [];
+  if (family !== 'take' && guard) steps.push(guardLabel(guard));
+  if (family !== 'take' && draw) steps.push(drawLabel(draw, state));
+  if (family !== 'draw' && take) steps.push(takeLabel(take));
+  const shown = steps.slice(0, 3);
+  return {
+    steps: shown,
+    text: shown.length ? `PLAN: ${shown.join(' → ')}` : 'PLAN:',
+    shots: { guard, draw, take },
+  };
+}
+
+
+
+
+
+function shotFamily(state) {
+  const call = String((state && (state.callId || state.shotCall)) || '');
+  if (/take|peel|double|hit/.test(call)) return 'take';
+  if (call) return 'draw';
+  const weight = Number(state && state.weight);
+  if (!Number.isFinite(weight)) return 'any';
+  if (weight >= 0.62) return 'take';
+  return 'draw';
+}
+
+function guardLabel(shot) {
+  const side = shot.guardSide === 'left' || shot.guardSide === 'right' ? shot.guardSide : 'corner';
+  return `${side} guard`;
+}
+
+function drawLabel(shot, state) {
+  const goal = scoreGoal(state);
+  const wide = Math.abs(shot.aimY || 0) >= 0.55;
+  const frontGuard = hasFrontGuard(state);
+  if (wide && frontGuard) return `come-around for ${goal}`;
+  if (shot.kind === 'freeze') return 'freeze';
+  return `draw for ${goal}`;
+}
+
+function takeLabel(shot) {
+  if (shot.kind === 'peel') return 'peel';
+  if (shot.kind === 'double') return 'double';
+  return 'takeout';
+}
+
+function scoreGoal(state) {
+  const scored = scoreEnd((state && state.stones) || []);
+  const thrower = (state && state.thrower) || 'hong';
+  if (scored.team === thrower && scored.points > 0) return scored.points + 1;
+  return 1;
+}
+
+function hasFrontGuard(state) {
+  const stones = (state && state.stones) || [];
+  const front = SHEET.teeX - SHEET.houseR;
+  for (let i = 0; i < stones.length; i++) {
+    const stone = stones[i];
+    if (!stone || stone.alive === false) continue;
+    if (stone.x >= SHEET.hogX && stone.x <= front + 0.15) return true;
+  }
+  return false;
+}
+
 /** KH\u00d3I candidate evaluators: every draw, takeout, guard,
  * lane-ride and signature candidate is simulated on the real physics
  * and graded from the resting house. */
-import { findLacquerKnots, laneOwnership } from './lacquer-lanes-remember-every-path.js';
-import { laneBiasCached, releaseVelocity, stepWorld, weightZoneBounds } from './physics-sim.js';
-import { evaluateFreeGuardZone, measureButtonDistances, snapshotStones } from './rules.js';
-import { SHEET, otherTeam } from './config.js';
-import { mulberry32 } from './random.js';
-import {
-  abilityFitsShot, abilityForSkip,
-} from './skip-ability-cards-once-per-match.js';
-import {
-  analyzePlayerHabits, chooseAiShot, registerAiEvaluators, clamp,
-} from './khoi-ai-core.js';
-import { RIVAL_SKIPS } from './data-skips.js';
-import { SKIPS } from './config.js';
+
+
+
+
+
+
+
+
+
 
 export { analyzePlayerHabits, chooseAiShot };
 
@@ -540,3 +934,36 @@ registerAiEvaluators({
   evaluateDrawTarget, evaluateTakeoutTarget, evaluateGuardTarget,
   evaluateLaneRideTarget, evaluateSignatureShot, aiAbilityIntent, selectAiPersonality, abilityForSkip,
 });
+const khoi = {
+  abilityForSkip,
+  createAbilityState,
+  armAbility,
+  disarmAbility,
+  activeAbility,
+  consumeArmedAbility,
+  abilityAvailable,
+  applyAbilityError,
+  abilityThrowMods,
+  abilityFitsShot,
+  computeAiIntentPreview,
+  cachedAiIntentPlan,
+  drawAiIntentPill,
+  endPlanFromPlanner,
+  selectAiPersonality,
+  evaluateDrawTarget,
+  evaluateTakeoutTarget,
+  evaluateGuardTarget,
+  evaluateLaneRideTarget,
+  evaluateSignatureShot,
+  aiAbilityIntent,
+  SKIP_ABILITIES,
+  AI_INTENT_PILL_RECT,
+  FREEZE_GAP_M,
+  FREEZE_MAX_SPEED,
+  PINE_TAP_MAX_REL,
+  doubleLaneBias,
+  abilityStoneFlags,
+  analyzePlayerHabits,
+  chooseAiShot,
+};
+

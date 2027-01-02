@@ -11,16 +11,16 @@ import { applyTopDownStoneReadability } from '../game/src/render/stone-top-reada
 import { createClubScoreboard } from '../game/src/ui/club-scoreboard.js';
 import { createWeightZoneMeter } from '../game/src/ui/weight-zone-meter.js';
 import { createEndPlanRibbon } from '../game/src/ui/end-plan-ribbon.js';
-import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
-import { formatHammerEv, hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
+import { measureRestVsForecast } from '../game/src/physics-sim.js';
+import { formatHammerEv, hammerExpectedValue } from '../game/src/rules.js';
 import { applyHammerHistory, nextHammer } from '../game/src/rules/end-scoring-hammer.js';
 import { advanceEndAndHammer, scoreEnd } from '../game/src/rules.js';
 import { buildShotScene } from '../game/src/shots.js';
-import { syncCurlers3D } from '../game/src/low-poly-curlers-3d-jackets-pants-two-legs.js';
+import { syncCurlers3D } from '../game/src/render-3d-lacquer-arena-scene.js';
 import { frostRibbonWidth } from '../game/src/render/brush-frost-trail.js';
 import { readableStoneRadius } from '../game/src/render/stone-top-readability.js';
-import { buildTorso } from '../game/src/curler-3d-body.js';
-import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
+import { buildTorso } from '../game/src/render-3d-lacquer-arena-scene.js';
+import { endPlanFromPlanner } from '../game/src/khoi-ai-reads-your-habits.js';
 import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
 import { findCoverScenario } from './fix7b-scenario-search.mjs';
 

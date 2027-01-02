@@ -14,35 +14,29 @@ import { createWeightZoneMeter } from './ui/weight-zone-meter.js';
 import './config.js';
 import './random.js';
 import './data-skips.js';
-import './sweeping-cuts-friction-and-curl.js';
+
 import './audio.js';
-import './lacquer-lanes-core.js';
-import './lacquer-inlay-ice.js';
-import './ice-report-core.js';
-import './ice-wear-core.js';
-import './rules-core.js';
-import './collisions-core.js';
-import './physics-core.js';
-import './sweep-decision-split.js';
-import './brass-caliper-measure-cam.js';
-import './khoi-ai-core.js';
-import './landing-forecast-core.js';
-import './momentum-core.js';
-import './curler-3d-body.js';
-import './swept-paths-core.js';
-import './replay-multicam-core.js';
-import './replay.js';
-import './hud-3d-scoreboard.js';
-import './hud-3d-sweep-decision-card.js';
-import './ai-intent-preview.js';
-import './khoi-ai-reads-your-habits.js';
+import './lacquer-lanes-remember-every-path.js';
+import './ice-report-hall-weather.js';
+import './ice-wear-end-evolution.js';
+
 import './collisions.js';
+import './physics-sim.js';
+import './sweep-decision-split.js';
+import './hud-3d-clean-scoreboard-call-card-hints.js';
+
+import './landing-forecast-monte-carlo.js';
+import './momentum-crowd-roar.js';
+
+import './swept-vs-unswept-paths-3d.js';
+import './replay.js';
+import './khoi-ai-reads-your-habits.js';
 import { renderFrame3D } from './render-3d-lacquer-arena-scene.js';
 import { ensureV61State } from './state-init.js';
 import { stepMatch } from './match-loop.js';
-import { bindShortcutKeys, createInputActions } from './input-actions.js';
+import { bindShortcutKeys, createInputActions } from './input.js';
 import { loadShop } from './li-xi-shop-cosmetics.js';
-import { hotseatTurnPrompt } from './local-two-player-hotseat.js';
+import { hotseatTurnPrompt } from './li-xi-shop-cosmetics.js';
 import { unlockAudio } from './audio.js';
 import { bindKeyboardAndMouse } from './input.js';
 import { buildShotScene, createMatch } from './shots.js';
@@ -51,12 +45,12 @@ import * as physicsSim from './physics-sim.js';
 
 export { SON_MAI_SYSTEMS } from './state-init.js';
 export { stepMatch, deliverStone, launchAiDelivery } from './match-loop.js';
-export { finishDelivery } from './finish-delivery-scoring.js';
-export { requestNext } from './end-scoring.js';
+export { finishDelivery } from './match-loop.js';
+export { requestNext } from './match-loop.js';
 export {
   switchGameMode, resurfaceNow, cycleBroomStyle,
   shopBuyEquip, dailyClaim, cycleHall, toggleAbilityCard,
-} from './input-actions.js';
+} from './input.js';
 export { startTrial } from './state-init.js';
 export { iceWearSummary } from './ice-wear-end-evolution.js';
 

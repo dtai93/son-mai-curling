@@ -1,15 +1,14 @@
-/** End objectives, shot grading and hammer advance, on the scoring core. */
 import { SHEET, otherTeam } from './config.js';
 import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
-import {
-  shotRock, measureButtonDistances, evaluateFreeGuardZone, scoreEnd,
-  totalsOf, snapshotStones, isFreeGuard, nextHammer,
-} from './rules-core.js';
+import { shotRock, measureButtonDistances, evaluateFreeGuardZone, scoreEnd, totalsOf, snapshotStones, isFreeGuard, nextHammer } from './rules/end-scoring-hammer.js';
+import { simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
 
-export {
-  shotRock, measureButtonDistances, evaluateFreeGuardZone, scoreEnd,
-  totalsOf, snapshotStones,
-};
+/** End objectives, shot grading and hammer advance, on the scoring core. */
+
+
+
+
+export { shotRock, measureButtonDistances, evaluateFreeGuardZone, scoreEnd, totalsOf, snapshotStones };
 
 export function evaluateEndObjective(state, objectiveId) {
   const end = (state && state.end) || 1;
@@ -137,3 +136,53 @@ export function advanceEndAndHammer(state, result) {
     : 'Bạch Ngọc holds the hammer.';
 }
 
+export function hammerExpectedValue(state, planner) {
+  const plans = plansFrom(state, planner);
+  const hammer = (state && state.hammer) || 'bach';
+  const thrower = (state && state.thrower) || otherTeam(hammer);
+  let weightSum = 0;
+  let acc = 0;
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    const weight = Number(plan && plan.winPct);
+    if (!Number.isFinite(weight) || weight <= 0) continue;
+    const throwerPts = Number(plan.lying);
+    const points = Number.isFinite(throwerPts) ? throwerPts : 0;
+    const hammerPts = thrower === hammer ? points : -points;
+    acc += weight * hammerPts;
+    weightSum += weight;
+  }
+  if (weightSum <= 0) return lyingForHammer(state, hammer);
+  return acc / weightSum;
+}
+
+/**
+ * Expected points for the team that holds the hammer.
+ * Positive: "+1.7 pts". Negative means the other team is favoured to
+ * score, so the scoreboard reads "HAMMER · steal risk 1.2" (the hammer
+ * word is already on the board; this function supplies the rest).
+ */
+export function formatHammerEv(value) {
+  if (!Number.isFinite(value)) return '';
+  const rounded = Math.round(value * 10) / 10;
+  if (rounded < 0) return `· steal risk ${Math.abs(rounded).toFixed(1)}`;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(1)} pts`;
+}
+
+
+
+
+
+function plansFrom(state, planner) {
+  if (planner && typeof planner.simulatePlanOutcomes === 'function') {
+    return planner.simulatePlanOutcomes(state) || [];
+  }
+  return simulatePlanOutcomes(state) || [];
+}
+
+function lyingForHammer(state, hammer) {
+  const scored = scoreEnd((state && state.stones) || []);
+  if (!scored.team) return 0;
+  return scored.team === hammer ? scored.points : -scored.points;
+}

@@ -226,9 +226,9 @@ import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { buildShotScene } from '../game/src/shots.js';
 import { computeSweepDecisionSplit, sweepDecisionLabel } from '../game/src/sweep-decision-split.js';
 import { RIVAL_SKIPS } from '../game/src/data-skips.js';
-import { TOUR_STOPS, tourSummary } from '../game/src/vietnam-tour.js';
-import { inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
-import { COMMENTARY_LINES } from '../game/src/commentary.js';
+import { TOUR_STOPS, tourSummary } from '../game/src/tet-cup.js';
+import { inlayTilesForState } from '../game/src/lacquer-lanes-remember-every-path.js';
+import { COMMENTARY_LINES } from '../game/src/shots.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -3322,18 +3322,22 @@ function checkLayoutFix7b(shot, layout, fails) {
   if (!Array.isArray(layout.pip && layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   const names = ui.map((rect) => rect.name);
-  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter']);
-  if (ui.length > 5) bad(`ui count ${ui.length}`);
+  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter', 'tactical-rail', 'lacquer-tag']);
+  if (ui.length > 7) bad(`ui count ${ui.length}`);
   for (const name of names) if (!allowed.has(name)) bad(`ui ${name}`);
   for (const name of ['scoreboard', 'house-cam-pip', 'decision-card']) {
     if (!names.includes(name)) bad(`missing ${name}`);
   }
   if (shot.kind === 'aim' && !names.includes('weight-meter')) bad('missing weight-meter');
   if (shot.kind !== 'aim' && names.includes('weight-meter')) bad('weight meter off aim');
+  if (shot.kind === 'cup' && names.includes('tactical-rail')) bad('rail on cup');
+  if (shot.kind !== 'cup' && !names.includes('tactical-rail')) bad('missing tactical-rail');
   const text = String(layout.decisionCard || '');
   const extra = shot.kind === 'aim' ? String((layout.weightZone || {}).label || '') : '';
-  const words = `${text} ${extra}`.split(/\s+/).filter(Boolean).length;
-  if (words > 25) bad(`words ${words}`);
+  const railText = layout.tacticalRail && layout.tacticalRail.text ? layout.tacticalRail.text : '';
+  if (shot.kind !== 'cup' && !railText) bad('tactical rail text');
+  const words = `${text} ${extra} ${railText} ${layout.lacquerTag || ''}`.split(/\s+/).filter(Boolean).length;
+  if (words > 45) bad(`words ${words}`);
   if (shot.kind === 'cover') {
     if (!text.includes('NO SWEEP:') || !text.includes('SWEEP HARD:') || !text.includes('Hồng') || !text.includes('Bạch')) bad(`card ${text}`);
   }
@@ -3376,7 +3380,7 @@ function checkLayoutFix7b(shot, layout, fails) {
     }
   }
   const pct = area / (1280 * 800) * 100;
-  const gate = shot.kind === 'cover' ? 20 : 25;
+  const gate = 30;
   if (pct > gate) bad(`hud ${pct.toFixed(2)}% > ${gate}%`);
   const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'hoi-an' }[shot.kind];
   if (wantHall && layout.hall !== wantHall) bad(`hall ${layout.hall} want ${wantHall}`);

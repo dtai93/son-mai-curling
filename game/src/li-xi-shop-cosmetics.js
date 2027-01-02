@@ -1,3 +1,5 @@
+import { TEAMS, SHEET, otherTeam } from './config.js';
+
 /** Lì xì shop cosmetics (FIX2 F6): match rewards in lì xì currency buy
  * 3 broom heads (the real BROOM_STYLES sweep rigs: lane / carry / curl
  * trade-offs), 3 jacket patterns (accent trim on the red Hồng jacket)
@@ -406,4 +408,368 @@ export function drawLiXiShopPanel(g, state, opts = {}, recordText = null) {
     info: { ...summary, daily, modes, activeMode,
       rect: { ...SHOP_PANEL_RECT } },
   };
+}
+
+/** Daily seeded challenge (FIX2 F6): one goal per calendar day, picked
+ * deterministically from the date seed (same date, same challenge on
+ * every machine), tracked from real shot outcomes in finishDelivery,
+ * paying a lì xì reward into the shop wallet on completion. Shown as
+ * one row inside the cup shop panel (icon + goal + pips + reward). */
+
+
+
+// Goals are all measurable from the graded shot event the match loop
+// already computes (removed / bestCm / guard / freezeGapCm / knot).
+export const DAILY_TEMPLATES = Object.freeze([
+  { id: 'takeouts', icon: '◎', goal: 'Remove 2 rival stones', short: '2 TAKEOUTS',
+    target: 2, reward: 100, gain: (e) => Math.min(2, e.removed || 0) },
+  { id: 'double', icon: '◎◎', goal: 'Land one clean double', short: '1 DOUBLE',
+    target: 1, reward: 120, gain: (e) => ((e.removed || 0) >= 2 ? 1 : 0) },
+  { id: 'button', icon: '◉', goal: 'Draw within 50 cm twice', short: '2× ≤50cm',
+    target: 2, reward: 100, gain: (e) => (e.bestCm != null && e.bestCm <= 50 && e.lying ? 1 : 0) },
+  { id: 'guard', icon: '⛨', goal: 'Set a centre guard', short: 'CENTRE GUARD',
+    target: 1, reward: 80, gain: (e) => (e.centreGuard || e.guard ? 1 : 0) },
+  { id: 'freeze', icon: '❄', goal: 'Freeze within 20 cm', short: 'FREEZE ≤20cm',
+    target: 1, reward: 110, gain: (e) => (e.freezeGapCm != null && e.freezeGapCm <= 20 ? 1 : 0) },
+  { id: 'knot', icon: '◆', goal: 'Ride the Gold-Jade Knot', short: 'RIDE THE KNOT',
+    target: 1, reward: 110, gain: (e) => (e.rodeKnot ? 1 : 0) },
+  { id: 'takeout-one', icon: '◎', goal: 'Remove a rival stone', short: '1 TAKEOUT',
+    target: 1, reward: 80, gain: (e) => ((e.removed || 0) >= 1 ? 1 : 0) },
+]);
+
+/** FNV-1a hash of the ISO date: the daily seed. */
+export function dailySeed(dateStr) {
+  let hash = 0x811c9dc5;
+  const text = String(dateStr || '');
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+export function todayISO(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** The challenge for a date: deterministic template + reward. */
+export function dailyChallengeForDate(dateStr) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : todayISO();
+  const seed = dailySeed(date);
+  const template = DAILY_TEMPLATES[seed % DAILY_TEMPLATES.length];
+  return {
+    date, seed, id: template.id, icon: template.icon,
+    goal: template.goal, short: template.short,
+    target: template.target, reward: template.reward,
+    progress: 0, complete: false, claimed: false,
+  };
+}
+
+/**
+ * Attach today's challenge to the state. Frozen shot scenes pin the
+ * date (state.dailyDate or the Tết final date) so captures stay
+ * deterministic; live play uses the real calendar day and rolls over
+ * when the date changes (progress resets, unclaimed reward expires).
+ */
+export function ensureDaily(state, dateStr) {
+  if (!state) return null;
+  const date = dateStr || state.dailyDate
+    || (state.shotName || state.frozen ? '2027-01-01' : todayISO());
+  if (!state.dailyChallenge || state.dailyChallenge.date !== date) {
+    state.dailyChallenge = dailyChallengeForDate(date);
+  }
+  return state.dailyChallenge;
+}
+
+/**
+ * Feed one graded shot into the daily goal. Only the human side counts
+ * (both sides in hotseat). Returns { gained, completedNow, challenge }.
+ */
+export function recordDailyShot(state, event = {}) {
+  const challenge = ensureDaily(state);
+  if (!challenge || challenge.complete) {
+    return { gained: 0, completedNow: false, challenge };
+  }
+  const hotseat = state.gameMode === 'hotseat' || state.mode === 'local';
+  if (!hotseat && event.team && event.team !== (state.human || 'hong')) {
+    return { gained: 0, completedNow: false, challenge };
+  }
+  const template = DAILY_TEMPLATES.find((entry) => entry.id === challenge.id);
+  const gained = template ? Math.max(0, template.gain(event) || 0) : 0;
+  if (!gained) return { gained: 0, completedNow: false, challenge };
+  challenge.progress = Math.min(challenge.target, challenge.progress + gained);
+  const completedNow = challenge.progress >= challenge.target && !challenge.complete;
+  challenge.complete = challenge.progress >= challenge.target;
+  return { gained, completedNow, challenge };
+}
+
+/** Pay the daily reward into the lì xì wallet, exactly once. */
+export function claimDailyReward(state) {
+  const challenge = ensureDaily(state);
+  ensureShop(state);
+  if (!challenge.complete || challenge.claimed) {
+    return { ok: false, reason: challenge.claimed ? 'already-claimed' : 'incomplete',
+      challenge, balance: state.liXi.balance };
+  }
+  challenge.claimed = true;
+  const balance = awardLiXi(state, challenge.reward, `daily:${challenge.date}`);
+  return { ok: true, reward: challenge.reward, challenge, balance };
+}
+
+/** Local two-player hotseat (FIX2 F7): two humans share one mouse,
+ * Hồng Hạc is Player 1 and Bạch Ngọc is Player 2. Both sides aim,
+ * throw and sweep by hand; the AI never plans, throws or sweeps in
+ * this mode, and the daily challenge counts both players' shots.
+ * Every turn change names the player to throw (pass-the-mouse prompt
+ * in the message, P1/P2 prompt in the hint bar). Shown in the cup
+ * mode strip as 2P. */
+
+
+
+export const HOTSEAT_MODE_ID = 'hotseat';
+export const HOTSEAT_LABEL = '2P';
+export const HOTSEAT_PLAYERS = Object.freeze([
+  Object.freeze({ team: 'hong', player: 'P1', name: 'Player 1', teamName: TEAMS.hong.name }),
+  Object.freeze({ team: 'bach', player: 'P2', name: 'Player 2', teamName: TEAMS.bach.name }),
+]);
+
+export function isHotseat(state) {
+  return !!state && (state.gameMode === HOTSEAT_MODE_ID || state.mode === 'local');
+}
+
+export function hotseatPlayerFor(team) {
+  return HOTSEAT_PLAYERS.find((entry) => entry.team === team) || HOTSEAT_PLAYERS[0];
+}
+
+/** Attach the hotseat ledger (turn counts per player); idempotent. */
+export function ensureHotseat(state) {
+  if (!state) return null;
+  if (!isHotseat(state)) return state.hotseat || null;
+  if (!state.hotseat || typeof state.hotseat !== 'object') {
+    state.hotseat = {
+      players: HOTSEAT_PLAYERS.map((entry) => ({ ...entry })),
+      turns: { hong: 0, bach: 0 },
+      lastThrower: null,
+    };
+  }
+  const hotseat = state.hotseat;
+  if (!hotseat.turns || typeof hotseat.turns !== 'object') {
+    hotseat.turns = { hong: 0, bach: 0 };
+  }
+  for (const team of ['hong', 'bach']) {
+    if (!Number.isFinite(hotseat.turns[team]) || hotseat.turns[team] < 0) {
+      hotseat.turns[team] = 0;
+    }
+  }
+  if (!Array.isArray(hotseat.players) || hotseat.players.length !== 2) {
+    hotseat.players = HOTSEAT_PLAYERS.map((entry) => ({ ...entry }));
+  }
+  return hotseat;
+}
+
+/**
+ * Whose hands are on the mouse: in hotseat (and trials) every throw
+ * is human; otherwise only the human team's turns are.
+ */
+export function isHumanTurn(state) {
+  if (!state) return false;
+  if (isHotseat(state) || state.gameMode === 'trial') return true;
+  return state.thrower === state.human;
+}
+
+/** The AI plans and throws only outside hotseat and trials. */
+export function aiEnabled(state) {
+  if (!state || isHotseat(state) || state.gameMode === 'trial') return false;
+  return state.thrower !== state.human;
+}
+
+/** Pass-the-mouse prompt naming the player to throw next. */
+export function hotseatTurnPrompt(state) {
+  const entry = hotseatPlayerFor(state && state.thrower);
+  return `${entry.player} · ${entry.teamName} to throw — pass the mouse.`;
+}
+
+/** Short hint-bar prompt (H text budget: player + team + verb). */
+export function hotseatHudPrompt(state) {
+  const entry = hotseatPlayerFor(state && state.thrower);
+  const verb = state && state.phase === 'slide' ? 'SWEEP' : 'THROW';
+  return `${entry.player} ${TEAMS[entry.team].short} ${verb}`;
+}
+
+/** Record a human throw by `team`; returns the next player's prompt. */
+export function noteHotseatThrow(state, team) {
+  const hotseat = ensureHotseat(state);
+  if (!hotseat) return null;
+  const side = team === 'bach' ? 'bach' : 'hong';
+  hotseat.turns[side] += 1;
+  hotseat.lastThrower = side;
+  return hotseat;
+}
+
+/** Mode-menu line when a hotseat match starts. */
+export function hotseatModeMessage(state) {
+  const first = hotseatPlayerFor(state && state.thrower);
+  return `Hotseat 2 players, AI off: P1 ${TEAMS.hong.name} vs P2 ${TEAMS.bach.name}. `
+    + `${first.player} ${first.teamName} throws first.`;
+}
+
+/** End-of-match line naming the winning player, not just the team. */
+export function hotseatWinnerMessage(winner, totals) {
+  if (!winner) return 'Hotseat honours shared: the match is level.';
+  const entry = hotseatPlayerFor(winner);
+  const pts = totals || { hong: 0, bach: 0 };
+  return `${entry.player} ${entry.teamName} wins the hotseat match ${pts.hong}–${pts.bach}.`;
+}
+
+/** Skins mode with carry-over (FIX2 F7): every end is worth one skin.
+ * The hammer team must score 2+ to take the skin; the team without
+ * hammer takes it with any steal. A blank end, or the hammer team
+ * scoring exactly 1, wins nobody the skin: it carries over and the
+ * next end is worth one more. Points still count on the scoreboard,
+ * but the match is won on skins (points break a skins tie). Eight
+ * ends, extra ends while the skins are level or a live carry can
+ * still change the winner, capped at eleven. Shown in the cup mode
+ * strip as SKINS; live, the score bug digits are skins won and the
+ * pill is the skin value at stake this end. */
+
+
+
+export const SKINS_MODE_ID = 'skins';
+export const SKINS_LABEL = 'SKINS';
+export const SKINS_MAX_ENDS = 11;
+
+export function isSkinsMode(state) {
+  return !!state && state.gameMode === SKINS_MODE_ID;
+}
+
+export function createSkinsState() {
+  return { hong: 0, bach: 0, carry: 0, history: [], last: null };
+}
+
+/** Attach the skins ledger; idempotent, never resets a live match. */
+export function ensureSkins(state) {
+  if (!state) return null;
+  if (!state.skins || typeof state.skins !== 'object') {
+    state.skins = createSkinsState();
+  }
+  const skins = state.skins;
+  for (const team of ['hong', 'bach']) {
+    if (!Number.isFinite(skins[team]) || skins[team] < 0) skins[team] = 0;
+  }
+  if (!Number.isFinite(skins.carry) || skins.carry < 0) skins.carry = 0;
+  if (!Array.isArray(skins.history)) skins.history = [];
+  if (!('last' in skins)) skins.last = null;
+  return skins;
+}
+
+/** Skins at stake this end: the end's own skin plus every carry. */
+export function skinsAtStake(state) {
+  return ensureSkins(state).carry + 1;
+}
+
+/**
+ * Pure skin ruling for one finished end. `result` is scoreEnd's
+ * { team, points, blank }; `hammer` held last stone; `carry` is the
+ * skins carried into the end. Returns who takes how many, or that
+ * the whole stake carries on.
+ */
+export function skinOutcome(result, hammer, carry) {
+  const stake = Math.max(0, carry || 0) + 1;
+  const hammerTeam = hammer === 'bach' ? 'bach' : 'hong';
+  if (!result || result.blank || !result.team || !(result.points > 0)) {
+    return { winner: null, amount: 0, stake, carry: stake, reason: 'blank' };
+  }
+  if (result.team !== hammerTeam) {
+    return { winner: result.team, amount: stake, stake, carry: 0, reason: 'steal' };
+  }
+  if (result.points >= 2) {
+    return { winner: result.team, amount: stake, stake, carry: 0, reason: 'hammer-two' };
+  }
+  return { winner: null, amount: 0, stake, carry: stake, reason: 'hammer-one' };
+}
+
+/**
+ * Award (or carry) the skin for a finished end, exactly once per end
+ * number, so a summary repaint or a repeated close can never pay the
+ * same skin twice. Returns the recorded outcome.
+ */
+export function awardSkinForEnd(state, result, hammer, end) {
+  const skins = ensureSkins(state);
+  const endNo = end || state.end || skins.history.length + 1;
+  const done = skins.history.find((row) => row.end === endNo);
+  if (done) return done;
+  const outcome = skinOutcome(result, hammer, skins.carry);
+  if (outcome.winner) skins[outcome.winner] += outcome.amount;
+  skins.carry = outcome.carry;
+  const row = {
+    end: endNo,
+    hammer: hammer === 'bach' ? 'bach' : 'hong',
+    scorer: result && result.team ? result.team : null,
+    points: result && result.points ? result.points : 0,
+    winner: outcome.winner,
+    amount: outcome.amount,
+    stake: outcome.stake,
+    carry: outcome.carry,
+    reason: outcome.reason,
+    skins: { hong: skins.hong, bach: skins.bach },
+  };
+  skins.history.push(row);
+  skins.last = row;
+  return row;
+}
+
+/** Match winner on skins; total points break a skins tie. */
+export function skinsWinner(state, totals) {
+  const skins = ensureSkins(state);
+  if (skins.hong !== skins.bach) return skins.hong > skins.bach ? 'hong' : 'bach';
+  const pts = totals || state.totals || { hong: 0, bach: 0 };
+  if ((pts.hong || 0) === (pts.bach || 0)) return null;
+  return (pts.hong || 0) > (pts.bach || 0) ? 'hong' : 'bach';
+}
+
+/**
+ * Is the skins match decided after `playedEnds` ends? Regulation is
+ * SHEET.ends; play on while the skins are level, or a carried stake
+ * can still flip the winner, up to SKINS_MAX_ENDS.
+ */
+export function skinsMatchOver(state, playedEnds) {
+  const skins = ensureSkins(state);
+  const played = playedEnds || 0;
+  if (played >= SKINS_MAX_ENDS) return true;
+  if (played < SHEET.ends) return false;
+  const diff = Math.abs(skins.hong - skins.bach);
+  if (diff === 0) return false;
+  if (skins.carry > 0 && diff <= skins.carry) return false;
+  return true;
+}
+
+/** Compact score-bug label: skins won and the stake this end. */
+export function skinsLabel(state) {
+  const skins = ensureSkins(state);
+  return `SKINS ${skins.hong}–${skins.bach} · ×${skins.carry + 1}`;
+}
+
+/** One-line ruling for the end summary / next-end message. */
+export function skinsEndMessage(row) {
+  if (!row) return '';
+  const stakeWord = row.stake === 1 ? 'skin' : 'skins';
+  if (row.winner) {
+    const how = row.reason === 'steal' ? 'steals' : 'scores';
+    return `${TEAMS[row.winner].name} ${how} and takes ${row.amount} ${stakeWord} `
+      + `(skins ${row.skins.hong}–${row.skins.bach}).`;
+  }
+  const why = row.reason === 'blank'
+    ? 'Blank end'
+    : `${TEAMS[row.hammer].name} scores 1 with hammer, no skin`;
+  return `${why}. ${row.carry} ${row.carry === 1 ? 'skin carries' : 'skins carry'}: `
+    + `next end worth ×${row.carry + 1}.`;
+}
+
+/** Mode-menu line when a skins match starts. */
+export function skinsModeMessage(state) {
+  const skins = ensureSkins(state);
+  return `Skins match: each end 1 skin, hammer needs 2, a steal takes it, `
+    + `blank or hammer-1 carries (now ×${skins.carry + 1}). `
+    + `${TEAMS[otherTeam(state.hammer || 'bach')].name} throws first.`;
 }

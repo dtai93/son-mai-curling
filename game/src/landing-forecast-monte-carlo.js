@@ -1,14 +1,30 @@
-/** Physics-simulated 3-plan forecast: every card is a real trajectory run on the living lacquer lanes, priced from the actual house. */
-
-import { RIVAL_SKIPS } from './data-skips.js';
-import { laneOwnership } from './lacquer-lanes-remember-every-path.js';
-import { inlayTilesForState } from './lacquer-inlay-ice.js';
+import { bindLandingForecast, simulateLandingForecast } from './ai/landing-forecast.js';
+import { inlayTilesForState, laneOwnership } from './lacquer-lanes-remember-every-path.js';
 import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
-import { simulateLandingForecast } from './landing-forecast-core.js';
-
-export { simulateLandingForecast };
+import { RIVAL_SKIPS } from './data-skips.js';
 import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
 import { mulberry32 } from './random.js';
+
+/** Binds the landing forecast to the live simulator. */
+
+
+
+
+bindLandingForecast({ predictShotTrajectory, inlayTilesForState });
+
+export { simulateLandingForecast };
+
+/** Physics-simulated 3-plan forecast: every card is a real trajectory run on the living lacquer lanes, priced from the actual house. */
+
+
+
+
+
+
+
+
+
+
 
 /**
  * Real Monte-Carlo landing forecast for the shot currently being aimed

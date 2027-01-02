@@ -36,23 +36,23 @@
   <script type="module">
     import * as THREE from '../game/vendor/three.module.min.js';
     import { SHEET } from '../game/src/config.js';
-    import { buildArenaSheet } from '../game/src/sheet-3d-ice-house-boards-and-stands.js';
-    import { createStoneMesh } from '../game/src/stones-3d-granite-with-team-handles.js';
+    import { buildArenaSheet } from '../game/src/render-3d-lacquer-arena-scene.js';
+    import { createStoneMesh } from '../game/src/render-3d-lacquer-arena-scene.js';
     import { predictShotTrajectory } from '../game/src/physics-sim.js';
     import * as forecast from '../game/src/landing-forecast-monte-carlo.js';
     import * as khoi from '../game/src/khoi-ai-reads-your-habits.js';
-    import { syncCurlers3D } from '../game/src/low-poly-curlers-3d-jackets-pants-two-legs.js';
+    import { syncCurlers3D } from '../game/src/render-3d-lacquer-arena-scene.js';
     import { createOverheadCam } from '../game/src/camera/overhead-cam.js';
     import { createBrushFrostTrail } from '../game/src/render/brush-frost-trail.js';
     import { applyTopDownStoneReadability, readableStoneRadius } from '../game/src/render/stone-top-readability.js';
     import { createClubScoreboard } from '../game/src/ui/club-scoreboard.js';
     import { createWeightZoneMeter } from '../game/src/ui/weight-zone-meter.js';
     import { createEndPlanRibbon } from '../game/src/ui/end-plan-ribbon.js';
-    import { measureRestVsForecast } from '../game/src/physics/rest-vs-forecast.js';
-    import { hammerExpectedValue } from '../game/src/rules/hammer-expected-value.js';
-    import { endPlanFromPlanner } from '../game/src/ai/end-plan-from-planner.js';
+    import { measureRestVsForecast } from '../game/src/physics-sim.js';
+    import { hammerExpectedValue } from '../game/src/rules.js';
+    import { endPlanFromPlanner } from '../game/src/khoi-ai-reads-your-habits.js';
     import { findCoverScenario } from './fix7b-scenario-search.mjs';
-    import { buildHallAtmosphere } from '../game/src/halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
+    import { buildHallAtmosphere } from '../game/src/render-3d-lacquer-arena-scene.js';
 
     const fault = document.getElementById('fault');
     function fail(err) {

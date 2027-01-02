@@ -6,34 +6,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertShotScenes } from './shots-check.mjs';
-import { TRIALS, evaluateTrial } from '../game/src/data-trials.js';
+import { TRIALS, evaluateTrial } from '../game/src/state-init.js';
 import { findLacquerKnots, pathRidesKnot } from '../game/src/lacquer-lanes-remember-every-path.js';
 import { RIVAL_SKIPS } from '../game/src/data-skips.js';
 import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../game/src/khoi-ai-reads-your-habits.js';
-import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
+import { TOUR_ROUTE, tourSummary } from '../game/src/tet-cup.js';
 import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
 import { buildShotScene } from '../game/src/shots.js';
 import { computeSweepDecisionSplit, sweepDecisionLabel } from '../game/src/sweep-decision-split.js';
-import { drawHouseCamOverlay } from '../game/src/house-cam-measures-cm-distances.js';
+import { drawHouseCamOverlay } from '../game/src/render-3d-lacquer-arena-scene.js';
 import { mulberry32 } from '../game/src/random.js';
-import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
+import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-lanes-remember-every-path.js';
 import { predictShotTrajectory } from '../game/src/physics-sim.js';
 import { simulateLandingForecast } from '../game/src/landing-forecast-monte-carlo.js';
 import { SHEET } from '../game/src/config.js';
-import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/commentary.js';
-import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/impact-juice-gold-leaf.js';
+import { COMMENTARY_LINES, commentaryForEvent } from '../game/src/shots.js';
+import { cameraShakeOffset, gradeShotToast, spawnGoldLeafBurst } from '../game/src/collisions.js';
 import { resolveStoneCollisions, spawnImpactBurst } from '../game/src/collisions.js';
 import {
   SKIP_ABILITIES, abilityForSkip, abilityStoneFlags, applyAbilityError,
   armAbility, consumeArmedAbility, createAbilityState,
-} from '../game/src/skip-ability-cards-once-per-match.js';
+} from '../game/src/khoi-ai-reads-your-habits.js';
 import {
   WEIGHT_METER_RECT, beginWeightHold, needleFraction, predictedStopX,
   tickWeightMeter, weightAtFraction, weightBandSpans, weightZones, zoneForWeight,
-} from '../game/src/weight-meter-guard-draw-takeout-zones.js';
+} from '../game/src/hud-3d-clean-scoreboard-call-card-hints.js';
 import {
   SHOT_WHEEL_RECT, WHEEL_CALLS, applyShotWheelCall, wheelCallAtPoint,
-} from '../game/src/shot-wheel-eight-calls.js';
+} from '../game/src/hud-3d-clean-scoreboard-call-card-hints.js';
 import {
   ICE_REPORT_RECT, frostSparklePoints, iceReportFor,
 } from '../game/src/ice-report-hall-weather.js';
@@ -47,7 +47,7 @@ import {
   MULTICAM_CHIP_RECT, advanceMulticam, arrivalFrame, beginMulticamRecording,
   finalizeMulticam, multicamInfoForState, multicamLabel, multicamPlan,
   multicamSegmentAt, noteMulticamImpact, setMulticamCursor,
-} from '../game/src/replay-multicam-slowmo.js';
+} from '../game/src/replay.js';
 import { startShotReplay, stepShotReplay, stopShotReplay } from '../game/src/replay.js';
 import {
   SHOP_ITEMS, SHOP_PANEL_RECT, awardMatchReward, buyOrEquip,
@@ -55,17 +55,17 @@ import {
 } from '../game/src/li-xi-shop-cosmetics.js';
 import {
   claimDailyReward, dailyChallengeForDate, ensureDaily, recordDailyShot,
-} from '../game/src/daily-challenge-seeded.js';
+} from '../game/src/li-xi-shop-cosmetics.js';
 import { broomById } from '../game/src/data-skips.js';
 import { drawLiXiShopPanel } from '../game/src/li-xi-shop-cosmetics.js';
 import {
   awardSkinForEnd, ensureSkins, skinOutcome, skinsAtStake, skinsEndMessage,
   skinsLabel, skinsMatchOver, skinsWinner,
-} from '../game/src/skins-mode-carryover.js';
+} from '../game/src/li-xi-shop-cosmetics.js';
 import {
   aiEnabled, ensureHotseat, hotseatHudPrompt, hotseatTurnPrompt,
   isHotseat, isHumanTurn, noteHotseatThrow,
-} from '../game/src/local-two-player-hotseat.js';
+} from '../game/src/li-xi-shop-cosmetics.js';
 
 // Inlay first: its INLAY_OK / failure is readable even while the cover
 // sidecar is still waiting on the inlay painter + recapture.
