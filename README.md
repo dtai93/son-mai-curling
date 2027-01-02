@@ -21,6 +21,8 @@
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/rank.svg)](https://make.fun/b/best-curling-game-20261228-2125)
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/dtai93/son-mai-curling/reward.svg)](https://make.fun/b/best-curling-game-20261228-2125)
 
+Bounty: [make.fun — Best Curling Game](https://make.fun/bounty/best-curling-game-20261228-2125)
+
 ## Play
 
 You deliver from the hack toward the house in a full 3D hall: call the line, set the weight on the meter, pick in-turn or out-turn, and let go. Broadcast cameras follow the stone down the sheet while the House Cam keeps the tactical top-down view — numbered stones, plan arrows, centimetres to the button — and the minimap tracks the whole sheet from hack to house. Sweep while the stone is moving: the broom carves a frost trail, the rock carries farther, and the curl eases. Every delivery also polishes a lacquer lane into the pebble — ride your own gold, steal their jade, braid a knot, or resurface it all away.

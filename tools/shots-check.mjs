@@ -4046,7 +4046,7 @@ function checkM4(shot, layout, fails) {
       // FIX9 Part G: FORECAST line inside HOUSE CAM, no pill on ice.
       if (names.has('cover-forecast-tag'))
         fails.push(`${shot.id} 3d-cover-forecast-pill present on ice, want inside HOUSE CAM (FIX9-G)`);
-      for (const want of ['PLAN FOR END 8:', '1 GUARD [OK]  ->  2 COME-AROUND FOR 2',
+      for (const want of ['PLAN FOR END 8:', '1 GUARD [OK]  ->  2 COME-AROUND FOR 1',
         'FORECAST 69 cm · 90% IN HOUSE'])
         if (!coverTexts.includes(want))
           fails.push(`${shot.id} 3d-cover-plan-text missing "${want}" (FIX9-E)`);
@@ -4083,7 +4083,7 @@ function checkM4(shot, layout, fails) {
         'TẾT CUP · 18-CLUB LADDER',
         '#01 BUTTON DRAW', '#12 CLEAN DOUBLE', '#18 FREEZE PIN',
         '#24 INLAY PEEL', '#30 COME-AROUND', '#36 TẾT CUP FINAL',
-        '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL', 'DEFEATED 6-4'])
+        '1. KHÓI (Hội An)', '28/36 ★ · FINAL', 'DEFEATED 6-4'])
         if (!footerTexts.includes(want))
           fails.push(`${shot.id} 3d-hub-text missing "${want}" (FIX9-F/G)`);
       // FIX9 Part G declutter gates.

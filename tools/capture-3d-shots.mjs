@@ -260,7 +260,7 @@ function validateLayout(shot, layout) {
       'TẾT CUP · 18-CLUB LADDER',
       '#01 BUTTON DRAW', '#12 CLEAN DOUBLE', '#18 FREEZE PIN',
       '#24 INLAY PEEL', '#30 COME-AROUND', '#36 TẾT CUP FINAL',
-      '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL']) {
+      '1. KHÓI (Hội An)', '28/36 ★ · FINAL']) {
       if (!hubTexts.includes(want)) bad(`hub text missing "${want}"`);
     }
     // FIX9 Part G declutter: no PREV/NEXT, no grey instruction line.

@@ -29,8 +29,8 @@ const KNOT_DISC_Y = 0.0065;
 const INLAY_Y = 0.0058;
 const INLAY_STYLE = {
   // FIX5 item 8: brighter/more saturated so patches pop on ice.
-  pearl: { color: '#F78FB8', emissive: '#F06292', rim: '#C9A227', seed: 0x9ea1 },
-  eggshell: { color: '#FFD97A', emissive: '#E8A93C', rim: '#B3261E', seed: 0xe665 },
+  pearl: { color: '#F78FB8', emissive: '#F06292', rim: '#D9B65B', seed: 0x9ea1 },
+  eggshell: { color: '#FFD97A', emissive: '#E8A93C', rim: '#D4A843', seed: 0xe665 },
 };
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
@@ -206,11 +206,11 @@ function rebuild(group, stateOrLanes) {
     const material = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       emissive: '#FFFFFF',
-      emissiveIntensity: 0.34,
-      roughness: tile.kind === 'pearl' ? 0.12 : 0.45,
-      metalness: tile.kind === 'pearl' ? 0.45 : 0.05,
+      emissiveIntensity: 0.18,
+      roughness: tile.kind === 'pearl' ? 0.18 : 0.45,
+      metalness: tile.kind === 'pearl' ? 0.35 : 0.05,
       transparent: true,
-      opacity: 1,
+      opacity: 0.54,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -238,9 +238,9 @@ function rebuild(group, stateOrLanes) {
     };
     group.add(patch);
     const rim = new THREE.Mesh(
-      new THREE.RingGeometry(0.80, 1, 48),
+      new THREE.RingGeometry(0.92, 1, 48),
       new THREE.MeshBasicMaterial({
-        color: style.rim, transparent: true, opacity: 1,
+        color: style.rim, transparent: true, opacity: 0.52,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );

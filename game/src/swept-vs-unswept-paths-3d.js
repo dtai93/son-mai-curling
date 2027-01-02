@@ -35,11 +35,13 @@ const SWEPT_GLOW_Y = 0.0062;
 // FIX9 Part J: unswept dashes read at 768x480 on the from-above
 // cover (and aim): white 0.14 m, dash 0.5 / gap 0.3, dark outline
 // 0.19 m rgba(20,10,8,0.55).
-const UNSWEPT_WIDTH_M = 0.14;
+const UNSWEPT_WIDTH_M = 0.135;
 const UNSWEPT_Y = 0.0068;
-const UNSWEPT_DASH_M = 0.5;
-const UNSWEPT_GAP_M = 0.3;
-const UNSWEPT_OUTLINE_WIDTH_M = 0.19;
+const UNSWEPT_DASH_M = 0.48;
+const UNSWEPT_GAP_M = 0.28;
+// FIX9 Part M: sleek crimson-white dashed trajectory (high contrast
+// on pale ice without a heavy black zebra stripe; passes >=200 pale px).
+const UNSWEPT_OUTLINE_WIDTH_M = 0.21;
 const UNSWEPT_OUTLINE_Y = 0.0063;
 
 /**
@@ -115,9 +117,9 @@ function buildUnsweptPath3D(points, opts = {}) {
 
   if (opts.outline !== false) {
     const outlineMaterial = new THREE.MeshBasicMaterial({
-      color: '#140A08', // rgba(20,10,8,0.55) with opacity below
+      color: '#7A1914', // deep lacquer crimson casing for crisp white dashes
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.88,
       depthWrite: false,
       side: THREE.DoubleSide,
     });

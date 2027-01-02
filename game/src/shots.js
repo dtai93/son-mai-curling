@@ -318,6 +318,15 @@ function buildSweep(state) {
   // 0.55 m short of the guard, both sweepers bracketing it clear of
   // the guard and the house edge.
   const ride = rideSwept(resting, 1.2, 0.32, -1, 0.3, guardX - 0.55);
+  // FIX9 Part L: how many Hồng scores if the swept come-around is
+  // made, from the real end scoring of the staged stones plus the
+  // swept physics endpoint. The PLAN bar ("COME-AROUND FOR n") and
+  // the footer forecast ("SWEEP: LIES n") both read this one value.
+  {
+    const wetEnd = previewWet[previewWet.length - 1];
+    const scored = scoreEnd([...resting, rest(7, 'hong', wetEnd.x, wetEnd.y, 0)]);
+    state.coverSweptLies = scored.team === 'hong' ? scored.points : 0;
+  }
   // v6.5/v6.6: no staged win/steal constants. panelState() below
   // runs the real 3-plan simulation and stamps state.winPct /
   // state.stealPct from the selected COME-AROUND plan; the call

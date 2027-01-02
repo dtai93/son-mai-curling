@@ -86,7 +86,7 @@ const SHOWCASE_LABELS = {
   18: { title: 'FREEZE PIN', objective: 'Freeze on the shot rock' },
   24: { title: 'INLAY PEEL', objective: 'Ride Xà Cừ +8% glide' },
   30: { title: 'COME-AROUND', objective: 'Curl behind corner guard' },
-  36: { title: 'TẾT CUP FINAL', objective: () => `Sweep +${coverSweepDeltaM().toFixed(2)} m to win 6-5` },
+  36: { title: 'TẾT CUP FINAL', venue: 'Hội An', objective: () => `Sweep +${coverSweepDeltaM().toFixed(2)} m to win 6-5` },
 };
 /** FIX9 Part K: puzzle #36 is the cover's End 8 last stone, so its
  * sweep gain is the same physics-computed swept-vs-unswept endpoint
@@ -270,7 +270,7 @@ export function drawPuzzleHub(g, state) {
   const ladder = hub.showcase
     ? [ladderAll[1], ladderAll[0], ...ladderAll.slice(2, 6)]
       .map((row, i) => ({ ...row, rank: i + 1,
-        stop: i === 0 ? 'Đà Lạt' : row.stop,
+        stop: i === 0 ? 'Hội An' : row.stop,
         status: SHOWCASE_LADDER_STATUS[i] }))
     : ladderAll.slice(0, 6);
   const earned = starsEarned(state);
@@ -361,7 +361,7 @@ export function drawPuzzleHub(g, state) {
     if (g) drawMiniHouse(g, card, x + CARD.w / 2, y + 86, 41);
     text(`#${String(card.n).padStart(2, '0')} ${title}`, x + CARD.w / 2,
       y + 196, 22, GOLD, 'center', 800, CARD.w - 24);
-    text(`${card.venue} · ${card.tier}★`, x + CARD.w / 2, y + 224, 16,
+    text(`${(label && label.venue) || card.venue} · ${card.tier}★`, x + CARD.w / 2, y + 224, 16,
       CREAM, 'center', 700, CARD.w - 24);
     text(objective, x + CARD.w / 2, y + 250, 16, CREAM, 'center', 700,
       CARD.w - 24);

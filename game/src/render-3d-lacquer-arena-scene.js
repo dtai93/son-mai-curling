@@ -757,7 +757,11 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const pathTagAvoid = stoneLayout.filter((st) => st.bbox).map((st) => st.bbox)
     .concat(peopleLayout.filter((p) => !p.offFrame && p.bbox).map((p) => p.bbox));
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
-    hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
+    hallId, // FIX9 Part L: the cover is the End 8 last stone of the Tết Cup
+    // final, which the tour map (shot 4) and puzzle #36 place at Hội An;
+    // the cover badge names that final venue. Hall art/lighting unchanged.
+    hallName: s.shotName === 'cover' ? 'Hội An Lantern Sheet'
+      : (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
     pip: showPip, pipRect,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,

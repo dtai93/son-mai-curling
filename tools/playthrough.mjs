@@ -1648,7 +1648,7 @@ function assertPuzzleHub() {
   // below still covers all 36 cards.
   const hubTexts = info.texts.map((t) => t.text);
   for (const want of ['#01 BUTTON DRAW', '#36 TẾT CUP FINAL',
-    '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL'])
+    '1. KHÓI (Hội An)', '28/36 ★ · FINAL'])
     if (!hubTexts.includes(want)) throw new Error(`hub declutter missing "${want}"`);
   if (info.buttons.some((b) => b.id === 'hub:prev' || b.id === 'hub:next'))
     throw new Error('hub showcase nav buttons present (FIX9-G)');

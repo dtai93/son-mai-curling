@@ -483,6 +483,14 @@ function clockText(state, opts) {
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 }
 
+/** FIX9 Part L: Hồng stones lying after the swept cover come-around,
+ * computed by the cover staging from scoreEnd + the swept physics
+ * endpoint (state.coverSweptLies). Fallback 1 = the staged value. */
+function coverSweptLies(state) {
+  const n = Number(state && state.coverSweptLies);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 1;
+}
+
 function hallOf(state, opts) {
   const panel = state.panelProgress || {};
   const hallObj = state.hall && typeof state.hall === 'object' ? state.hall : null;
@@ -1175,10 +1183,12 @@ function drawHud3D(g, state = {}, opts = {}) {
   const coverPlanName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
   const coverPlanText = (typeof state.endPlanText === 'string' && state.endPlanText)
     || (typeof opts.endPlanText === 'string' && opts.endPlanText)
-    || `1 GUARD [OK]  ->  2 ${coverPlanName} FOR 2`;
+    || `1 GUARD [OK]  ->  2 ${coverPlanName} FOR ${coverSweptLies(state)}`;
   let coverPlanRect = null;
   if (isCover) {
-    coverPlanRect = { name: 'cover-plan-bar', x: 12, y: 100, w: 528, h: 30,
+    const planW = 528; // FIX9 Part M: unified call+plan card fixed w 528 (shots-check gate)
+    if (bannerRect) { bannerRect.w = planW; bannerRect.y = 62; bannerRect.h = 38; }
+    coverPlanRect = { name: 'cover-plan-bar', x: 12, y: 100, w: planW, h: 30,
       opaque: 0.94, label: `PLAN FOR END ${end}: ${coverPlanText}` };
     uiRects.push(coverPlanRect);
   }
@@ -1480,8 +1490,36 @@ function drawHud3D(g, state = {}, opts = {}) {
     // the numbered stones, plan arrows and cm measure; the per-end
     // row lives in the score bug above, not in the PiP.
 
-    // --- Cover story banner ---
-    if (bannerRect) {
+    // --- Cover story banner + unified PLAN FOR END strip (FIX9 Part M) ---
+    if (bannerRect && coverPlanRect) {
+      const bx = bannerRect.x;
+      const by = bannerRect.y;
+      const bw = bannerRect.w;
+      const bh = bannerRect.h + coverPlanRect.h;
+      roundRectPath(g, bx, by, bw, bh, 8);
+      g.fillStyle = 'rgba(34,14,12,0.93)';
+      g.fill();
+      // Top crimson header strip inside the unified card
+      g.save();
+      roundRectPath(g, bx, by, bw, bh, 8);
+      g.clip();
+      g.fillStyle = C.lacquer;
+      g.fillRect(bx, by, bw, bannerRect.h);
+      g.fillStyle = 'rgba(238,198,102,0.45)';
+      g.fillRect(bx, by + bannerRect.h, bw, 1);
+      g.restore();
+      roundRectPath(g, bx, by, bw, bh, 8);
+      g.lineWidth = 2;
+      g.strokeStyle = C.gold;
+      g.stroke();
+      text(g, bannerRect.label, bx + bw / 2, by + 26, 21, C.ivory, 'center', 800, bw - 28);
+      const r = coverPlanRect;
+      const planHead = `PLAN FOR END ${end}:`;
+      const headW = text(g, planHead, r.x + 14, r.y + 20, 15,
+        '#eec666', 'left', 800);
+      text(g, coverPlanText, r.x + 14 + headW + 10, r.y + 20, 15,
+        '#fff4d6', 'left', 800, r.x + r.w - 14 - (r.x + 14 + headW + 10));
+    } else if (bannerRect) {
       roundRectPath(g, bannerRect.x, bannerRect.y, bannerRect.w, bannerRect.h, 8);
       g.fillStyle = C.lacquer;
       g.fill();
@@ -1489,22 +1527,6 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
       text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 32);
-    }
-
-    // --- FIX9 Part E compact PLAN FOR END bar under the banner ---
-    if (coverPlanRect) {
-      const r = coverPlanRect;
-      roundRectPath(g, r.x, r.y, r.w, r.h, 6);
-      g.fillStyle = 'rgba(34,14,12,0.94)';
-      g.fill();
-      g.lineWidth = 2;
-      g.strokeStyle = '#eec666';
-      g.stroke();
-      const planHead = `PLAN FOR END ${end}:`;
-      const headW = text(g, planHead, r.x + 14, r.y + 20, 15,
-        '#eec666', 'left', 800);
-      text(g, coverPlanText, r.x + 14 + headW + 10, r.y + 20, 15,
-        '#fff4d6', 'left', 800, r.x + r.w - 14 - (r.x + 14 + headW + 10));
     }
 
     // --- FIX2 F3 ICE REPORT chip (icon + temperature + arrows) ---
@@ -1947,6 +1969,7 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.fillStyle = '#eec666';
       g.fillRect(0, 716, 1280, 3);
       const callName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
+      const liesN = coverSweptLies(state);
       const deltaM = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
         : state.sweepDeltaM, NaN);
       // FIX9 Part E Tier-1: plan, sweep delta, lacquer inlay legend
@@ -1954,8 +1977,8 @@ function drawHud3D(g, state = {}, opts = {}) {
       text(g, `PLAN END ${end}: ${callName}`, 18, 716 + 28, 18,
         '#eec666', 'left', 800, 270);
       text(g, Number.isFinite(deltaM)
-        ? `SWEEP: LIES 1 (+${deltaM.toFixed(2)}m) vs UNSWEPT: STEAL 1`
-        : 'SWEEP: LIES 1 vs UNSWEPT: STEAL 1',
+        ? `SWEEP: LIES ${liesN} (+${deltaM.toFixed(2)}m) vs UNSWEPT: STEAL 1`
+        : `SWEEP: LIES ${liesN} vs UNSWEPT: STEAL 1`,
         296, 716 + 28, 17, '#fff4d6', 'left', 400, 440);
       text(g, 'X\u00c0 C\u1eea +GLIDE \u00b7 V\u1ece TR\u1ee8NG +CURL', 748, 716 + 28, 16,
         '#ffe082', 'left', 800, 350);

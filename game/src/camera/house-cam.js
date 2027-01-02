@@ -495,16 +495,25 @@ export function createHouseCam(deps) {
     g.save();
     roundedRectPath(g, rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, 10);
     g.clip();
+    // FIX9 Part M: dark-lacquer broadcast housing integrated with the
+    // scoreboard; pale ice lives cleanly inside the house diagram inset.
+    g.fillStyle = 'rgba(38,14,11,0.95)';
+    g.fillRect(rect.x, rect.y, rect.w, rect.h);
+    const inset = diagramRect || { x: rect.x + 8, y: rect.y + 28, w: rect.w - 16, h: rect.h - 66 };
+    roundedRectPath(g, inset.x, inset.y, inset.w, inset.h, 8);
     const iceGrad = g.createLinearGradient
-      ? g.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h) : null;
+      ? g.createLinearGradient(inset.x, inset.y, inset.x, inset.y + inset.h) : null;
     if (iceGrad && iceGrad.addColorStop) {
-      iceGrad.addColorStop(0, '#F7FBFF');
+      iceGrad.addColorStop(0, '#F5FAFF');
       iceGrad.addColorStop(1, '#DCEBF5');
       g.fillStyle = iceGrad;
     } else {
       g.fillStyle = PALETTE.ice;
     }
-    g.fillRect(rect.x, rect.y, rect.w, rect.h);
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = 'rgba(238,198,102,0.55)';
+    g.stroke();
     // FIX9 Part I: everything diagrammatic (sheet lines, rings,
     // arrows, measure lines, stones) is clipped to the diagram row
     // so nothing can run through the FORECAST line below it.
@@ -637,17 +646,16 @@ export function createHouseCam(deps) {
       g.font = 'bold 15px system-ui, sans-serif';
       g.textAlign = 'left';
       g.textBaseline = 'alphabetic';
-      g.fillStyle = '#481612';
-      g.fillText(title, rect.x + 12, rect.y + 22);
+      g.fillStyle = '#EEC666';
+      g.fillText(title, rect.x + 12, rect.y + 21);
     }
 
-    // FIX9 Part I FORECAST row: dark bold text (>=15px) on the
-    // plain light panel strip between the clipped diagram row
-    // (10px clear above) and the SHOT ROCK pill, fully inside the
-    // panel, no diagram element behind it.
+    // FIX9 Part I/M FORECAST row: crisp ivory-gold text (>=15px) on
+    // the dark lacquer strip between the clipped diagram inset
+    // (10px clear above) and the SHOT ROCK pill, no diagram behind it.
     if (forecastLine) {
-      fitFont(g, forecastLine, 17, rect.w - 36);
-      g.fillStyle = '#481612';
+      fitFont(g, forecastLine, 16, rect.w - 28);
+      g.fillStyle = '#FFF4D6';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(forecastLine, rect.x + rect.w / 2, forecastY);
