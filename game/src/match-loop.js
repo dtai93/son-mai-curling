@@ -444,6 +444,7 @@ export function finishDelivery(state) {
   // v7-M5 F6/F7: grade toast + caster line from the real outcome:
   // rival stones cleared from the house, own stone to the button,
   // who lies shot, guard/freeze geometry, knot ride.
+  let event; // FIX9 Part O: hoisted so the momentum update below reads the real graded event.
   {
     const rival = otherTeam(team);
     const before = state.beforeShotStones || [];
@@ -466,7 +467,7 @@ export function finishDelivery(state) {
           (Math.hypot(o.x - r.x, o.y - r.y) - 2 * SHEET.stoneR) * 100);
       }
     }
-    const event = {
+    event = {
       callId: state.shotCallId || state.callId,
       removed: cleared,
       hits: state.shotHits || 0,
