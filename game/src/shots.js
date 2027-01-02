@@ -257,14 +257,18 @@ function buildAim(state) {
 function buildSweep(state) {
   state.phase = 'slide';
   state.end = 8;
+  // FIX9 Part J: linescore history must obey the hammer rule
+  // (scoring team loses the hammer, blank keeps it): the hammer
+  // team scores every end, so it flips each end and Hong holds it
+  // for end 8 tied 5-5.
   state.endScores = [
-    { hong: 2, bach: 0, blank: false, hammer: 'bach' },
-    { hong: 0, bach: 1, blank: false, hammer: 'hong' },
     { hong: 0, bach: 2, blank: false, hammer: 'bach' },
+    { hong: 2, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 1, blank: false, hammer: 'bach' },
     { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 0, bach: 2, blank: false, hammer: 'bach' },
-    { hong: 1, bach: 0, blank: false, hammer: 'hong' },
-    { hong: 1, bach: 0, blank: false, hammer: 'bach' },
+    { hong: 0, bach: 1, blank: false, hammer: 'bach' },
+    { hong: 2, bach: 0, blank: false, hammer: 'hong' },
+    { hong: 0, bach: 1, blank: false, hammer: 'bach' },
   ];
   state.totals = { hong: 5, bach: 5 };
   state.hammer = 'hong';

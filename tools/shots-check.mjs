@@ -3311,9 +3311,12 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') {
     const pip = layout.pip;
-    const wantPipH = shot.kind === 'cover' ? 275 : 240; // FIX9-I cover +35 stacked FORECAST row
-    if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== wantPipH)
-      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x${wantPipH}`);
+    // FIX9-J cover HOUSE CAM kept ~15% smaller: 280x234 at 988,64;
+    // aim/replay keep 330x240 at 938,64.
+    const wantPip = shot.kind === 'cover'
+      ? { x: 988, y: 64, w: 280, h: 234 } : { x: 938, y: 64, w: 330, h: 240 };
+    if (!pip || !pip.rect || pip.rect.x !== wantPip.x || pip.rect.y !== wantPip.y || pip.rect.w !== wantPip.w || pip.rect.h !== wantPip.h)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want ${wantPip.x},${wantPip.y} ${wantPip.w}x${wantPip.h} (FIX9-J)`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
       // cm labels must equal the computed distance for every recorded
@@ -3338,7 +3341,7 @@ function checkM3(shot, layout, fails) {
           || m.to.y < pip.rect.y || m.to.y > pip.rect.y + pip.rect.h)
           fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
-      REPORT.push(`${shot.id} pip 330x240 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+      REPORT.push(`${shot.id} pip ${pip.rect.w}x${pip.rect.h} cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
       // FIX9 Part D: clean House Cam, no % bubbles, HOUSE CAM label.
       const pipArrows = (pip.tactical && pip.tactical.arrows) || [];
       if (pip.title !== 'HOUSE CAM' || pipArrows.some((a) => a.bubble))
@@ -3994,8 +3997,52 @@ function checkM4(shot, layout, fails) {
       if (names.has('ice-report'))
         fails.push(`${shot.id} 3d-cover-ice-badge ice-report present, want 0 (FIX9-E)`);
       const planBar = ui.find((r) => r.name === 'cover-plan-bar');
-      if (!planBar || planBar.x !== 12 || planBar.y !== 92 || planBar.w !== 528 || planBar.h !== 32)
-        fails.push(`${shot.id} 3d-cover-plan-bar ${JSON.stringify(planBar)} want 12,92 528x32 (FIX9-E)`);
+      if (!planBar || planBar.x !== 12 || planBar.y !== 100 || planBar.w !== 528 || planBar.h !== 30)
+        fails.push(`${shot.id} 3d-cover-plan-bar ${JSON.stringify(planBar)} want 12,100 528x30 (FIX9-J, clear of 56px linescore bar)`);
+      // FIX9-J linescore: 56px bar, box 282,3 588x50, CLUB|1..8|TOT,
+      // real rows/totals/hammer, END 8 + shot clock at right.
+      const sb = ui.find((r) => r.name === 'scoreboard');
+      const ls = layout.linescore || {};
+      const lsRows = ls.rows || [];
+      const lsTotals = lsRows.reduce((a, r) => r
+        ? { hong: a.hong + r.hong, bach: a.bach + r.bach } : a, { hong: 0, bach: 0 });
+      if (!sb || sb.h !== 56 || !ls.rect || ls.rect.x !== 282 || ls.rect.y !== 3
+        || ls.rect.w !== 588 || ls.rect.h !== 50 || ls.end !== 8
+        || lsRows.length !== 7 || lsTotals.hong !== 5 || lsTotals.bach !== 5
+        || !ls.totals || ls.totals.hong !== lsTotals.hong || ls.totals.bach !== lsTotals.bach
+        || ls.hammer !== 'hong')
+        fails.push(`${shot.id} 3d-linescore sb=${JSON.stringify(sb)} ls=${JSON.stringify(ls)} want 56px bar, 282,3 588x50, 7 rows totalling 5-5, end 8, hammer hong (FIX9-J)`);
+      else {
+        // Hammer rule over the recorded history: scoring team loses
+        // the hammer (blank keeps it); end 8 hammer must follow.
+        let hammer = 'bach';
+        let hammerOk = true;
+        for (const r of lsRows) {
+          if (r.hong > 0 && r.bach > 0) hammerOk = false;
+          if (r.hong > 0) hammer = 'bach';
+          else if (r.bach > 0) hammer = 'hong';
+        }
+        if (!hammerOk || hammer !== ls.hammer)
+          fails.push(`${shot.id} 3d-linescore-hammer history implies ${hammer}, recorded ${ls.hammer} (FIX9-J)`);
+        else REPORT.push(`${shot.id} linescore 282,3 588x50 rows ${lsRows.map((r) => `${r.hong}-${r.bach}`).join(' ')} TOT 5-5, hammer hong by rule (FIX9-J)`);
+      }
+      for (const want of ['CLUB', 'TOT', 'END 8 · HAMMER: HỒNG', 'SHOT CLOCK 1:11'])
+        if (!coverTexts.includes(want))
+          fails.push(`${shot.id} 3d-linescore-text missing "${want}" (FIX9-J)`);
+      // FIX9-J swept vs unswept: ghost stone at unswept sim end,
+      // one tag per line, tag/footer delta = real endpoint distance.
+      const paJ = layout.paths || {};
+      const deltaTxt = Number.isFinite(paJ.deltaM) ? paJ.deltaM.toFixed(2) : null;
+      const tagLabels = (paJ.tags || []).map((t) => t.label);
+      if (!paJ.ghostStone || paJ.ghostStone.opacity !== 0.35
+        || !paJ.unsweptEndWorld
+        || Math.abs(paJ.ghostStone.x - paJ.unsweptEndWorld.x) > 0.001
+        || Math.abs(paJ.ghostStone.y - paJ.unsweptEndWorld.y) > 0.001
+        || !deltaTxt
+        || JSON.stringify(tagLabels) !== JSON.stringify(['NO SWEEP', `SWEPT +${deltaTxt} m`])
+        || !coverTexts.includes(`SWEEP: LIES 1 (+${deltaTxt}m) vs UNSWEPT: STEAL 1`))
+        fails.push(`${shot.id} 3d-swept-unswept delta=${paJ.deltaM} ghost=${JSON.stringify(paJ.ghostStone)} tags=${JSON.stringify(tagLabels)} want ghost 0.35 at unswept end, NO SWEEP + SWEPT +delta m, footer same delta (FIX9-J)`);
+      else REPORT.push(`${shot.id} swept/unswept delta ${deltaTxt}m ghost at ${paJ.ghostStone.x.toFixed(2)},${paJ.ghostStone.y.toFixed(2)} tags ${tagLabels.join(' / ')} (FIX9-J)`);
       // FIX9 Part G: FORECAST line inside HOUSE CAM, no pill on ice.
       if (names.has('cover-forecast-tag'))
         fails.push(`${shot.id} 3d-cover-forecast-pill present on ice, want inside HOUSE CAM (FIX9-G)`);
@@ -4003,7 +4050,7 @@ function checkM4(shot, layout, fails) {
         'FORECAST 69 cm · 90% IN HOUSE'])
         if (!coverTexts.includes(want))
           fails.push(`${shot.id} 3d-cover-plan-text missing "${want}" (FIX9-E)`);
-      else REPORT.push(`${shot.id} cover clean ice: 0 pills/sidebar/ice-badge, PLAN FOR END 8 bar 12,92 528x32 (FIX9-E)`);
+      else REPORT.push(`${shot.id} cover clean ice: 0 pills/sidebar/ice-badge, PLAN FOR END 8 bar 12,100 528x30 (FIX9-J)`);
     }
     // Footer geometry + exact texts.
     const footer = ui.find((r) => ['cover-footer', 'replay-footer', 'aim-footer'].includes(r.name));
@@ -4012,7 +4059,8 @@ function checkM4(shot, layout, fails) {
       if (!footer || footer.x !== 0 || footer.y !== 716 || footer.w !== 1280 || footer.h !== 84)
         fails.push(`${shot.id} 3d-cover-footer ${JSON.stringify(footer)} want 0,716 1280x84`);
       for (const want of ['PLAN END 8: COME-AROUND',
-        'SWEEP: LIES 1 (+0.84m) vs UNSWEPT: STEAL 1',
+        // SWEEP delta line is gated against the real sim endpoint
+        // distance in the FIX9-J block above, not a hardcoded value.
         'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL',
         'HAMMER: HỒNG',
         '8 RIVAL SKIPS · 5 VIETNAM LACQUER RINKS · 36 LAST-STONE PUZZLES · 18 CLUBS · TOURNAMENT BRACKET'])
@@ -4165,24 +4213,21 @@ function checkM4(shot, layout, fails) {
     else REPORT.push(`${shot.id} ability cards ${cards.map((r) => `${r.label}${r.armed ? ' ARMED' : ''}`).join(' + ')}`);
     if (words > 38) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 38`);
   }
-  // FIX2 F4/G/H: momentum bar ONLY inside the cover score bug (thin,
-  // Hong needle from the staged last-stone outcome, no extra rect /
-  // panel / words); replay tells it with the standing crowd instead.
+  // FIX9-J: cover linescore replaces the score bug, so no momentum
+  // bar is drawn/recorded on any staged shot (live play keeps it);
+  // replay/cover crowd reaction still gates below.
   {
     const mom = layout.momentum || null;
     const crowd = layout.crowd || {};
     if (ui.some((r) => /momentum/.test(r.name)))
-      fails.push(`${shot.id} 3d-momentum-panel extra UI rect, want bar inside score bug only`);
+      fails.push(`${shot.id} 3d-momentum-panel extra UI rect, want none (FIX9-J)`);
     if (shot.kind === 'cover') {
-      const r = mom && mom.rect;
-      if (!mom || !r || r.h > 6 || r.x < 400 || r.x + r.w > 880 || r.y < 5 || r.y + r.h > 43
-        || !(mom.value > 18) || mom.leader !== 'hong' || !(mom.fill > 0.15))
-        fails.push(`${shot.id} 3d-momentum-bar ${JSON.stringify(mom)} want thin bar in bug, Hong value>18`);
-      else REPORT.push(`${shot.id} momentum bar value ${mom.value} fill ${mom.fill} ${r.w}x${r.h} inside score bug, crowd excitement ${crowd.excitement}`);
+      if (mom) fails.push(`${shot.id} 3d-momentum-bar present on cover ${JSON.stringify(mom)} want linescore instead (FIX9-J)`);
+      else REPORT.push(`${shot.id} no momentum bar on cover, linescore owns top bar, crowd excitement ${crowd.excitement} (FIX9-J)`);
       if (!(crowd.standingFraction <= 0.2))
         fails.push(`${shot.id} 3d-cover-crowd standing ${crowd.standingFraction} want mostly seated on cover`);
     } else if (mom) {
-      fails.push(`${shot.id} 3d-momentum-bar present off-cover ${JSON.stringify(mom)} want cover only (G)`);
+      fails.push(`${shot.id} 3d-momentum-bar present off-cover ${JSON.stringify(mom)} want live only (FIX9-J)`);
     }
     if (shot.kind === 'replay') {
       if (!(crowd.standingFraction >= 0.5 && crowd.standingCount > 40
@@ -4311,7 +4356,11 @@ function checkM4(shot, layout, fails) {
   // (Hub shot exempt: the full-screen hub covers the scene by design.)
   const housePoly = (layout.house && layout.house.polygon) || [];
   for (const r of hubShot ? [] : ui) {
-    if (housePoly.length >= 3 && rectOverlapsPolygon(r, housePoly))
+    // FIX9-J path tags are on-ice labels at the sim end points by
+    // design (swept end is inside the house); they are still gated
+    // against covering any stone in the house just below.
+    if (housePoly.length >= 3 && !String(r.name).startsWith('path-tag-')
+      && rectOverlapsPolygon(r, housePoly))
       fails.push(`${shot.id} 3d-ui-over-house ${r.name} ${r.x},${r.y} ${r.w}x${r.h}`);
     for (const st of layout.stones || []) {
       if (!st.bbox || Math.hypot(st.x - 36.02, st.y) > 1.829) continue;
@@ -4429,7 +4478,10 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // call-card/legend/hint labels >= 14.
   const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14, 'cover-footer': 13, 'replay-footer': 14, 'aim-footer': 14, 'cup-footer': 14 };
   for (const rect of ui) {
-    const want = textWant[rect.name];
+    // FIX9-J cover linescore carries 11-15px broadcast digits under
+    // the 19-20px title/END line, so its p90 cap gate is 13.
+    const want = (shot.kind === 'cover' && rect.name === 'scoreboard')
+      ? 13 : textWant[rect.name];
     if (!want) continue;
     const cap = glyphCapHeight(img, rect);
     REPORT.push(`${shot.id} text ${rect.name} cap-height p90 ${cap == null ? 'none' : cap} px (want >=${want})`);
@@ -4541,7 +4593,13 @@ function checkM5Pixels(shot, layout, jpg, fails) {
     const visible = (layout.stones || []).filter((st) => st.screen && !st.screen.behind
       && st.screen.x >= 0 && st.screen.x <= FRAME_W && st.screen.y >= 0 && st.screen.y <= FRAME_H);
     for (const st of visible) {
-      const box = { x0: st.screen.x - 10, y0: st.screen.y - 14, x1: st.screen.x + 10, y1: st.screen.y + 2 };
+      // Ranked stones carry a numbered badge over the handle from
+      // above (FIX9-J camera), so count their team-coloured cap in
+      // a wider box; unranked stones keep the handle-hugging box
+      // (the guard under the unswept ghost would pollute a wide box).
+      const box = st.rank
+        ? { x0: st.screen.x - 30, y0: st.screen.y - 30, x1: st.screen.x + 30, y1: st.screen.y + 10 }
+        : { x0: st.screen.x - 10, y0: st.screen.y - 14, x1: st.screen.x + 10, y1: st.screen.y + 2 };
       const red = countIn(box, isRed).n;
       const jade = countIn(box, isJade).n;
       const mine = st.team === 'bach' ? jade : red;
@@ -4555,10 +4613,17 @@ function checkM5Pixels(shot, layout, jpg, fails) {
     const pa = layout.paths || {};
     if (pa.sweptEnd && pa.unsweptEnd) {
       const gold = countIn({ x0: pa.sweptEnd.x - 25, y0: pa.sweptEnd.y - 25, x1: pa.sweptEnd.x + 25, y1: pa.sweptEnd.y + 25 }, isGold).n;
-      const pale = countIn({ x0: pa.unsweptEnd.x - 25, y0: pa.unsweptEnd.y - 25, x1: pa.unsweptEnd.x + 25, y1: pa.unsweptEnd.y + 25 }, isIce).n;
-      REPORT.push(`1-cover path-end pixels swept gold ${gold}, unswept pale ${pale} (50x50 boxes)`);
+      // FIX9-J: the ghost stone sits exactly at the unswept end, so
+      // count the white dashes on the segment ~70px before it.
+      const upts = (pa.unsweptPoints || []).filter((pt) => pt && !pt.behind);
+      let dashPt = pa.unsweptEnd;
+      for (let i = upts.length - 1; i >= 0; i--) {
+        if (Math.hypot(upts[i].x - pa.unsweptEnd.x, upts[i].y - pa.unsweptEnd.y) >= 70) { dashPt = upts[i]; break; }
+      }
+      const pale = countIn({ x0: dashPt.x - 25, y0: dashPt.y - 25, x1: dashPt.x + 25, y1: dashPt.y + 25 }, isIce).n;
+      REPORT.push(`1-cover path-end pixels swept gold ${gold}, unswept pale ${pale} (50x50 boxes, unswept on dash before ghost)`);
       if (gold < 50) fails.push(`1-cover 3d-pixel-swept gold pixels ${gold} < 50 at swept house-end`);
-      if (pale < 200) fails.push(`1-cover 3d-pixel-unswept pale pixels ${pale} < 200 at unswept house-end`);
+      if (pale < 200) fails.push(`1-cover 3d-pixel-unswept pale pixels ${pale} < 200 on unswept dash before ghost`);
     }
   }
 }

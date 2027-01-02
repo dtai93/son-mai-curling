@@ -270,11 +270,13 @@ function validateLayout(shot, layout) {
       bad('hub grey instruction line present (FIX9-G)');
   } else if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
-    // FIX9 Part I: cover HOUSE CAM is 330x275 (FORECAST row stacked
-    // below the clipped diagram, panel extended 13px past Part G);
-    // aim keeps 330x240.
-    const wantH = shot === 'cover' ? 275 : 240;
-    if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== wantH) bad(`pip rect 938,64 330x${wantH}`);
+    // FIX9 Part J: cover HOUSE CAM kept, ~15% smaller than Part I
+    // (280x234 at 988,64 under the 56px linescore bar); aim/replay
+    // keep 330x240 at 938,64.
+    const want = shot === 'cover'
+      ? { x: 988, y: 64, w: 280, h: 234 } : { x: 938, y: 64, w: 330, h: 240 };
+    if (!rect || rect.x !== want.x || rect.y !== want.y || rect.w !== want.w || rect.h !== want.h)
+      bad(`pip rect ${want.x},${want.y} ${want.w}x${want.h}`);
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
   } else if (layout.pip) bad('pip present on cup');
   if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');

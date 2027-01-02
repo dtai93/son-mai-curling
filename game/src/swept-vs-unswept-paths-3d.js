@@ -32,11 +32,14 @@ const SWEPT_WIDTH_M = 0.12;
 const SWEPT_Y = 0.007;
 const SWEPT_GLOW_WIDTH_M = 0.3;
 const SWEPT_GLOW_Y = 0.0062;
-const UNSWEPT_WIDTH_M = 0.10; // FIX9-F: wider dashes stay readable at the steeper cover pitch
+// FIX9 Part J: unswept dashes read at 768x480 on the from-above
+// cover (and aim): white 0.14 m, dash 0.5 / gap 0.3, dark outline
+// 0.19 m rgba(20,10,8,0.55).
+const UNSWEPT_WIDTH_M = 0.14;
 const UNSWEPT_Y = 0.0068;
 const UNSWEPT_DASH_M = 0.5;
 const UNSWEPT_GAP_M = 0.3;
-const UNSWEPT_OUTLINE_WIDTH_M = 0.15;
+const UNSWEPT_OUTLINE_WIDTH_M = 0.19;
 const UNSWEPT_OUTLINE_Y = 0.0063;
 
 /**
@@ -95,7 +98,7 @@ function buildSweptPath3D(points, opts = {}) {
  * by arc length so dashes stay true on curves) showing where the stone would
  * go without sweeping. points = predicted trajectory [{x, y}, ...], e.g.
  * predictShotTrajectory({ ..., sweep: 0 }) from physics.js, trimmed by the
- * integrator at the guard/stop point. A faint blue underlay (opts.outline,
+ * integrator at the guard/stop point. A dark underlay (opts.outline,
  * default true) keeps the white dashes readable on white ice.
  */
 function buildUnsweptPath3D(points, opts = {}) {
@@ -112,9 +115,9 @@ function buildUnsweptPath3D(points, opts = {}) {
 
   if (opts.outline !== false) {
     const outlineMaterial = new THREE.MeshBasicMaterial({
-      color: '#1F5FBF',
+      color: '#140A08', // rgba(20,10,8,0.55) with opacity below
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.55,
       depthWrite: false,
       side: THREE.DoubleSide,
     });

@@ -828,7 +828,9 @@ function drawHud3D(g, state = {}, opts = {}) {
   // FIX2 F6/G: the cup celebration consolidates scoreboard + hint bar
   // + final card into the banner, roster footer and ONE shop panel, so
   // total opaque UI (incl. shop+daily+modes) stays <=26% of frame.
-  const uiRects = isCup ? [] : [{ name: 'scoreboard', ...HUD_LAYOUT.topBar, opaque: 1 }];
+  // FIX9 Part J: cover top bar is 56px (linescore); other shots 48px.
+  const uiRects = isCup ? [] : [{ name: 'scoreboard', ...HUD_LAYOUT.topBar,
+    h: isCover ? 56 : HUD_LAYOUT.topBar.h, opaque: 1 }];
 
   let bannerRect = null;
   if (showBanner) {
@@ -880,7 +882,10 @@ function drawHud3D(g, state = {}, opts = {}) {
   // momentum with the standing crowd instead). Not a separate UI
   // rect: it lives inside the scoreboard rect, zero extra opaque area.
   const momentum = ensureMomentum(state);
-  const momentumInfo = (isCover || !shot)
+  // FIX9 Part J: the cover linescore replaces the score bug, so the
+  // momentum bar is live-play only now (crowd reaction still reads
+  // the same needle in the renderer).
+  const momentumInfo = (!shot)
     ? drawMomentumBar(null, momentum, HUD_LAYOUT.momentumBar) : null;
 
   // FIX2 F5/G: one 40 px multicam chip on the replay only (staged
@@ -1160,8 +1165,9 @@ function drawHud3D(g, state = {}, opts = {}) {
     && opts.coverForecast.ghost ? opts.coverForecast : null;
   const forecastTagRect = null;
 
-  // FIX9 Part E: compact PLAN FOR END bar directly under the red
-  // cover banner (x 12..540, y 92..124), dynamic from the active
+  // FIX9 Part E/J: compact PLAN FOR END bar under the red cover
+  // banner (x 12..540, y 100..130, clear of the 56px linescore
+  // bar), dynamic from the active
   // end plan / selected call, defaulting to the staged cover line.
   const coverPlanName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
   const coverPlanText = (typeof state.endPlanText === 'string' && state.endPlanText)
@@ -1169,7 +1175,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     || `1 GUARD [OK]  ->  2 ${coverPlanName} FOR 2`;
   let coverPlanRect = null;
   if (isCover) {
-    coverPlanRect = { name: 'cover-plan-bar', x: 12, y: 92, w: 528, h: 32,
+    coverPlanRect = { name: 'cover-plan-bar', x: 12, y: 100, w: 528, h: 30,
       opaque: 0.94, label: `PLAN FOR END ${end}: ${coverPlanText}` };
     uiRects.push(coverPlanRect);
   }
@@ -1182,6 +1188,45 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push({ name: 'replay-footer', x: 0, y: 744, w: 1280, h: 56, opaque: 1 });
   } else if (!isCup) {
     uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  }
+
+  // FIX9 Part J: ONE small tag per swept/unswept line on the cover,
+  // near each sim end point on clear ice, never over a stone/player
+  // (opts.pathTagAvoid) or another UI rect. Anchors/offsets are
+  // projected by the renderer from the real physics endpoints.
+  const pathTagRects = [];
+  if (isCover && Array.isArray(opts.pathTags)) {
+    const tagAvoid = (Array.isArray(opts.pathTagAvoid) ? opts.pathTagAvoid : [])
+      .filter(Boolean);
+    for (const tag of opts.pathTags) {
+      if (!tag || !tag.text || !tag.anchor) continue;
+      const fontSize = 16;
+      let w = Math.ceil(tag.text.length * fontSize * 0.62) + 24;
+      if (g) {
+        setFont(g, fontSize, 800);
+        w = Math.ceil(g.measureText(tag.text).width) + 24;
+      }
+      const h = 28;
+      const offsets = Array.isArray(tag.offsets) && tag.offsets.length
+        ? tag.offsets : [[24, -h - 18], [-w - 24, -h - 18], [24, 18], [-w - 24, 18]];
+      const candidates = offsets.map(([dx, dy]) => ({
+        x: clamp(Math.round(tag.anchor.x + dx), 8, 1280 - 8 - w),
+        y: clamp(Math.round(tag.anchor.y + dy), 64, 716 - 8 - h),
+        w, h,
+      })).filter((cand) => !(tag.anchor.x >= cand.x && tag.anchor.x <= cand.x + cand.w
+        && tag.anchor.y >= cand.y && tag.anchor.y <= cand.y + cand.h));
+      const placed = placeClear(candidates.length ? candidates : [{
+        x: clamp(Math.round(tag.anchor.x - w / 2), 8, 1280 - 8 - w),
+        y: clamp(Math.round(tag.anchor.y - h - 48), 64, 716 - 8 - h), w, h,
+      }], tagAvoid.concat(uiRects, pathTagRects, hurryRect ? [hurryRect] : []));
+      const rect = {
+        name: `path-tag-${tag.id || tag.text.toLowerCase().replace(/[^a-z]+/g, '-')}`,
+        ...placed, opaque: 0.94, label: tag.text, anchor: tag.anchor,
+        fontSize, ink: tag.ink || '#FFFFFF', border: tag.border || '#FFFFFF',
+      };
+      pathTagRects.push(rect);
+      uiRects.push(rect);
+    }
   }
 
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
@@ -1219,6 +1264,14 @@ function drawHud3D(g, state = {}, opts = {}) {
         .filter((st) => st && st.alive !== false).length,
       trailPoints: ((state.activeTrail && state.activeTrail.points) || []).length,
     } : null,
+    pathTags: pathTagRects.map((r) => ({ name: r.name, label: r.label,
+      rect: { x: r.x, y: r.y, w: r.w, h: r.h }, anchor: r.anchor })),
+    linescore: isCover ? { rect: { x: 282, y: 3, w: 588, h: 50 },
+      rows: (rows || []).slice(0, 8).map((r) => (r
+        ? { hong: r.hong, bach: r.bach } : null)),
+      totals: { ...totals }, end,
+      hammer: String(state.hammer || 'hong').toLowerCase().startsWith('b')
+        ? 'bach' : 'hong' } : null,
     coverPlan: coverPlanRect ? { label: coverPlanRect.label,
       rect: { x: coverPlanRect.x, y: coverPlanRect.y,
         w: coverPlanRect.w, h: coverPlanRect.h } } : null,
@@ -1254,29 +1307,113 @@ function drawHud3D(g, state = {}, opts = {}) {
 
   g.save();
   try {
-    // --- Top score bug: two team colour blocks, big digits, end, hammer ---
-    // (cup: banner + shop panel carry the score instead, F6/G budget)
+    // --- Top bar: cover = real curling linescore (FIX9 Part J,
+    // 56px, from PART-J-camera-linescore.patch); other shots keep
+    // the two team colour blocks, big digits, momentum bar, per-end
+    // row, end pill and hammer exactly as before. Cup: banner +
+    // shop panel carry the score instead.
     if (!isCup) {
+    const barH = isCover ? 56 : 48;
     g.fillStyle = C.lacquerDark;
-    g.fillRect(0, 0, 1280, 48);
+    g.fillRect(0, 0, 1280, barH);
     g.fillStyle = C.gold;
-    g.fillRect(0, 46, 1280, 2);
+    g.fillRect(0, barH - 2, 1280, 2);
 
-    text(g, 'SƠN MÀI CURLING', 16, 19, 19, C.goldBright, 'left', 800, 250);
+    text(g, 'SƠN MÀI CURLING', 16, isCover ? 21 : 19, 19, C.goldBright, 'left', 800, 250);
     if (hall.name) {
       const label = hall.name.toUpperCase();
-      setFont(g, 16, 800);
-      const bw = Math.min(300, g.measureText(label).width + 20);
-      roundRectPath(g, 16, 27, bw, 18, 9);
-      g.fillStyle = 'rgba(201,162,39,0.22)';
-      g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = C.gold;
-      g.stroke();
-      text(g, label, 26, 41, 15, C.goldBright, 'left', 800, bw - 16);
+      if (isCover) {
+        setFont(g, 15, 800);
+        const bw = Math.min(250, g.measureText(label).width + 20);
+        roundRectPath(g, 16, 30, bw, 19, 9);
+        g.fillStyle = 'rgba(201,162,39,0.22)';
+        g.fill();
+        g.lineWidth = 1;
+        g.strokeStyle = C.gold;
+        g.stroke();
+        text(g, label, 26, 44, 14, C.goldBright, 'left', 800, bw - 16);
+      } else {
+        setFont(g, 16, 800);
+        const bw = Math.min(300, g.measureText(label).width + 20);
+        roundRectPath(g, 16, 27, bw, 18, 9);
+        g.fillStyle = 'rgba(201,162,39,0.22)';
+        g.fill();
+        g.lineWidth = 1;
+        g.strokeStyle = C.gold;
+        g.stroke();
+        text(g, label, 26, 41, 15, C.goldBright, 'left', 800, bw - 16);
+      }
     }
 
     const hammerBach = String(state.hammer || 'hong').toLowerCase().startsWith('b');
+    const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
+    if (isCover) {
+      // Broadcast linescore box x 282..870, y 3..53: CLUB | 1..8 |
+      // TOT, real per-end points for ends < current, '·' for the
+      // current end, highlight on the current column, gold hammer
+      // dot on the hammer team, totals.
+      const lsRows = rows || [];
+      const lx = 282, ly = 3, lw = 588, lh = 50;
+      const teamW = 158, colW = 44, totW = 54;
+      roundRectPath(g, lx, ly, lw, lh, 6);
+      g.fillStyle = '#1E0D0A';
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = C.gold;
+      g.stroke();
+
+      g.fillStyle = 'rgba(201,162,39,0.18)';
+      g.fillRect(lx + 1, ly + 1, lw - 2, 14);
+      text(g, 'CLUB', lx + 10, ly + 11, 11, C.goldBright, 'left', 800);
+      for (let e = 1; e <= 8; e++) {
+        const cx = lx + teamW + (e - 1) * colW;
+        if (e === end) {
+          g.fillStyle = 'rgba(238,198,102,0.28)';
+          g.fillRect(cx, ly + 1, colW, lh - 2);
+        }
+        g.fillStyle = 'rgba(201,162,39,0.35)';
+        g.fillRect(cx, ly + 1, 1, lh - 2);
+        text(g, String(e), cx + colW / 2, ly + 12, 11, e === end ? '#FFFFFF' : C.goldBright, 'center', 800);
+      }
+      const totX = lx + teamW + 8 * colW;
+      g.fillStyle = 'rgba(201,162,39,0.55)';
+      g.fillRect(totX, ly + 1, 1.5, lh - 2);
+      text(g, 'TOT', totX + totW / 2, ly + 12, 11, C.goldBright, 'center', 800);
+
+      g.fillStyle = 'rgba(201,162,39,0.45)';
+      g.fillRect(lx + 1, ly + 15, lw - 2, 1);
+      g.fillRect(lx + 1, ly + 33, lw - 2, 1);
+
+      const teamDefs = [
+        { name: 'HỒNG HẠC', key: 'hong', color: '#C81E3A', tot: totals.hong, hasHammer: !hammerBach, y: ly + 16 },
+        { name: 'BẠCH NGỌC', key: 'bach', color: '#0E7C6B', tot: totals.bach, hasHammer: hammerBach, y: ly + 34 },
+      ];
+      for (const td of teamDefs) {
+        g.fillStyle = td.color;
+        g.fillRect(lx + 2, td.y, teamW - 3, 16);
+        text(g, td.name, lx + 10, td.y + 13, 13, '#FFFFFF', 'left', 800, 122);
+        if (td.hasHammer) {
+          g.beginPath();
+          g.arc(lx + teamW - 14, td.y + 8, 4.5, 0, Math.PI * 2);
+          g.fillStyle = C.goldBright;
+          g.fill();
+          g.lineWidth = 1.2;
+          g.strokeStyle = '#2B1B12';
+          g.stroke();
+        }
+        for (let e = 1; e <= 8; e++) {
+          const cx = lx + teamW + (e - 1) * colW;
+          const row = lsRows[e - 1];
+          const val = (e < end && row) ? String(row[td.key]) : (e === end ? '·' : '');
+          const scored = e < end && row && row[td.key] > 0;
+          text(g, val, cx + colW / 2, td.y + 13, 13, scored ? C.goldBright : '#D8CFC2', 'center', scored ? 800 : 600);
+        }
+        text(g, String(td.tot), totX + totW / 2, td.y + 13, 15, '#FFFFFF', 'center', 800);
+      }
+
+      text(g, `END ${end} · HAMMER: ${hammerName}`, 1264, 23, 20, C.goldBright, 'right', 800);
+      text(g, `SHOT CLOCK ${clockText(state, opts)}`, 1264, 44, 14, C.goldBright, 'right', 700);
+    } else {
     // Centred bug x 400..880, three stacked rows inside the top bar:
     // team blocks + digits (y 3..24), the 6 px momentum bar under the
     // team names (y 27..33, FIX4 item 5), then the per-end score row
@@ -1313,7 +1450,6 @@ function drawHud3D(g, state = {}, opts = {}) {
     g.stroke();
     text(g, skinsBug ? `SKIN ×${skinsAtStake(state)}` : `END ${end}`, 940, 25, 20, C.goldBright, 'center', 800, 88);
 
-    const hammerName = hammerBach ? 'BẠCH' : 'HỒNG';
     text(g, `HAMMER: ${hammerName}`, 1264, 21, 23, C.goldBright, 'right', 800);
     text(g, skinsBug
       ? `END ${end} · PTS ${totals.hong}–${totals.bach}`
@@ -1333,6 +1469,7 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
     // FIX4 item 5b per-end score row, centred under the momentum bar.
     text(g, perEndText, 640, 45, 14, C.ivory, 'center', 700, 464);
+    }
     }
 
     // The tactical House Cam PiP (drawn by
@@ -1361,9 +1498,9 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = '#eec666';
       g.stroke();
       const planHead = `PLAN FOR END ${end}:`;
-      const headW = text(g, planHead, r.x + 14, r.y + 21, 15,
+      const headW = text(g, planHead, r.x + 14, r.y + 20, 15,
         '#eec666', 'left', 800);
-      text(g, coverPlanText, r.x + 14 + headW + 10, r.y + 21, 15,
+      text(g, coverPlanText, r.x + 14 + headW + 10, r.y + 20, 15,
         '#fff4d6', 'left', 800, r.x + r.w - 14 - (r.x + 14 + headW + 10));
     }
 
@@ -1629,6 +1766,32 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.stroke();
       text(g, tag.label, cx, tag.y + tag.h / 2 + 5, tag.fontSize || 17,
         C.goldBright, 'center', 800, tag.w - 16);
+    }
+
+    // --- FIX9 Part J swept/unswept path tags: one small dark pill
+    // per line near its sim end point, leader to the anchor. NO
+    // SWEEP is white, SWEPT +<real delta> m is gold.
+    for (const tag of pathTagRects) {
+      const cx = tag.x + tag.w / 2;
+      const cy = tag.y + tag.h / 2;
+      g.strokeStyle = tag.border;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(tag.anchor.x, tag.anchor.y);
+      g.stroke();
+      g.beginPath();
+      g.arc(tag.anchor.x, tag.anchor.y, 4, 0, Math.PI * 2);
+      g.fillStyle = tag.border;
+      g.fill();
+      roundRectPath(g, tag.x, tag.y, tag.w, tag.h, 8);
+      g.fillStyle = 'rgba(20,10,8,0.88)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = tag.border;
+      g.stroke();
+      text(g, tag.label, cx, tag.y + tag.h / 2 + 5, tag.fontSize,
+        tag.ink, 'center', 800, tag.w - 16);
     }
 
     // --- FIX5 item 7 cover forecast: glowing gold curve from the

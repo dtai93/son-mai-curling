@@ -8,7 +8,7 @@ import { drawHouseCamOverlay, HOUSE_PIP_RECT } from './house-cam-measures-cm-dis
 import { predictShotTrajectory } from './physics-sim.js';
 import { SHEET } from './config.js';
 import { buildArenaSheet, updateArenaSheet } from './sheet-3d-ice-house-boards-and-stands.js';
-import { syncStoneMeshes, abilityColorOf } from './stones-3d-granite-with-team-handles.js';
+import { syncStoneMeshes, abilityColorOf, createStoneMesh } from './stones-3d-granite-with-team-handles.js';
 import { syncCurlers3D } from './low-poly-curlers-3d-jackets-pants-two-legs.js';
 import { drawHud3D, coveredArea } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { buildHallAtmosphere, applyHallAtmosphere, HALL_ATMOSPHERES, updateArenaDetail } from './halls-3d-dalat-hanoi-hue-lanterns-hoian.js';
@@ -276,7 +276,9 @@ function pathData(s) {
     trail.filter((_, i) => i % 3 === 0).map((pt) => ({ x: pt.x + 0.35, y: pt.y - 0.18 }))] : [];
   return { sweptPoints: swept, unsweptPoints: unswept, brushPoints: brush,
     forecast: null, // cone in shot-staging; no scattered-dot fan (FIX2 A)
-    labelPaths: s.shotName === 'cover' };
+    // FIX9 Part J: cover path tags are HUD pills at the sim end
+    // points (NO SWEEP / SWEPT +<delta> m), not 3D sprites mid-path.
+    labelPaths: false };
 }
 /**
  * Honest frame-area fractions (3D FIX1 B2/D + FIX3 item 1), ray-sampled
@@ -430,6 +432,45 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const paths = pathData(s);
   updateSweptVsUnsweptPaths3D(pathsGroup, paths,
     (s.shotName === 'aim' || s.phase === 'aim') ? { swept: { glow: false, widthM: 0.07 } } : {});
+  // FIX9 Part J: real swept-vs-unswept endpoint distance + faint
+  // ghost stone (same 3D stone, opacity 0.35) where the unswept
+  // sim stops, cover only. Ghost is layer 1 (main view only, never
+  // in the HOUSE CAM PiP) with cloned materials so the shared stone
+  // materials stay opaque.
+  const sweptEndPt = paths.sweptPoints.length
+    ? paths.sweptPoints[paths.sweptPoints.length - 1] : null;
+  const unsweptEndPt = paths.unsweptPoints.length
+    ? paths.unsweptPoints[paths.unsweptPoints.length - 1] : null;
+  const sweepDeltaM = (sweptEndPt && unsweptEndPt)
+    ? Math.hypot(sweptEndPt.x - unsweptEndPt.x, sweptEndPt.y - unsweptEndPt.y)
+    : null;
+  if (s.shotName === 'cover' && unsweptEndPt) {
+    const ghostTeam = (s.delivery && s.delivery.team) || s.thrower || 'hong';
+    if (!ctx.ghostStone || ctx.ghostStone.userData.team !== ghostTeam) {
+      if (ctx.ghostStone) ctx.scene.remove(ctx.ghostStone);
+      const ghost = createStoneMesh(ghostTeam);
+      ghost.name = 'unswept-ghost-stone';
+      ghost.traverse((obj) => {
+        obj.layers.set(1);
+        if (obj.name === 'rank-badge' || obj.name === 'ability-aura') obj.visible = false;
+        if (obj.isMesh) {
+          obj.castShadow = false;
+          obj.receiveShadow = false;
+          obj.material = obj.material.clone();
+          obj.material.transparent = true;
+          obj.material.opacity = obj.name === 'contact-shadow' ? 0.18 : 0.35;
+          obj.material.depthWrite = false;
+          obj.renderOrder = 11;
+        }
+      });
+      ctx.ghostStone = ghost;
+      ctx.scene.add(ghost);
+    }
+    ctx.ghostStone.visible = true;
+    ctx.ghostStone.position.set(unsweptEndPt.x, 0.01, unsweptEndPt.y);
+  } else if (ctx.ghostStone) {
+    ctx.ghostStone.visible = false;
+  }
   // FIX2 F1/H: glowing weight bands on the ice + stop line + target
   // ring, only on the aim decision (cover stays clean).
   const bandsInfo = updateWeightZoneBands3D(ctx.bandsGroup, s);
@@ -585,7 +626,11 @@ function renderFrame3D(canvas, hudCanvas, state) {
       if (ctx.rigs.house.camera && ctx.rigs.house.camera.layers) {
         ctx.rigs.house.camera.layers.disable(1);
       }
-      const r = HOUSE_PIP_RECT;
+      // FIX9 Part J: cover HOUSE CAM ~15% smaller (280x234 at
+      // 988,64, top-right under the 56px linescore bar); aim/replay
+      // keep 330x240. WebGL PiP viewport matches the overlay rect.
+      const r = s.shotName === 'cover'
+        ? { x: 988, y: 64, w: 280, h: 234 } : HOUSE_PIP_RECT;
       renderer.setScissorTest(true);
       renderer.setScissor(r.x, FRAME_H - r.y - r.h, r.w, r.h);
       renderer.setViewport(r.x, FRAME_H - r.y - r.h, r.w, r.h);
@@ -689,19 +734,35 @@ function renderFrame3D(canvas, hudCanvas, state) {
         label: `FORECAST \u00b7 ${plan.stopCm} cm \u00b7 ${inHousePct}% IN HOUSE`,
       };
     })();
-  // FIX9 Part I: cover HOUSE CAM extends downward 13px past the
-  // Part G height (240+35 total, same x/w, never wider over the
-  // ice, bottom still clear of the main house ring) so header,
-  // clipped diagram, FORECAST row and SHOT ROCK pill stack
-  // without overlap; aim/replay keep the 330x240 rect.
+  // FIX9 Part I/J: cover HOUSE CAM stacks header, clipped diagram,
+  // FORECAST row and SHOT ROCK pill without overlap, now ~15%
+  // smaller than Part I's 330x275 (280x234 at 988,64, anchored
+  // top-right under the 56px linescore bar, covering no stone,
+  // player or house at the from-above camera); aim/replay keep
+  // the 330x240 rect.
   const pipRect = showPip
-    ? (coverForecast ? { ...HOUSE_PIP_RECT, h: HOUSE_PIP_RECT.h + 35 } : HOUSE_PIP_RECT)
+    ? (s.shotName === 'cover' ? { x: 988, y: 64, w: 280, h: 234 } : HOUSE_PIP_RECT)
     : null;
+  // FIX9 Part J path tags at the real sim end points.
+  const coverPathTags = (s.shotName === 'cover' && sweptEndPt && unsweptEndPt
+    && sweepDeltaM != null) ? [
+    { id: 'no-sweep', text: 'NO SWEEP', ink: '#FFFFFF', border: '#FFFFFF',
+      anchor: projectToScreen(rig.camera, unsweptEndPt.x, 0.06, unsweptEndPt.y),
+      offsets: [[-190, -64], [56, -64], [-190, 36], [56, 36], [-80, -96], [-80, 64]] },
+    { id: 'swept', text: `SWEPT +${sweepDeltaM.toFixed(2)} m`,
+      ink: '#F2D16B', border: '#F2C14E',
+      anchor: projectToScreen(rig.camera, sweptEndPt.x, 0.06, sweptEndPt.y),
+      offsets: [[-210, 52], [48, 52], [-210, -84], [48, -84], [-90, 84], [-90, -116]] },
+  ] : [];
+  const pathTagAvoid = stoneLayout.filter((st) => st.bbox).map((st) => st.bbox)
+    .concat(peopleLayout.filter((p) => !p.offFrame && p.bbox).map((p) => p.bbox));
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
     pip: showPip, pipRect,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,
+    sweepDeltaM: s.shotName === 'cover' ? sweepDeltaM : undefined,
+    pathTags: coverPathTags, pathTagAvoid,
     forecastTagRect: (() => {
       // Same tag geometry shot staging draws (anchor = forecast mean),
       // so the HUD aim detail pill sits under the real tag.
@@ -807,7 +868,15 @@ function renderFrame3D(canvas, hudCanvas, state) {
       sweptPoints: projectPath(rig.camera, paths.sweptPoints),
       unsweptPoints: projectPath(rig.camera, paths.unsweptPoints),
       sweptEnd: paths.sweptPoints.length ? projectToScreen(rig.camera, paths.sweptPoints[paths.sweptPoints.length-1].x, 0.02, paths.sweptPoints[paths.sweptPoints.length-1].y) : null,
-      unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null },
+      unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null,
+      sweptEndWorld: sweptEndPt ? { x: sweptEndPt.x, y: sweptEndPt.y } : null,
+      unsweptEndWorld: unsweptEndPt ? { x: unsweptEndPt.x, y: unsweptEndPt.y } : null,
+      deltaM: sweepDeltaM,
+      ghostStone: (s.shotName === 'cover' && unsweptEndPt)
+        ? { x: unsweptEndPt.x, y: unsweptEndPt.y, opacity: 0.35,
+          team: (s.delivery && s.delivery.team) || s.thrower || 'hong' } : null,
+      tags: hud.pathTags || [] },
+    linescore: hud.linescore || null,
     tags: hubInfo ? [] : tags.concat(stagingHud.tags),
     hub: hubInfo ? { open: true, showcase: hubInfo.showcase, page: hubInfo.page,
       pages: hubInfo.pages, selected: hubInfo.selected,
