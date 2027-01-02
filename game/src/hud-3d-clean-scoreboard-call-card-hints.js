@@ -1150,42 +1150,15 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(rect);
   }
 
-  // FIX5 item 7: cover forecast tag beside the ghost stone. Values
-  // come from opts.coverForecast (selected plan Monte Carlo, built
-  // by the renderer from state.planOutcomes); pill placed clear of
-  // avoid rects (stones/badges/house), UI, tags, minimap, hurry call.
+  // FIX9 Part G: the cover forecast no longer floats as a pill on
+  // the ice. The glowing curve + ghost stay; the renderer puts the
+  // FORECAST line inside the HOUSE CAM panel, above the SHOT ROCK
+  // summary, so the ice between the PLAN bar and the house is clean.
   const coverForecast = isCover && opts.coverForecast
     && Array.isArray(opts.coverForecast.points)
     && opts.coverForecast.points.length > 1
     && opts.coverForecast.ghost ? opts.coverForecast : null;
-  let forecastTagRect = null;
-  if (coverForecast) {
-    const label = String(coverForecast.label || '');
-    let w = Math.ceil(label.length * 7.6) + 24;
-    if (g) { setFont(g, 13, 800); w = Math.ceil(g.measureText(label).width) + 24; }
-    const h = 26; const gh = coverForecast.ghost;
-    const cands = [
-      // FIX9 Part F: steeper cover camera makes the house large and
-      // circular; the pill sits above the house, left of HOUSE CAM.
-      { x: 580, y: 140, w, h },
-      { x: 640, y: 140, w, h },
-      { x: 500, y: 140, w, h },
-      { x: Math.round(gh.x + 44), y: Math.round(gh.y - 40), w, h },
-      { x: Math.round(gh.x + 44), y: Math.round(gh.y + 26), w, h },
-      { x: Math.round(gh.x - w - 44), y: Math.round(gh.y - 40), w, h },
-      { x: Math.round(gh.x - w / 2), y: Math.round(gh.y + 52), w, h },
-      { x: Math.round(gh.x - w / 2), y: Math.round(gh.y - 84), w, h },
-      { x: Math.round(gh.x + 70), y: Math.round(gh.y - 90), w, h },
-      { x: Math.round(gh.x - 170), y: Math.round(gh.y - 132), w, h },
-      { x: Math.round(gh.x - 320), y: Math.round(gh.y + 96), w, h },
-      { x: Math.round(gh.x - 60), y: Math.round(gh.y + 150), w, h },
-    ].map((c) => ({ ...c, x: clamp(c.x, 84, 1280 - 8 - w),
-      y: clamp(c.y, 56, 676 - 8 - h) }));
-    forecastTagRect = { name: 'cover-forecast-tag',
-      ...placeClear(cands, avoid.concat(uiRects, tagRects,
-        hurryRect ? [hurryRect] : [])), opaque: 0.94, label };
-    uiRects.push(forecastTagRect);
-  }
+  const forecastTagRect = null;
 
   // FIX9 Part E: compact PLAN FOR END bar directly under the red
   // cover banner (x 12..540, y 92..124), dynamic from the active
@@ -1660,7 +1633,7 @@ function drawHud3D(g, state = {}, opts = {}) {
 
     // --- FIX5 item 7 cover forecast: glowing gold curve from the
     // moving stone to a translucent ghost at the predicted rest ---
-    if (coverForecast && forecastTagRect) {
+    if (coverForecast) {
       const pts = coverForecast.points;
       g.save();
       g.lineCap = 'round'; g.lineJoin = 'round';
@@ -1683,16 +1656,6 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.ellipse(gh.x, gh.y - 4, 17, 10, 0, 0, Math.PI * 2);
       g.fillStyle = 'rgba(215,38,61,0.45)'; g.fill();
       g.strokeStyle = 'rgba(43,27,18,0.55)'; g.lineWidth = 1.5; g.stroke();
-      // Leader + tag pill.
-      const t = forecastTagRect;
-      g.beginPath();
-      g.moveTo(gh.x, gh.y);
-      g.lineTo(t.x + t.w / 2, t.y + t.h / 2);
-      g.strokeStyle = C.goldBright; g.lineWidth = 2; g.stroke();
-      roundRectPath(g, t.x, t.y, t.w, t.h, 8);
-      g.fillStyle = 'rgba(58,16,12,0.94)'; g.fill();
-      g.lineWidth = 1.5; g.strokeStyle = C.gold; g.stroke();
-      text(g, t.label, t.x + t.w / 2, t.y + 18, 13, C.goldBright, 'center', 800);
       g.restore();
     }
 

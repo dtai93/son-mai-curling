@@ -257,12 +257,23 @@ function validateLayout(shot, layout) {
     const hubTexts = (layout.texts || []).map((t) => String(t.text || ''));
     for (const want of ['36 LAST-STONE PUZZLES  ·  8 RIVAL SKIPS  ·  5 LACQUER RINKS',
       '36 LAST-STONE PUZZLES · 8 ADAPTIVE RIVAL SKIPS · 18-CLUB TẾT CUP',
-      'TẾT CUP · 18-CLUB LADDER']) {
+      'TẾT CUP · 18-CLUB LADDER',
+      '#01 BUTTON DRAW', '#12 CLEAN DOUBLE', '#18 FREEZE PIN',
+      '#24 INLAY PEEL', '#30 COME-AROUND', '#36 TẾT CUP FINAL',
+      '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL']) {
       if (!hubTexts.includes(want)) bad(`hub text missing "${want}"`);
     }
+    // FIX9 Part G declutter: no PREV/NEXT, no grey instruction line.
+    for (const banned of ['◀ PREV', 'NEXT ▶'])
+      if (hubTexts.includes(banned)) bad(`hub clutter "${banned}" present (FIX9-G)`);
+    if (hubTexts.some((t) => t.includes('SHOWCASE · 6 OF')))
+      bad('hub grey instruction line present (FIX9-G)');
   } else if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
-    if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== 240) bad('pip rect 938,64 330x240');
+    // FIX9 Part G: cover HOUSE CAM is 330x262 (extra FORECAST line);
+    // aim keeps 330x240.
+    const wantH = shot === 'cover' ? 262 : 240;
+    if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== wantH) bad(`pip rect 938,64 330x${wantH}`);
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
   } else if (layout.pip) bad('pip present on cup');
   if (layout.throwerPip) bad('throwerPip present (removed FIX2 A)');

@@ -384,6 +384,13 @@ export function createHouseCam(deps) {
    */
   function drawHouseCamOverlay(g, stones, options = {}) {
     const rect = options.rect || HOUSE_PIP_RECT;
+    // FIX9 Part G: optional FORECAST line inside the panel, directly
+    // above the SHOT ROCK summary pill. The caller enlarges the rect
+    // height by the line height (22px); the tactical view keeps the
+    // original height so rings/stones/arrows do not stretch, and the
+    // line sits on the light panel strip that opens up below them.
+    const forecastLine = options.forecastLine ? String(options.forecastLine) : '';
+    const viewRect = forecastLine ? { ...rect, h: rect.h - 22 } : rect;
     // FIX9 Part D: clean House Cam — numbered stones, swept/unswept
     // mini-arcs and the cm measure bar only, no floating % bubbles
     // (they duplicated the forecast data). One crisp HOUSE CAM header
@@ -394,15 +401,15 @@ export function createHouseCam(deps) {
     const summary = ranked.length
       ? ranked.slice(0, 3).map(measureLabel).join(' · ')
       : 'NO MEASURE';
-    const buttonPx = projectHousePip(BUTTON.x, BUTTON.y, rect);
-    const stoneRPx = housePipStoneRadiusPx(rect);
-    const scale = housePipPxPerMetre(rect);
+    const buttonPx = projectHousePip(BUTTON.x, BUTTON.y, viewRect);
+    const stoneRPx = housePipStoneRadiusPx(viewRect);
+    const scale = housePipPxPerMetre(viewRect);
     const plans = (Array.isArray(options.plans) && options.plans.length
       ? options.plans : houseCamPlans) || [];
     const thrower = options.thrower || houseCamThrower || 'hong';
 
     const measures = nearest.map((entry) => {
-      const to = projectHousePip(entry.x, entry.y, rect);
+      const to = projectHousePip(entry.x, entry.y, viewRect);
       return {
         rank: entry.rank,
         id: entry.id,
@@ -415,7 +422,7 @@ export function createHouseCam(deps) {
       };
     });
     const tacticalStones = ranked.map((entry) => {
-      const at = projectHousePip(entry.x, entry.y, rect);
+      const at = projectHousePip(entry.x, entry.y, viewRect);
       return {
         rank: entry.rank, id: entry.id, team: entry.team, cm: entry.cm,
         inHouse: entry.inHouse,
@@ -426,12 +433,12 @@ export function createHouseCam(deps) {
     const arrows = plans.slice(0, 3).map((plan, i) => {
       const id = plan.id || plan.callId || '';
       const target = planArrowTarget(plan, ranked, thrower);
-      const tip = projectHousePip(target.x, target.y, rect);
+      const tip = projectHousePip(target.x, target.y, viewRect);
       // Entry at the front (bottom) edge of the tactical view, spread by
       // the plan's real aim line so the three paths stay separate.
       const aimY = Number.isFinite(plan.aimY) ? plan.aimY : (i - 1) * 0.8;
       const from = projectHousePip(BUTTON.x - HOUSE_CAM_HALF_HEIGHT_M + 0.12,
-        clamp(aimY * 0.55, -1.6, 1.6), rect);
+        clamp(aimY * 0.55, -1.6, 1.6), viewRect);
       const win = plan.win != null ? plan.win
         : plan.winPct != null ? plan.winPct : null;
       return {
@@ -444,14 +451,14 @@ export function createHouseCam(deps) {
         spin: Number.isFinite(plan.spin) ? plan.spin : (i === 0 ? -1 : 1),
       };
     });
-    const tactical = { w: rect.w, h: rect.h, stones: tacticalStones, arrows };
+    const tactical = { w: viewRect.w, h: viewRect.h, stones: tacticalStones, arrows };
 
     const footerRect = { x: rect.x + 8, y: rect.y + rect.h - 34, w: rect.w - 16, h: 26 };
     // FIX9 Part D: no % bubbles are placed or drawn; arrows carry no
     // bubble geometry in the sidecar either.
     arrows.forEach((arrow) => { arrow.bubble = null; });
 
-    if (!g) return { rect: { ...rect }, title, summary, button: buttonPx, measures, tactical };
+    if (!g) return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, button: buttonPx, measures, tactical };
 
     g.save();
     // Clean top-down ice + rings, clipped to the PiP interior. This
@@ -478,7 +485,7 @@ export function createHouseCam(deps) {
     g.lineTo(buttonPx.x, rect.y + rect.h);
     g.moveTo(rect.x, buttonPx.y);
     g.lineTo(rect.x + rect.w, buttonPx.y);
-    const backY = projectHousePip(SHEET.backX, 0, rect).y;
+    const backY = projectHousePip(SHEET.backX, 0, viewRect).y;
     g.moveTo(rect.x, backY);
     g.lineTo(rect.x + rect.w, backY);
     g.stroke();
@@ -594,6 +601,17 @@ export function createHouseCam(deps) {
       g.fillText(title, rect.x + 12, rect.y + 22);
     }
 
+    // FIX9 Part G FORECAST line: dark text on the light panel, same
+    // size as the SHOT ROCK summary line, no extra box, directly
+    // above the summary pill.
+    if (forecastLine) {
+      fitFont(g, forecastLine, 17, rect.w - 36);
+      g.fillStyle = '#481612';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(forecastLine, rect.x + rect.w / 2, rect.y + rect.h - 45);
+    }
+
     // Cm summary pill along the bottom inside the frame; the whole
     // measure line always fits by shrinking, never by truncating.
     fitFont(g, summary, 17, rect.w - 36);
@@ -619,7 +637,7 @@ export function createHouseCam(deps) {
     g.stroke();
 
     g.restore();
-    return { rect: { ...rect }, title, summary, button: buttonPx, measures, tactical };
+    return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, button: buttonPx, measures, tactical };
   }
 
   return {

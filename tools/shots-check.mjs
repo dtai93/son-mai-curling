@@ -3311,8 +3311,9 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') {
     const pip = layout.pip;
-    if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== 240)
-      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x240`);
+    const wantPipH = shot.kind === 'cover' ? 262 : 240; // FIX9-G cover +22 forecast line
+    if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== wantPipH)
+      fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x${wantPipH}`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
     else {
       // cm labels must equal the computed distance for every recorded
@@ -3980,8 +3981,11 @@ function checkM4(shot, layout, fails) {
       const planBar = ui.find((r) => r.name === 'cover-plan-bar');
       if (!planBar || planBar.x !== 12 || planBar.y !== 92 || planBar.w !== 528 || planBar.h !== 32)
         fails.push(`${shot.id} 3d-cover-plan-bar ${JSON.stringify(planBar)} want 12,92 528x32 (FIX9-E)`);
+      // FIX9 Part G: FORECAST line inside HOUSE CAM, no pill on ice.
+      if (names.has('cover-forecast-tag'))
+        fails.push(`${shot.id} 3d-cover-forecast-pill present on ice, want inside HOUSE CAM (FIX9-G)`);
       for (const want of ['PLAN FOR END 8:', '1 GUARD [OK]  ->  2 COME-AROUND FOR 2',
-        'FORECAST · 69 cm · 90% IN HOUSE'])
+        'FORECAST 69 cm · 90% IN HOUSE'])
         if (!coverTexts.includes(want))
           fails.push(`${shot.id} 3d-cover-plan-text missing "${want}" (FIX9-E)`);
       else REPORT.push(`${shot.id} cover clean ice: 0 pills/sidebar/ice-badge, PLAN FOR END 8 bar 12,92 528x32 (FIX9-E)`);
@@ -4013,9 +4017,19 @@ function checkM4(shot, layout, fails) {
         fails.push(`${shot.id} 3d-hub-footer ${JSON.stringify(hubFooter)} want 0,738 1280x62 (FIX9-F)`);
       for (const want of ['36 LAST-STONE PUZZLES  ·  8 RIVAL SKIPS  ·  5 LACQUER RINKS',
         '36 LAST-STONE PUZZLES · 8 ADAPTIVE RIVAL SKIPS · 18-CLUB TẾT CUP',
-        'TẾT CUP · 18-CLUB LADDER'])
+        'TẾT CUP · 18-CLUB LADDER',
+        '#01 BUTTON DRAW', '#12 CLEAN DOUBLE', '#18 FREEZE PIN',
+        '#24 INLAY PEEL', '#30 COME-AROUND', '#36 TẾT CUP FINAL',
+        '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL', 'DEFEATED 6-4'])
         if (!footerTexts.includes(want))
-          fails.push(`${shot.id} 3d-hub-text missing "${want}" (FIX9-F)`);
+          fails.push(`${shot.id} 3d-hub-text missing "${want}" (FIX9-F/G)`);
+      // FIX9 Part G declutter gates.
+      if (names.has('hub-nav-prev') || names.has('hub-nav-next'))
+        fails.push(`${shot.id} 3d-hub-nav PREV/NEXT present in showcase (FIX9-G)`);
+      if (footerTexts.some((t) => t.includes('SHOWCASE · 6 OF') || t === '◀ PREV' || t === 'NEXT ▶'))
+        fails.push(`${shot.id} 3d-hub-clutter instruction/PREV/NEXT text present (FIX9-G)`);
+      if (footerTexts.some((t) => /\d\/3 ★/.test(t)))
+        fails.push(`${shot.id} 3d-hub-clutter card star counter present (FIX9-G)`);
       if (hub.puzzleTotal !== 36 || hub.rivalTotal !== 8 || hub.clubTotal !== 18 || hub.hallTotal !== 5)
         fails.push(`${shot.id} 3d-hub-totals ${JSON.stringify({ p: hub.puzzleTotal, r: hub.rivalTotal, c: hub.clubTotal, h: hub.hallTotal })} want 36/8/18/5 (FIX9-F)`);
       const cardNs = (hub.cards || []).map((c) => c.n);

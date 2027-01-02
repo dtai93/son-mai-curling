@@ -659,7 +659,8 @@ function renderFrame3D(canvas, hudCanvas, state) {
   // pearl / eggshell inlay tiles stay fully visible in 3D, but no
   // floating lacquer text pills are populated on the cover shot;
   // their legend lives in the cover Tier-1 footer instead. The
-  // single FORECAST callout below is kept.
+  // FIX9 Part G: the FORECAST line lives inside HOUSE CAM, not on
+  // the ice (see coverForecast below).
   const coverTags = [];
   // FIX5 item 5: sweep call anchor = moving stone screen point;
   // shine streaks sit under the sweepers' brooms (bbox feet).
@@ -668,24 +669,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   const sweepStreakAnchors = peopleLayout
     .filter((p) => p.role === 'sweeper' && !p.offFrame && p.bbox)
     .map((p) => ({ x: p.bbox.x + p.bbox.w * 0.72, y: p.bbox.y + p.bbox.h - 14 }));
-  const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
-    hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
-    pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
-    avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
-    sweepAnchor, sweepStreakAnchors,
-    forecastTagRect: (() => {
-      // Same tag geometry shot staging draws (anchor = forecast mean),
-      // so the HUD aim detail pill sits under the real tag.
-      if (s.shotName !== 'aim') return undefined;
-      const fc = s.landingForecast || {};
-      const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
-      const anchor = projectToScreen(rig.camera, mean.x, 0.05, mean.y);
-      if (!anchor || anchor.behind) return undefined;
-      const lx = Math.max(430, Math.min(760, anchor.x - 222));
-      const ly = Math.max(110, anchor.y - 64);
-      return { x: lx, y: ly, w: 196, h: 44 };
-    })(),
-    coverForecast: (() => {
+  const coverForecast = (() => {
       // FIX5 item 7: selected plan's real Monte Carlo forecast.
       // Path = simulatePlanOutcomes plan.path from the moving stone
       // on; ghost = plan stop (stopX/stopY); tag = stopCm + the
@@ -704,8 +688,37 @@ function renderFrame3D(canvas, hudCanvas, state) {
         stopCm: plan.stopCm, inHousePct,
         label: `FORECAST \u00b7 ${plan.stopCm} cm \u00b7 ${inHousePct}% IN HOUSE`,
       };
-    })() });
-  if (showPip && hudCtx) pip = drawHouseCamOverlay(hudCtx, stones);
+    })();
+  // FIX9 Part G: cover HOUSE CAM grows by one line height (22px) to
+  // carry the FORECAST line above the SHOT ROCK summary; aim/replay
+  // keep the canonical 330x240 rect.
+  const pipRect = showPip
+    ? (coverForecast ? { ...HOUSE_PIP_RECT, h: HOUSE_PIP_RECT.h + 22 } : HOUSE_PIP_RECT)
+    : null;
+  const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
+    hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
+    pip: showPip, pipRect,
+    avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
+    sweepAnchor, sweepStreakAnchors,
+    forecastTagRect: (() => {
+      // Same tag geometry shot staging draws (anchor = forecast mean),
+      // so the HUD aim detail pill sits under the real tag.
+      if (s.shotName !== 'aim') return undefined;
+      const fc = s.landingForecast || {};
+      const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
+      const anchor = projectToScreen(rig.camera, mean.x, 0.05, mean.y);
+      if (!anchor || anchor.behind) return undefined;
+      const lx = Math.max(430, Math.min(760, anchor.x - 222));
+      const ly = Math.max(110, anchor.y - 64);
+      return { x: lx, y: ly, w: 196, h: 44 };
+    })(),
+    coverForecast });
+  if (showPip && hudCtx) {
+    pip = drawHouseCamOverlay(hudCtx, stones, coverForecast
+      ? { rect: pipRect,
+        forecastLine: `FORECAST ${coverForecast.stopCm} cm \u00b7 ${coverForecast.inHousePct}% IN HOUSE` }
+      : {});
+  }
   const tags = hud.uiRects.filter((r) => r.name.startsWith('cover-tag-'))
     .map((r) => ({ text: r.label || r.name, x: r.x, y: r.y, w: r.w, h: r.h }));
   const stagingHud = drawShotStagingHud(hudCtx, s,
@@ -818,7 +831,14 @@ function renderFrame3D(canvas, hudCanvas, state) {
     propTypes: ((ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [])
       .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sparkles ? ['ice-frost-sparkle'] : [])
       .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sheenStreaks ? ['ice-gloss-sheen'] : []),
-    texts: hubInfo ? hubInfo.texts : (hud.texts || []).concat(stagingHud.texts || []),
+    texts: hubInfo ? hubInfo.texts : (hud.texts || []).concat(stagingHud.texts || [],
+      pip && pip.forecastLine ? [{ text: pip.forecastLine,
+        x: pip.rect.x + pip.rect.w / 2, y: pip.rect.y + pip.rect.h - 45,
+        size: 17, w: 272, align: 'center',
+        bbox: { l: pip.rect.x + pip.rect.w / 2 - 136,
+          t: pip.rect.y + pip.rect.h - 59,
+          r: pip.rect.x + pip.rect.w / 2 + 136,
+          b: pip.rect.y + pip.rect.h - 38 } }] : []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
     vietnamMap: stagingHud.vietnamMap || null,

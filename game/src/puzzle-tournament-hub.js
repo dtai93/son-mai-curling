@@ -74,6 +74,21 @@ export const PUZZLE_CARDS = TRIALS.flatMap((trial, trialIndex) =>
  * card to the finale, exactly the spread the hub opens on for shot 3. */
 export const HUB_SHOWCASE = Object.freeze([0, 11, 17, 23, 29, 35]);
 export const HUB_PAGE_SIZE = 6;
+
+/** FIX9 Part G showcase card labels: short titles/objectives for the
+ * six spread cards (the cards themselves, their stones, venues and
+ * click-to-play trials stay the real data above). */
+const SHOWCASE_LABELS = {
+  1: { title: 'BUTTON DRAW', objective: 'Draw to the button' },
+  12: { title: 'CLEAN DOUBLE', objective: 'Remove 2 Bạch · +2 hammer' },
+  18: { title: 'FREEZE PIN', objective: 'Freeze on the shot rock' },
+  24: { title: 'INLAY PEEL', objective: 'Ride Xà Cừ +8% glide' },
+  30: { title: 'COME-AROUND', objective: 'Curl behind corner guard' },
+  36: { title: 'TẾT CUP FINAL', objective: 'Sweep +0.84 m to win 6-5' },
+};
+/** FIX9 Part G showcase ladder statuses, row order KHÓI first. */
+const SHOWCASE_LADDER_STATUS = ['28/36 ★ · FINAL', 'DEFEATED 6-4',
+  'DEFEATED 5-3', 'DEFEATED 7-4', 'DEFEATED 6-2', 'DEFEATED 5-4'];
 export const HUB_PAGES = Math.ceil(PUZZLE_CARDS.length / HUB_PAGE_SIZE);
 
 export function ensureHub(state) {
@@ -91,7 +106,7 @@ export function openPuzzleHub(state, opts = {}) {
   hub.showcase = !!opts.showcase;
   if (opts.showcase) {
     hub.selected = HUB_SHOWCASE[HUB_SHOWCASE.length - 1];
-    hub.ladderSelected = 1;
+    hub.ladderSelected = 0;
   } else if (Number.isFinite(opts.selected)) {
     hub.selected = Math.max(0, Math.min(PUZZLE_CARDS.length - 1, opts.selected));
     hub.page = Math.floor(hub.selected / HUB_PAGE_SIZE);
@@ -192,24 +207,15 @@ function roundRectPath(g, x, y, w, h, r) {
   g.closePath();
 }
 
-/** Top-down mini house: 12-ft blue, 8-ft white, 4-ft red, button, and
- * the trial's real seeded stones (hong red, bach green) at sheet
- * coordinates, guards included. */
+/** Top-down house diagram (FIX9 Part G): about 150px diameter drawn
+ * directly on the dark card (no white square behind it): 12-ft blue,
+ * 8-ft white, 4-ft red, white button, and the trial's real seeded
+ * stones large (about 22px). Guards outside the rings still draw. */
 function drawMiniHouse(g, card, cx, cy, scale) {
   const px = (wx) => cx + (wx - TEE_X) * scale;
   const py = (wy) => cy + wy * scale;
-  g.fillStyle = '#dcebf2';
-  roundRectPath(g, cx - 2.62 * scale, cy - 2.32 * scale, 5.24 * scale, 4.64 * scale, 8);
-  g.fill();
-  g.strokeStyle = 'rgba(58,20,16,0.35)';
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(px(TEE_X - 2.62), py(0));
-  g.lineTo(px(TEE_X + 2.62), py(0));
-  g.moveTo(px(TEE_X), py(-2.32));
-  g.lineTo(px(TEE_X), py(2.32));
-  g.stroke();
-  const rings = [[HOUSE_R, '#2456c8'], [1.219, '#f4f7f9'], [0.610, '#d7263d'], [0.152, '#f4f7f9']];
+  const rings = [[HOUSE_R, '#2f6fc4'], [1.219, '#ffffff'],
+    [0.610, '#d23a32'], [0.152, '#ffffff']];
   for (const [r, color] of rings) {
     g.fillStyle = color;
     g.beginPath();
@@ -220,15 +226,15 @@ function drawMiniHouse(g, card, cx, cy, scale) {
     const sx = px(stone.x);
     const sy = py(stone.y);
     g.fillStyle = stone.team === 'hong' ? '#d7263d' : '#1fa88b';
-    g.strokeStyle = '#3a1410';
-    g.lineWidth = 1.5;
+    g.strokeStyle = '#1e0e0c';
+    g.lineWidth = 2;
     g.beginPath();
-    g.arc(sx, sy, Math.max(5, 0.292 * scale), 0, Math.PI * 2);
+    g.arc(sx, sy, Math.max(11, 0.292 * scale), 0, Math.PI * 2);
     g.fill();
     g.stroke();
     g.fillStyle = 'rgba(255,244,214,0.9)';
     g.beginPath();
-    g.arc(sx, sy, Math.max(2, 0.09 * scale), 0, Math.PI * 2);
+    g.arc(sx, sy, Math.max(3.5, 0.09 * scale), 0, Math.PI * 2);
     g.fill();
   }
 }
@@ -242,7 +248,16 @@ function drawMiniHouse(g, card, cx, cy, scale) {
 export function drawPuzzleHub(g, state) {
   const hub = ensureHub(state) || { page: 0, selected: 0, ladderSelected: 0, showcase: false };
   const cards = hubVisibleCards(state);
-  const ladder = hubLadderRows(state).slice(0, 6);
+  const ladderAll = hubLadderRows(state);
+  // FIX9 Part G showcase: KHÓI leads the ladder into the final, the
+  // next five real skips follow with their defeated scores. Live
+  // play keeps the real roster order/status from hubLadderRows.
+  const ladder = hub.showcase
+    ? [ladderAll[1], ladderAll[0], ...ladderAll.slice(2, 6)]
+      .map((row, i) => ({ ...row, rank: i + 1,
+        stop: i === 0 ? 'Đà Lạt' : row.stop,
+        status: SHOWCASE_LADDER_STATUS[i] }))
+    : ladderAll.slice(0, 6);
   const earned = starsEarned(state);
   const texts = [];
   const rects = [];
@@ -303,7 +318,10 @@ export function drawPuzzleHub(g, state) {
   text(`${PUZZLE_CARDS.length} LAST-STONE PUZZLES · ${RIVAL_SKIPS.length} ADAPTIVE RIVAL SKIPS · ${FEATS.length}-CLUB TẾT CUP`,
     640, 780, 28, GOLD, 'center', 800, 1220);
 
-  // Left 3x2 puzzle grid (x 32..858, y 118..676).
+  // Left 3x2 puzzle grid (x 32..858, y 118..676). FIX9 Part G:
+  // big house in the top 60% of each card, then exactly three short
+  // lines (gold title 22px, venue+stars cream 16px, objective cream
+  // 16px). No star counter, no grey hint line.
   const cardRects = [];
   cards.forEach((card, i) => {
     const col = i % 3;
@@ -311,43 +329,43 @@ export function drawPuzzleHub(g, state) {
     const x = GRID.x + col * (CARD.w + CARD.gapX);
     const y = GRID.y + row * (CARD.h + CARD.gapY);
     const selected = (card.n - 1) === hub.selected;
-    panel(x, y, CARD.w, CARD.h, selected ? '#4a1a12' : PANEL,
+    panel(x, y, CARD.w, CARD.h, PANEL,
       selected ? GOLD : 'rgba(238,198,102,0.45)', selected ? 4 : 2, 12);
+    const label = hub.showcase ? SHOWCASE_LABELS[card.n] : null;
+    const title = label ? label.title : card.title;
+    const objective = label ? label.objective : card.objective;
     const rect = {
       name: `hub-card-${card.n}`, x, y, w: CARD.w, h: CARD.h, opaque: 1,
-      label: `#${String(card.n).padStart(2, '0')} ${card.title}`,
+      label: `#${String(card.n).padStart(2, '0')} ${title}`,
     };
     rects.push(rect);
     cardRects.push({ ...rect, n: card.n, trialId: card.trialId, tier: card.tier });
     buttons.push({ id: `hub:card:${card.n - 1}`, x, y, w: CARD.w, h: CARD.h });
-    text(`#${String(card.n).padStart(2, '0')} ${card.title}`, x + 16, y + 34, 20,
-      selected ? GOLD : CREAM, 'left', 800, CARD.w - 92);
-    text(`${card.tier}/3 ★`,
-      x + CARD.w - 14, y + 34, 17, '#ffe082', 'right', 800);
-    if (g) drawMiniHouse(g, card, x + CARD.w / 2, y + 122, 29);
-    const venueLine = card.n === PUZZLE_CARDS.length
-      ? `${card.venue} · ${card.tier}★ · TẾT CUP FINAL`
-      : `${card.venue} · ${card.tier}★ target`;
-    text(venueLine, x + 16, y + 212, 16, GREEN, 'left', 700, CARD.w - 32);
-    text(card.objective, x + 16, y + 238, 16, CREAM, 'left', 700, CARD.w - 32);
-    text(card.goal, x + 16, y + 260, 13, 'rgba(255,244,214,0.72)', 'left', 400, CARD.w - 32);
+    if (g) drawMiniHouse(g, card, x + CARD.w / 2, y + 86, 41);
+    text(`#${String(card.n).padStart(2, '0')} ${title}`, x + CARD.w / 2,
+      y + 196, 22, GOLD, 'center', 800, CARD.w - 24);
+    text(`${card.venue} · ${card.tier}★`, x + CARD.w / 2, y + 224, 16,
+      CREAM, 'center', 700, CARD.w - 24);
+    text(objective, x + CARD.w / 2, y + 250, 16, CREAM, 'center', 700,
+      CARD.w - 24);
   });
 
-  // Right Tet Cup ladder panel (x 880..1248, y 118..676).
+  // Right Tet Cup ladder panel (x 880..1248, y 118..676). FIX9
+  // Part G: no subtitle under the heading; six rows of exactly two
+  // lines (name cream bold 20px, status green 15px); row 1 / the
+  // selected row highlighted dark-red with a gold border.
   panel(SIDE.x, SIDE.y, SIDE.w, SIDE.h, PANEL, GOLD, 3, 12);
   rects.push({ name: 'hub-ladder', x: SIDE.x, y: SIDE.y, w: SIDE.w, h: SIDE.h, opaque: 1 });
-  text(`TẾT CUP · ${FEATS.length}-CLUB LADDER`, SIDE.x + SIDE.w / 2, SIDE.y + 40,
+  text(`TẾT CUP · ${FEATS.length}-CLUB LADDER`, SIDE.x + SIDE.w / 2, SIDE.y + 44,
     25, GOLD, 'center', 800, SIDE.w - 28);
-  text(`${FEATS.length} CLUBS · ${RIVAL_SKIPS.length} SKIPS · ${TET_STAGES.length} STAGES · ${earned}/${PUZZLE_CARDS.length}★`,
-    SIDE.x + SIDE.w / 2, SIDE.y + 66, 15, GREEN, 'center', 700, SIDE.w - 28);
   const ladderRects = [];
   ladder.forEach((row, i) => {
     const x = SIDE.x + 16;
-    const y = SIDE.y + 84 + i * 78;
+    const y = SIDE.y + 66 + i * 82;
     const w = SIDE.w - 32;
-    const h = 68;
+    const h = 72;
     const selected = i === hub.ladderSelected;
-    panel(x, y, w, h, selected ? '#4a1a12' : PANEL_DARK,
+    panel(x, y, w, h, selected ? '#5a1a14' : PANEL_DARK,
       selected ? GOLD : 'rgba(238,198,102,0.4)', selected ? 3 : 1.5, 9);
     const rect = {
       name: `hub-ladder-${row.skipId}`, x, y, w, h, opaque: 1,
@@ -356,26 +374,28 @@ export function drawPuzzleHub(g, state) {
     rects.push(rect);
     ladderRects.push({ ...rect, skipId: row.skipId, status: row.status });
     buttons.push({ id: `hub:ladder:${row.skipId}`, x, y, w, h });
-    text(`${row.rank}. ${row.name} (${row.stop})`, x + 14, y + 28, 19,
-      selected ? GOLD : CREAM, 'left', 800, w - 28);
-    text(`${row.status} · ${row.signature}`, x + 14, y + 53, 14,
-      row.status.startsWith('DEFEATED') ? GREEN : '#ffe082', 'left', 700, w - 28);
+    text(`${row.rank}. ${row.name} (${row.stop})`, x + 16, y + 31, 20,
+      CREAM, 'left', 800, w - 32);
+    text(row.status, x + 16, y + 57, 15, GREEN, 'left', 700, w - 32);
   });
 
-  // Nav strip between grid and footer (y 688..726).
-  const pageLabel = hub.showcase
-    ? `SHOWCASE · 6 OF ${PUZZLE_CARDS.length} PUZZLES`
-    : `PAGE ${hub.page + 1}/${HUB_PAGES}`;
-  panel(32, 688, 118, 38, PANEL, GOLD, 2, 8);
-  panel(162, 688, 118, 38, PANEL, GOLD, 2, 8);
-  rects.push({ name: 'hub-nav-prev', x: 32, y: 688, w: 118, h: 38, opaque: 1 });
-  rects.push({ name: 'hub-nav-next', x: 162, y: 688, w: 118, h: 38, opaque: 1 });
-  buttons.push({ id: 'hub:prev', x: 32, y: 688, w: 118, h: 38 });
-  buttons.push({ id: 'hub:next', x: 162, y: 688, w: 118, h: 38 });
-  text('◀ PREV', 91, 713, 16, GOLD, 'center', 800);
-  text('NEXT ▶', 221, 713, 16, GOLD, 'center', 800);
-  text(`${pageLabel} · CLICK A PUZZLE TO PLAY · CLICK A SKIP TO CHALLENGE · T CLOSE`,
-    1248, 713, 16, CREAM, 'right', 700, 940);
+  // Nav strip between grid and footer (y 688..726). FIX9 Part G:
+  // the showcase capture state draws no PREV/NEXT buttons and no
+  // grey instruction line; live play keeps the buttons + page label
+  // (arrow keys also page through all 36 cards).
+  if (!hub.showcase) {
+    const pageLabel = `PAGE ${hub.page + 1}/${HUB_PAGES}`;
+    panel(32, 688, 118, 38, PANEL, GOLD, 2, 8);
+    panel(162, 688, 118, 38, PANEL, GOLD, 2, 8);
+    rects.push({ name: 'hub-nav-prev', x: 32, y: 688, w: 118, h: 38, opaque: 1 });
+    rects.push({ name: 'hub-nav-next', x: 162, y: 688, w: 118, h: 38, opaque: 1 });
+    buttons.push({ id: 'hub:prev', x: 32, y: 688, w: 118, h: 38 });
+    buttons.push({ id: 'hub:next', x: 162, y: 688, w: 118, h: 38 });
+    text('◀ PREV', 91, 713, 16, GOLD, 'center', 800);
+    text('NEXT ▶', 221, 713, 16, GOLD, 'center', 800);
+    text(`${pageLabel} · CLICK A PUZZLE TO PLAY · CLICK A SKIP TO CHALLENGE · T CLOSE`,
+      1248, 713, 16, CREAM, 'right', 700, 940);
+  }
 
   return {
     open: true,

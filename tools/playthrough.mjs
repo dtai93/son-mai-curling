@@ -1643,6 +1643,17 @@ function assertPuzzleHub() {
   }
   if (!/NEXT MATCH/.test(ladder[1].status)) throw new Error(`hub ladder khoi status "${ladder[1].status}" want NEXT MATCH`);
   const info = drawPuzzleHub(null, staged);
+  // FIX9 Part G: showcase declutter (no nav buttons/instruction,
+  // short card titles, KHÓI leads the ladder) while live paging
+  // below still covers all 36 cards.
+  const hubTexts = info.texts.map((t) => t.text);
+  for (const want of ['#01 BUTTON DRAW', '#36 TẾT CUP FINAL',
+    '1. KHÓI (Đà Lạt)', '28/36 ★ · FINAL'])
+    if (!hubTexts.includes(want)) throw new Error(`hub declutter missing "${want}"`);
+  if (info.buttons.some((b) => b.id === 'hub:prev' || b.id === 'hub:next'))
+    throw new Error('hub showcase nav buttons present (FIX9-G)');
+  if (hubTexts.some((t) => t.includes('SHOWCASE · 6 OF')))
+    throw new Error('hub showcase instruction line present (FIX9-G)');
   if (info.cards.length !== 6 || info.ladder.length !== 6 || info.puzzleTotal !== 36
     || info.rivalTotal !== 8 || info.clubTotal !== 18) {
     throw new Error('hub draw record totals/cards/ladder');
