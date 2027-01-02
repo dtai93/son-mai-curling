@@ -5,14 +5,14 @@ import { ageLacquerLanes, findLacquerKnots } from './lacquer-lanes-remember-ever
 import {
   advanceEndAndHammer, bindAgeLacquerLanes, evaluateFreeGuardZone, isFreeGuard,
   measureButtonDistances, scoreEnd, shotRock, snapshotStones, totalsOf,
-} from './rules/end-scoring-hammer.js';
+} from './rules/end-scoring-and-hammer.js';
 
 export {
   advanceEndAndHammer, evaluateFreeGuardZone, measureButtonDistances, scoreEnd,
   shotRock, snapshotStones, totalsOf,
 };
 
-// Scoring/hammer core lives in rules/end-scoring-hammer.js; lane aging is
+// Scoring/hammer core lives in rules/end-scoring-and-hammer.js; lane aging is
 // bound here at load so advanceEndAndHammer behaves exactly as before.
 bindAgeLacquerLanes(ageLacquerLanes);
 

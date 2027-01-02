@@ -3944,14 +3944,45 @@ function checkM4(shot, layout, fails) {
   }
   const names = new Set(ui.map((r) => r.name));
   if (shot.kind !== 'cup') {
-    for (const n of ['scoreboard', 'hint-bar'])
+    // FIX9 Part C: cover/replay carry clean lacquer footers instead of
+    // the hint bar + % call strip; aim keeps scoreboard + hint bar.
+    const wantUi = shot.kind === 'cover' ? ['scoreboard', 'cover-footer']
+      : shot.kind === 'replay' ? ['scoreboard', 'replay-footer']
+        : ['scoreboard', 'hint-bar'];
+    for (const n of wantUi)
       if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
+    if (shot.kind === 'cover' || shot.kind === 'replay') {
+      for (const n of ['call-card', 'hint-bar'])
+        if (names.has(n)) fails.push(`${shot.id} 3d-footer-clutter ${n} present, want clean footer only (FIX9-C)`);
+    }
+    if (shot.kind === 'cover' && (names.has('legend') || names.has('legend-inlays')))
+      fails.push(`${shot.id} 3d-footer-clutter legend present, want clean footer only (FIX9-C)`);
+    // Footer geometry + exact texts.
+    const footer = ui.find((r) => r.name === 'cover-footer' || r.name === 'replay-footer');
+    const footerTexts = (layout.texts || []).map((entry) => String(entry.text || ''));
+    if (shot.kind === 'cover') {
+      if (!footer || footer.x !== 0 || footer.y !== 716 || footer.w !== 1280 || footer.h !== 84)
+        fails.push(`${shot.id} 3d-cover-footer ${JSON.stringify(footer)} want 0,716 1280x84`);
+      for (const want of ['CALL: COME-AROUND TO BUTTON',
+        'SWEEP HARD: HỒNG LIES 1 (+0.84m)  vs  NO SWEEP: BẠCH STEALS 1',
+        'HAMMER: HỒNG',
+        '8 RIVAL SKIPS · 5 VIETNAM LACQUER RINKS · 36 LAST-STONE PUZZLES · 18 CLUBS · TOURNAMENT BRACKET'])
+        if (!footerTexts.includes(want))
+          fails.push(`${shot.id} 3d-cover-footer-text missing "${want}"`);
+      else REPORT.push(`${shot.id} cover footer 1280x84 at y716, call/sweep/hammer + content strip`);
+    }
+    if (shot.kind === 'replay') {
+      if (!footer || footer.x !== 0 || footer.y !== 744 || footer.w !== 1280 || footer.h !== 56)
+        fails.push(`${shot.id} 3d-replay-footer ${JSON.stringify(footer)} want 0,744 1280x56`);
+      if (!footerTexts.includes('CLEAN DOUBLE TAKE-OUT REPLAY  ·  HAMMER SHIFT +2  ·  CAM 2 HOUSE'))
+        fails.push(`${shot.id} 3d-replay-footer-text missing clean double replay line`);
+      else REPORT.push(`${shot.id} replay footer 1280x56 at y744, clean double line`);
+    }
   } else {
     // F6 consolidation: cup carries banner + map + shop + roster only.
     for (const n of ['scoreboard', 'hint-bar'])
       if (names.has(n)) fails.push(`${shot.id} 3d-cup-clutter ${n} present, want consolidated away (F6/G)`);
   }
-  if (shot.kind !== 'cup' && shot.kind !== 'aim' && !names.has('call-card')) fails.push(`${shot.id} 3d-ui-missing call-card`);
   if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
     fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
   // FIX2 F3/G/H: ICE REPORT chip max 150x40 on the cover only (icon +
@@ -3979,7 +4010,7 @@ function checkM4(shot, layout, fails) {
     if (shot.kind === 'replay' && weather.sparkles > 0)
       REPORT.push(`${shot.id} ice frost sparkles ${weather.sparkles} (Huế)`);
   }
-  if (shot.kind === 'cover' && !names.has('legend')) fails.push(`${shot.id} 3d-ui-missing legend`);
+  // FIX9 Part C: cover legend row removed; absence gated above.
   if (shot.kind === 'aim') {
     // FIX2 F1/G/H: weight meter (<=60px left) + shot wheel (<=220px
     // bottom-left) replace the call strip + legend on the aim shot.
@@ -4285,7 +4316,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // punctuation pull the median down, panel/graph strokes are excluded
   // by the w/h caps). Scoreboard cap >= 16, banner title >= 15,
   // call-card/legend/hint labels >= 14.
-  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14 };
+  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14, 'cover-footer': 13, 'replay-footer': 14 };
   for (const rect of ui) {
     const want = textWant[rect.name];
     if (!want) continue;

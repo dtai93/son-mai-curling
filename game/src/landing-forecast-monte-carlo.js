@@ -5,7 +5,7 @@ import { laneOwnership } from './lacquer-lanes-remember-every-path.js';
 import { inlayTilesForState } from './lacquer-inlay-ice.js';
 import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
 import { SHEET, SKIPS, TEAMS, otherTeam } from './config.js';
-import { bindLandingForecast, simulateLandingForecast } from './ai/landing-forecast.js';
+import { bindLandingForecast, simulateLandingForecast } from './strategy/sweep-delta-forecast.js';
 
 export { simulateLandingForecast };
 

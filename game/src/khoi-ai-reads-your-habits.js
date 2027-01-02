@@ -12,7 +12,7 @@ import {
   abilityStoneFlags,
 } from './skip-ability-cards-once-per-match.js';
 
-import { analyzePlayerHabits, chooseAiShot, registerAiEvaluators } from './ai/khoi-shot-planner.js';
+import { analyzePlayerHabits, chooseAiShot, registerAiEvaluators } from './strategy/end-plan-and-hammer-ai.js';
 
 export { analyzePlayerHabits, chooseAiShot };
 

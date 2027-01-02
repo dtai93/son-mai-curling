@@ -9,9 +9,9 @@ import {
   ICE_CX,
   ICE_LEN,
   ICE_HALF,
-} from './render/sheet-3d-renderer.js';
+} from './render/lacquer-hall-3d-sheet.js';
 
-// Deck/ice/markings/houses live in render/sheet-3d-renderer.js.
+// Deck/ice/markings/houses live in render/lacquer-hall-3d-sheet.js.
 const {
   NEAR_TEE_X,
   std,

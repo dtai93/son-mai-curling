@@ -1,7 +1,7 @@
 /** Sweeping trades curl for carry, drains stamina, builds broom heat, leaves a frost trail. */
 
 import { broomById } from './data-skips.js';
-import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './physics/sweep-friction.js';
+import { applySweepFriction, recordBrushTrail, spawnFrostParticles } from './physics/sweep-cuts-friction-and-curl.js';
 
 export { applySweepFriction, recordBrushTrail, spawnFrostParticles };
 

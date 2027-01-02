@@ -1,48 +1,24 @@
 /** Stone motion: linear pebble drag, curl that blooms as the rock slows, asymmetric by turn. */
 
-import { LANE_HALF, findLacquerKnots, laneBiasFor, polishFromStone } from './lacquer-lanes-remember-every-path.js';
-import { generateInlayTiles, inlayBiasAt, inlayTilesForState, mergeIceBias } from './lacquer-inlay-ice.js';
+import { polishFromStone } from './lacquer-lanes-remember-every-path.js';
+import { LANE_HALF, findLacquerKnots, generateInlayTiles, inlayBiasAt, inlayTilesForState, laneBiasFor, mergeIceBias } from './physics/lacquer-inlay-fast-lanes.js';
 import { HALLS, BROOM_STYLES } from './data-skips.js';
 import { PHYSICS, SHEET } from './config.js';
 import { resolveStoneCollisions, spawnImpactBurst } from './collisions.js';
-import { recordBrushTrail, spawnFrostParticles } from './physics/sweep-friction.js';
-import { bindCurlIce, computeCurlAcceleration, releaseVelocity, stepStoneMotion } from './physics/stone-curl-sim.js';
+import { recordBrushTrail, spawnFrostParticles } from './physics/sweep-cuts-friction-and-curl.js';
+import { bindCurlIce, computeCurlAcceleration, releaseVelocity, stepStoneMotion } from './physics/stone-curl-from-rotation.js';
 
 import { doubleLaneBias } from './skip-ability-cards-once-per-match.js';
-import { iceReportFor } from './ice-report-hall-weather.js';
+import { bindHallResolver, hallIceProfile, iceReportFor, pebbleProfile } from './physics/pebble-wear-and-ice-drift.js';
 
 export { computeCurlAcceleration, releaseVelocity, stepStoneMotion };
 
-export function hallIceProfile(hall, end, stonesThrown) {
-  const found = resolveHall(hall);
-  const pebble = pebbleProfile(end);
-  // F3 ice report is the physics: per-hall friction/curl with the
-  // deterministic per-end drift (and Hội An's late-end slowdown) priced
-  // in. iceSpeed stays as 1/friction for the drag integrator below.
-  const report = iceReportFor(found.id || hall, pebble.end, stonesThrown);
-  return {
-    hallId: report.hallId,
-    hallName: found.name || report.name,
-    iceSpeed: report.iceSpeed,
-    curlFactor: report.curl,
-    friction: report.friction,
-    tempC: report.tempC,
-    iceReport: report,
-    stonesThrown: report.stonesThrown,
-    pebbleDrag: pebble.drag,
-    pebbleCurl: pebble.curl,
-    end: pebble.end,
-  };
-}
+export { hallIceProfile, pebbleProfile };
 
-export function pebbleProfile(end) {
-  // Pebble keenness wears across the match: fresh pebble in End 1 runs keen
-  // and curls true; by End 8 the sheet is heavier and the curl has faded a
-  // touch, so late draws need more weight and a wider line.
-  const e = Math.max(1, Math.min(8, Math.round(end || 1)));
-  const wear = e - 1;
-  return { end: e, drag: 1 + wear * 0.006, curl: 1 - wear * 0.008, keenness: 1 - wear * 0.02 };
-}
+// Pebble wear / hall ice drift live in physics/pebble-wear-and-ice-drift.js;
+// it resolves hall names through this HALLS-backed resolver, installed at
+// load before activeIce is first priced below.
+bindHallResolver(resolveHall);
 
 export function setActiveHall(hall, end, stonesThrown) {
   activeIce = hallIceProfile(hall, end, stonesThrown);
@@ -364,7 +340,7 @@ function shotEnv(source) {
 
 let activeIce = hallIceProfile(null, 1);
 
-// Stone curl/motion/release live in physics/stone-curl-sim.js; it reads the
+// Stone curl/motion/release live in physics/stone-curl-from-rotation.js; it reads the
 // hall ice through this binder, installed at load before any stone steps.
 bindCurlIce(iceProfile);
 

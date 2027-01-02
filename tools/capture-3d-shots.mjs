@@ -273,7 +273,17 @@ function validateLayout(shot, layout) {
   }
   const uiNames = (layout.ui || []).map((rect) => rect.name);
   // FIX2 F6/G: cup consolidates scoreboard/hint into banner+shop+roster.
-  if (shot !== 'cup') {
+  // FIX9 Part C: cover/replay carry clean lacquer footers instead of the
+  // % forecast strip, legend chips and hint bar.
+  if (shot === 'cover' || shot === 'replay') {
+    if (!uiNames.includes('scoreboard')) bad('ui scoreboard');
+    const footer = shot === 'cover' ? 'cover-footer' : 'replay-footer';
+    if (!uiNames.includes(footer)) bad(`ui ${footer}`);
+    for (const name of ['call-card', 'hint-bar']) {
+      if (uiNames.includes(name)) bad(`ui ${name} present, want clean footer (FIX9-C)`);
+    }
+    if (shot === 'cover' && uiNames.includes('legend')) bad('ui legend present, want clean footer (FIX9-C)');
+  } else if (shot !== 'cup') {
     for (const name of ['scoreboard', 'hint-bar']) {
       if (!uiNames.includes(name)) bad(`ui ${name}`);
     }
@@ -281,8 +291,6 @@ function validateLayout(shot, layout) {
     || !uiNames.includes('li-xi-shop')) {
     bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
   }
-  if (shot !== 'cup' && shot !== 'aim' && !uiNames.includes('call-card')) bad('ui call-card');
-  if (shot === 'cover' && !uiNames.includes('legend')) bad('ui legend');
   if (shot === 'aim') {
     // FIX2 F1: meter + wheel replace the call strip on the aim shot.
     for (const name of ['weight-meter', 'shot-wheel']) {

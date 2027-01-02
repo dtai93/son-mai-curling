@@ -1,4 +1,4 @@
-/** Clean 3D HUD overlay: broadcast score bug (two team colour blocks, score digits, 6 px momentum bar under the team names and the per-end score row, all inside the 48 px top bar), cover story banner, call strip (three plans name + big % + real detail line + forecast line, KHÓI read, win graph) above the hint bar, two-chip swept/inlay legend with the words XÀ CỪ +GLIDE · VỎ TRỨNG +CURL (8 px gap) or one-row replay legend, replay commentator bubble and one-row hint bar. FIX4 items 0/1/5/5b restore the 193edd3 information density: House Cam is the 330x240 tactical view (house-cam-measures-cm-distances.js, plans handed over via setHouseCamPlans), the strip is 80 px at alpha 0.75 and the hint bar 36 px so opaque UI excluding the House Cam stays <= 26% of frame. No right-hand column below the House Cam, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
+/** Clean 3D HUD overlay: broadcast score bug (two team colour blocks, score digits, 6 px momentum bar under the team names and the per-end score row, all inside the 48 px top bar), cover story banner, clean dark-lacquer footers on the cover (2-tier, y716) and replay (y744) shots, call strip (three plans name + big % + real detail line + forecast line, KHÓI read, win graph) above the hint bar in live play, two-chip swept/inlay legend with the words XÀ CỪ +GLIDE · VỎ TRỨNG +CURL (8 px gap) or one-row replay legend, replay commentator bubble and one-row hint bar. FIX4 items 0/1/5/5b restore the 193edd3 information density: House Cam is the 330x240 tactical view (house-cam-measures-cm-distances.js, plans handed over via setHouseCamPlans), the strip is 80 px at alpha 0.75 and the hint bar 36 px so opaque UI excluding the House Cam stays <= 26% of frame. No right-hand column below the House Cam, no truncated text: labels shrink or wrap, never ellipsize. Reports opaque UI rects, every text drawn, and the UI-free fraction. */
 
 import { drawWeightMeter, WEIGHT_METER_RECT } from './weight-meter-guard-draw-takeout-zones.js';
 import { drawShotWheel, SHOT_WHEEL_RECT } from './shot-wheel-eight-calls.js';
@@ -814,8 +814,12 @@ function drawHud3D(g, state = {}, opts = {}) {
   // shot wheel (bottom-left, <=220px) replace the call strip + legend,
   // keeping opaque UI and HUD words inside the anti-clutter budget.
   const isAimDecision = shot === 'aim' || state.phase === 'aim';
-  const showLegend = opts.legend !== false && !isCup && !isAimDecision;
-  const showCall = opts.callCard !== false && !isCup && !isAimDecision;
+  // FIX9 Part C: cover and replay shots trade the % forecast strip,
+  // legend chips and hint bar for one clean dark-lacquer footer, so the
+  // 3D sheet breathes down to the footer. Live play keeps the strip.
+  const cleanFooter = isCover || isReplay;
+  const showLegend = opts.legend !== false && !isCup && !isAimDecision && !isCover;
+  const showCall = opts.callCard !== false && !isCup && !isAimDecision && !cleanFooter;
   const avoid = Array.isArray(opts.avoidRects) ? opts.avoidRects.filter(Boolean) : [];
   const commentary = isReplay && opts.commentary !== false
     ? commentaryTextOf(state, opts) : '';
@@ -1175,7 +1179,13 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(forecastTagRect);
   }
 
-  if (!isCup) uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  if (isCover) {
+    uiRects.push({ name: 'cover-footer', x: 0, y: 716, w: 1280, h: 84, opaque: 1 });
+  } else if (isReplay) {
+    uiRects.push({ name: 'replay-footer', x: 0, y: 744, w: 1280, h: 56, opaque: 1 });
+  } else if (!isCup) {
+    uiRects.push({ name: 'hint-bar', ...HUD_LAYOUT.hintBar, opaque: 1 });
+  }
 
   const uiFreeFraction = 1 - coveredArea(uiRects) / (HUD_LAYOUT.frame.w * HUD_LAYOUT.frame.h);
   drawnTexts = [];
@@ -1757,13 +1767,44 @@ function drawHud3D(g, state = {}, opts = {}) {
     // built from real game data; live play keeps the FIX5 hint bar. ---
     const hy = HUD_LAYOUT.hintBar.y;
     if (!isCup && isCover) {
-      g.fillStyle = 'rgb(32,18,14)';
-      g.fillRect(0, hy, 1280, HUD_LAYOUT.hintBar.h);
-      g.fillStyle = 'rgb(238,198,102)';
-      g.fillRect(0, hy, 1280, 3);
+      // FIX9 Part C clean lacquer footer, y 716..800: tier 1 is the
+      // live call / sweep-delta / hammer read, tier 2 the content
+      // strip built from real game data (Part B counts).
+      g.fillStyle = '#3a1410';
+      g.fillRect(0, 716, 1280, 42);
+      g.fillStyle = '#eec666';
+      g.fillRect(0, 716, 1280, 3);
+      const callName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
+      const deltaM = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
+        : state.sweepDeltaM, 0.84);
+      const throwerName = String(state.thrower || 'hong').toLowerCase().startsWith('b')
+        ? 'BẠCH' : 'HỒNG';
+      const rivalTeamName = throwerName === 'HỒNG' ? 'BẠCH' : 'HỒNG';
+      text(g, `CALL: ${callName} TO BUTTON`, 22, 716 + 28, 19,
+        '#eec666', 'left', 800, 330);
+      text(g, `SWEEP HARD: ${throwerName} LIES 1 (+${deltaM.toFixed(2)}m)  vs  NO SWEEP: ${rivalTeamName} STEALS 1`,
+        660, 716 + 28, 18, '#fff4d6', 'center', 400, 590);
+      text(g, `HAMMER: ${String(state.hammer || 'hong').toLowerCase().startsWith('b') ? 'BẠCH' : 'HỒNG'}`, 1258, 716 + 28, 19,
+        '#eec666', 'right', 800, 180);
+      g.fillStyle = '#220e0c';
+      g.fillRect(0, 758, 1280, 42);
+      g.fillStyle = '#8c642d';
+      g.fillRect(0, 758, 1280, 2);
       const trialStars = TRIALS.reduce((sum, t) => sum + t.stars.length, 0);
       text(g, `${RIVAL_SKIPS.length} RIVAL SKIPS · ${HALLS.length} VIETNAM LACQUER RINKS · ${trialStars} LAST-STONE PUZZLES · ${FEATS.length} CLUBS · TOURNAMENT BRACKET`,
-        46, hy + 24, 18, 'rgb(255,232,158)', 'left', 700);
+        640, 758 + 28, 18, '#ffe89e', 'center', 800, 1230);
+    } else if (!isCup && isReplay) {
+      // FIX9 Part C clean replay footer, y 744..800.
+      g.fillStyle = '#220e0c';
+      g.fillRect(0, 744, 1280, 56);
+      g.fillStyle = '#eec666';
+      g.fillRect(0, 744, 1280, 3);
+      const removed = state.analysis && Number.isFinite(state.analysis.removed)
+        ? state.analysis.removed : 2;
+      const replayCall = removed >= 2 ? 'CLEAN DOUBLE TAKE-OUT'
+        : removed === 1 ? 'CLEAN TAKE-OUT' : 'REPLAY';
+      text(g, `${replayCall} REPLAY  ·  HAMMER SHIFT +${Math.max(removed, 0)}  ·  CAM 2 HOUSE`,
+        640, 744 + 37, 24, '#fff4d6', 'center', 800, 1230);
     } else if (!isCup) {
     g.fillStyle = C.lacquerDark;
     g.fillRect(0, hy, 1280, HUD_LAYOUT.hintBar.h);
