@@ -5479,15 +5479,16 @@ function paintLedPhrase(ctx, w, h, u0, u1) {
 }
 
 function ledTextureFix2() {
-  // The side board is one 32 m plane from world x 13 to 45. Cover,
-  // aim and replay hide the left of that plane under the scoreboard
-  // and read world x 35.1–38.9. The cup camera reads world x 30.3–33.9
-  // instead, so the phrase is painted into both UV windows.
+  // The side board is one 32 m plane, world x 13..45, u = (x - 13) / 32.
+  // Shots 1–3: the scoreboard covers screen x < 708 and the house cam
+  // starts at x 1040, so the fully visible slice is world x 35.15–37.00.
+  // The cup camera's open slice (right of its scoreboard, left of the
+  // house cam) is world x 33.00–34.15, which the overhead scoreboard hides.
   const tex = canvasTexture_hue_lanterns_hoian(4096, 128, (ctx, w, h) => {
     ctx.fillStyle = '#101828';
     ctx.fillRect(0, 0, w, h);
-    paintLedPhrase(ctx, w, h, 0.5406, 0.6531);
-    paintLedPhrase(ctx, w, h, 0.6891, 0.8078);
+    paintLedPhrase(ctx, w, h, 0.6250, 0.6609); // cup, world x 33.00–34.15
+    paintLedPhrase(ctx, w, h, 0.6922, 0.7500); // shots 1–3, world x 35.15–37.00
   });
   if (tex) {
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -6347,23 +6348,49 @@ function buildCup(state) {
   // in the bottom-left corner and the frame cut it to "027".
   group.add(plate(['TẾT CUP', '2027'], 0.40, 0.14, px, 0.46, pz + 0.14, 0));
 
-  // Silk lanterns on the Hội An wall, in the strip above the far
-  // banner (the wall itself is the hoi-an side landmark).
+  // Hội An facade in the cup's open gap: right of the scoreboard
+  // (screen x > 708), left of the house cam (screen x < 1040), and
+  // above the 0.5 m banner. The banner frame top is world y 0.54 at
+  // z -2.52 (screen y ~84). This strip sits just in front of that
+  // frame (z -2.40, clear of the ice edge z -2.22) from y 0.60 to
+  // 1.00, which the cup camera reads as screen y ~10–80.
+  const wallMat = std_cup_aim_effects_3d('#E8B33C', 0.72);
+  const roofMat = std_cup_aim_effects_3d('#7A4A30', 0.82);
+  const woodMat = std_cup_aim_effects_3d('#6E4A2F', 0.85);
+  const wallX = 33.28;
+  const wallW = 1.48;
+  const wallZ = -2.40;
+  const wall = box_cup_aim_effects_3d(wallW, 0.34, 0.06, wallMat, wallX, 0.77, wallZ);
+  wall.name = 'cup-hoian-wall';
+  const roof = box_cup_aim_effects_3d(wallW + 0.10, 0.06, 0.14, roofMat, wallX, 0.97, wallZ + 0.02);
+  roof.name = 'cup-hoian-roof';
+  group.add(wall, roof);
+  for (const wx of [-0.40, 0.40]) {
+    const pane = box_cup_aim_effects_3d(0.28, 0.18, 0.02,
+      std_cup_aim_effects_3d('#FFD95E', 0.4, 0.05, { emissive: '#FFB84A', emissiveIntensity: 0.85 }),
+      wallX + wx, 0.78, wallZ + 0.04);
+    pane.name = 'cup-hoian-window';
+    group.add(pane);
+  }
   const lanternColours = ['#E23B2F', '#F2C14E', '#1FA88B'];
-  [[29.9, 0.58, -2.86], [31.2, 0.64, -2.92], [32.5, 0.56, -2.84]].forEach(([x, y, z], i) => {
-    const colour = lanternColours[i];
+  for (let i = 0; i < 4; i++) {
+    const x = wallX - 0.54 + i * 0.36;
+    const y = 0.74 + Math.sin(i * 1.1) * 0.02;
+    const z = -2.33;
+    const colour = lanternColours[i % 3];
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 12, 10),
-      std_cup_aim_effects_3d(colour, 0.35, 0.08, { emissive: colour, emissiveIntensity: 0.55 }),
+      new THREE.SphereGeometry(0.055, 12, 10),
+      std_cup_aim_effects_3d(colour, 0.35, 0.08, { emissive: colour, emissiveIntensity: 0.7 }),
     );
+    bulb.scale.y = 1.2;
     bulb.position.set(x, y, z);
     bulb.name = 'cup-hall-lantern';
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.05, 8), goldMat);
-    cap.position.set(x, y + 0.16, z);
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.28, 6), std_cup_aim_effects_3d('#3A2616', 0.8));
-    cord.position.set(x, y + 0.30, z);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.03, 8), goldMat);
+    cap.position.set(x, y + 0.07, z);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), woodMat);
+    cord.position.set(x, y + 0.145, z);
     group.add(bulb, cap, cord);
-  });
+  }
 
   // FIX4 item 3b: the eight 3D skip plates along the far boards are
   // removed from the tight hero frame (the HUD skip roster strip at
