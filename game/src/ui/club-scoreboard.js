@@ -1,4 +1,5 @@
 /** Compact club scoreboard: two team rows, ends 1–8, a large total. */
+import { GOLD_SEAM_RULE } from '../gold-seam-lanes.js';
 
 export const CLUB_BOARD_RECT = Object.freeze({ x: 8, y: 4, w: 700, h: 84 });
 
@@ -61,7 +62,12 @@ export function createClubScoreboard(root) {
   board.appendChild(midRow);
   board.appendChild(hongRow);
   board.appendChild(bachRow);
-  if (root && root.appendChild) root.appendChild(board);
+  const rule = cell('div', 'gold-seam-rule', GOLD_SEAM_RULE.ruleText);
+  rule.dataset.rule = 'gold-seam';
+  if (root && root.appendChild) {
+    root.appendChild(board);
+    root.appendChild(rule);
+  }
 
   const api = {
     element: board,
@@ -140,6 +146,9 @@ const CSS = [
   '#club-scoreboard > #club-scoreboard .total-head{text-align:center;font-size:12px;font-weight:800;color:#FFE28A;letter-spacing:0;}',
   '#club-scoreboard > #club-scoreboard .hammer-icon{width:14px;height:14px;flex:0 0 14px;display:block;}',
   '#club-scoreboard > #club-scoreboard .hammer-icon[hidden]{display:none;}',
+  '#club-scoreboard > .gold-seam-rule{box-sizing:border-box;margin-top:3px;height:20px;padding:0 8px;',
+  'display:flex;align-items:center;background:#FFE28A;color:#3A2410;border:1px solid #4A2C0A;border-radius:2px;',
+  'font:800 13px/20px "Segoe UI","Segoe UI Variable",Candara,"Trebuchet MS",sans-serif;letter-spacing:0;white-space:nowrap;}',
 ].join('');
 
 function ensureStyle() {

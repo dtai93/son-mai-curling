@@ -10,6 +10,7 @@ import { predictShotTrajectory, weightZoneBounds } from './physics-sim.js';
 import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop, ensureDaily, ensureSkins, isSkinsMode, skinsAtStake, hotseatHudPrompt, isHotseat } from './li-xi-shop-cosmetics.js';
 import { computeAiIntentPreview, drawAiIntentPill } from './khoi-ai-reads-your-habits.js';
 import { CLUB_BOARD_RECT } from './ui/club-scoreboard.js';
+import { GOLD_SEAM_RULE } from './gold-seam-lanes.js';
 import { TACTICAL_RAIL_RECT } from './ui/end-plan-ribbon.js';
 
 /** Broadcast scoreboard: layout constants, shared HUD text helpers, */
@@ -1350,6 +1351,8 @@ export function predictedStopX(state) {
       hallId: state && state.hallId,
       end: state && state.end,
       stonesThrown: state && state.stonesThrown,
+      goldSeams: state && state.goldSeams,
+      state,
     }) || [];
     const last = pts[pts.length - 1];
     if (last && Number.isFinite(last.x)) return clamp_draw_takeout_zones(last.x, SHEET.hogX, SHEET.backBoard);
@@ -1705,6 +1708,8 @@ function trajectory(state, aimY, weight, spin) {
       hallId: state && state.hallId,
       end: state && state.end,
       stonesThrown: state && state.stonesThrown,
+      goldSeams: state && state.goldSeams,
+      state,
     }) || [];
   } catch (err) {
     void err;
@@ -2897,6 +2902,28 @@ function totalsOf(state, rows) {
 }
 
 
+/** One crisp line under the club board when the DOM scoreboard is not mounted. */
+function drawGoldSeamRule(g) {
+  if (!g || !g.fillRect) return;
+  const line = GOLD_SEAM_RULE.ruleText;
+  const x = CLUB_BOARD_RECT.x;
+  const y = CLUB_BOARD_RECT.y + CLUB_BOARD_RECT.h + 3;
+  const w = 292;
+  const h = 20;
+  g.save();
+  g.fillStyle = '#FFE28A';
+  g.fillRect(x, y, w, h);
+  g.strokeStyle = '#4A2C0A';
+  g.lineWidth = 1;
+  g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  g.font = '800 13px "Segoe UI", sans-serif';
+  g.fillStyle = '#3A2410';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillText(line, x + 8, y + h / 2 + 0.5);
+  g.restore();
+}
+
 function drawHud3D(g, state = {}, opts = {}) {
   const C = HUD_LAYOUT.colors;
   const rows = endRows(state);
@@ -3093,6 +3120,7 @@ function drawHud3D(g, state = {}, opts = {}) {
   };
   g.save();
   try {
+    if (!opts.clubScoreboard && !isCup) drawGoldSeamRule(g);
     if (detail) {
       if (!opts.clubScoreboard) drawScoreboard(h);
       drawBannerIceMulticam(h);

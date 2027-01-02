@@ -78,6 +78,10 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
   const carry = env && env.carryBoost ? env.carryBoost : bias && bias.carryBoost ? bias.carryBoost : 1;
   const sweepFrictionAmt = Math.max(0, Math.min(1, (typeof sweep === 'number' ? sweep : 0) * carry));
   let decel = applySweepFriction(speed, sweepFrictionAmt) * drag;
+  // Gold lacquer seam: frictionScale reaches 1/1.18 on the vein centre.
+  // Applied after lane drag so a doubled lane read does not double the seam.
+  const seamFriction = bias && Number.isFinite(bias.seamFriction) ? bias.seamFriction : 1;
+  decel *= seamFriction;
   // F2 Lotus Draw (ability.settleDrag): extra drag as the rock dies, so
   if (ability && ability.settleDrag > 0 && speed < 0.8) {
     decel *= 1 + ability.settleDrag * (1 - speed / 0.8);
@@ -92,7 +96,9 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
   const sweepAmt = typeof sweep === 'number' ? sweep : 0;
   // F2 River Takeout (ability.curlScale): straighter line, scaled curl.
   const curlScale = ability && ability.curlScale != null ? ability.curlScale : 1;
-  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul * curlScale;
+  // Gold lacquer seam: curlScale reaches 0.5 on the vein centre.
+  const seamCurl = bias && Number.isFinite(bias.seamCurl) ? bias.seamCurl : 1;
+  const aLat = computeCurlAcceleration(speed, stone.spin, sweepAmt, env || bias) * curlMul * curlScale * seamCurl;
   let dHead = (aLat / Math.max(speed, 0.3)) * dt;
   const cap = 0.38 * dt;
   if (dHead > cap) dHead = cap;

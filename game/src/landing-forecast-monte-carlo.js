@@ -446,6 +446,8 @@ function simulatePlan(state, house, callId, guard) {
       stonesThrown: state && state.stonesThrown,
       inlayTiles,
       iceWear: state && state.iceWear, // FIX6 PART3 wear grid (read-only)
+      goldSeams: state && state.goldSeams,
+      state,
       broomStyle: state && state.broomStyle,
       broomStyleId: state && state.broomStyleId,
     });
@@ -731,6 +733,8 @@ function liveShotEntry(state) {
     stonesThrown: state.stonesThrown,
     inlayTiles: inlayTilesForState(state),
     iceWear: state.iceWear, // FIX6 PART3 wear grid (read-only)
+    goldSeams: state.goldSeams,
+    state,
     broomStyle: state.broomStyle,
     broomStyleId: state.broomStyleId,
   });

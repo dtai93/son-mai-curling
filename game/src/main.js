@@ -17,6 +17,7 @@ import './data-skips.js';
 
 import './audio.js';
 import './lacquer-lanes-remember-every-path.js';
+import './gold-seam-lanes.js';
 import './ice-report-hall-weather.js';
 import './ice-wear-end-evolution.js';
 

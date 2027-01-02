@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
 import { HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON, PLAN_ARROW_COLOURS, houseCamPlans, houseCamThrower, setHouseCamPlans, measureStoneCm, measureHouseStones, nearestTwoStones, measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip, housePipStoneRadiusPx } from './camera/house-cam.js';
 import { findLacquerKnots, inlayTilesForState, INLAY_LEGEND } from './lacquer-lanes-remember-every-path.js';
+import { goldSeamsForState, generateGoldSeams, GOLD_SEAM_RULE } from './gold-seam-lanes.js';
 import { mulberry32 } from './random.js';
 import { BURNISHED_MM, ICE_WEAR_BOUNDS, ICE_WEAR_COLS, ICE_WEAR_ROWS } from './ice-wear-end-evolution.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
@@ -7341,7 +7342,7 @@ function refreshClubHud(state) {
   let card = '';
   if (state.shotName === 'cover' || (state.phase === 'slide' && state.shotName !== 'replay' && split && split.unsweptOutcome)) {
     if (split && split.unsweptOutcome && split.sweptOutcome) {
-      card = `NO SWEEP: ${splitPhrase(state, split.unsweptOutcome)}\nSWEEP HARD: ${splitPhrase(state, split.sweptOutcome)} · LACQUER LANE`;
+      card = `NO SWEEP: ${splitPhrase(state, split.unsweptOutcome)}\nSWEEP HARD: ${splitPhrase(state, split.sweptOutcome)}`;
     }
   } else if (state.shotName === 'replay' || state.phase === 'replay') {
     const happened = endResultPhrase(state);
@@ -7851,6 +7852,118 @@ function buildIceWeather3D(report, seed) {
   return { group, info: { hallId: report.hallId, gloss: report.gloss, frost: report.frost, sparkles, sheenStreaks } };
 }
 
+const GOLD_SEAM_Y = 0.0032;
+
+function ensureGoldSeamGroup(ctx) {
+  if (ctx.goldSeams) return ctx.goldSeams;
+  const group = new THREE.Group();
+  group.name = 'gold-lacquer-seams';
+  ctx.scene.add(group);
+  ctx.goldSeams = group;
+  return group;
+}
+
+function seamSignature(seams) {
+  let sig = '';
+  for (let i = 0; i < seams.length; i++) {
+    const seam = seams[i];
+    const pts = seam && seam.points;
+    if (!pts) continue;
+    sig += `${seam.id || i}:`;
+    for (let j = 0; j < pts.length; j++) {
+      sig += `${pts[j].x.toFixed(2)},${pts[j].y.toFixed(2)};`;
+    }
+    sig += '|';
+  }
+  return sig;
+}
+
+function clearMeshChildren(group) {
+  const kids = group.children.slice();
+  for (let i = 0; i < kids.length; i++) {
+    const child = kids[i];
+    group.remove(child);
+    child.traverse((node) => {
+      if (node.geometry && node.geometry.dispose) node.geometry.dispose();
+      const mat = node.material;
+      if (Array.isArray(mat)) {
+        for (let m = 0; m < mat.length; m++) if (mat[m] && mat[m].dispose) mat[m].dispose();
+      } else if (mat && mat.dispose) mat.dispose();
+    });
+  }
+}
+
+/** Inlaid gold veins on the ice: dark lacquer edge, metallic gold, bright core. */
+function updateGoldSeams3D(group, state) {
+  if (!group) return;
+  // Staged shots draw the veins without writing them onto state, so a
+  // tuned screenshot rollout keeps the ice it was searched on.
+  const seams = (state && Array.isArray(state.goldSeams)
+    ? state.goldSeams
+    : state && state.shotName
+      ? generateGoldSeams(state.seed != null ? state.seed : 1, state.hallId || 'cuu-long')
+      : goldSeamsForState(state)
+  ).filter((seam) => seam && seam.points && seam.points.length >= 2);
+  const sig = seamSignature(seams);
+  if (group.userData.signature === sig) return;
+  clearMeshChildren(group);
+  const full = GOLD_SEAM_RULE.halfWidthM * 2;
+  for (let index = 0; index < seams.length; index++) {
+    const seam = seams[index];
+    const trim = new THREE.Mesh(
+      ribbonGeometry(seam.points, full),
+      new THREE.MeshBasicMaterial({
+        color: '#4A2C0A',
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    trim.name = `gold-seam-trim-${seam.id || index}`;
+    trim.position.y = GOLD_SEAM_Y - 0.00015;
+    trim.renderOrder = 2;
+    group.add(trim);
+
+    const body = new THREE.Mesh(
+      ribbonGeometry(seam.points, full * 0.72),
+      new THREE.MeshStandardMaterial({
+        color: '#F5C542',
+        emissive: '#FFE066',
+        emissiveIntensity: 0.55,
+        metalness: 0.72,
+        roughness: 0.28,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    body.name = `gold-seam-${seam.id || index}`;
+    body.position.y = GOLD_SEAM_Y;
+    body.renderOrder = 3;
+    group.add(body);
+
+    const core = new THREE.Mesh(
+      ribbonGeometry(seam.points, full * 0.22),
+      new THREE.MeshBasicMaterial({
+        color: '#FFE066',
+        toneMapped: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      }),
+    );
+    core.name = `gold-seam-core-${seam.id || index}`;
+    core.position.y = GOLD_SEAM_Y + 0.00018;
+    core.renderOrder = 4;
+    group.add(core);
+  }
+  group.userData.signature = sig;
+  group.userData.count = seams.length;
+}
+
 function renderFrame3D(canvas, hudCanvas, state) {
   if (!canvas) throw new Error('renderFrame3D: canvas is required');
   const s = state || {};
@@ -7911,6 +8024,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   const staged = stagedLanes(s);
   updateLacquerLanes3D(lanesGroup, staged, 0.6);
+  updateGoldSeams3D(ensureGoldSeamGroup(ctx), s);
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
   // The frost ribbon is the visible ice streak. The old gold ribbons
@@ -7960,6 +8074,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
           sweep: 0,
           hallId: s.hallId, end: s.end, stonesThrown: s.stonesThrown,
           seed: s.seed, lanes: s.lanes, iceWear: s.iceWear,
+          goldSeams: s.goldSeams, state: s,
         }) || [];
         syncAimDots(ctx.aimDots, predicted);
       }

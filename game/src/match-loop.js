@@ -222,6 +222,8 @@ function recordRestForecast(state, delivery) {
     lanes: state.lanes,
     iceWear: state.iceWear,
     inlayTiles: inlayTilesForState(state),
+    goldSeams: state.goldSeams,
+    state,
     broomStyle: state.broomStyle,
     broomStyleId: state.broomStyleId,
   };

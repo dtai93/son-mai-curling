@@ -61,6 +61,21 @@ h1 {
   pointer-events: none;
 }
 #stage > #club-scoreboard { top: 4px; left: 8px; right: auto; width: 700px; }
+#stage > #club-scoreboard .gold-seam-rule {
+  box-sizing: border-box;
+  margin-top: 3px;
+  height: 20px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  background: #FFE28A;
+  color: #3A2410;
+  border: 1px solid #4A2C0A;
+  border-radius: 2px;
+  font: 800 13px/20px "Segoe UI", "Segoe UI Variable", Candara, "Trebuchet MS", sans-serif;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
 #stage > #end-plan-ribbon { left: 12px; bottom: 12px; max-width: 52%; }
 #stage > #weight-meter { right: 12px; bottom: 12px; }
 #stage > #rest-forecast {

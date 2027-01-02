@@ -6,6 +6,7 @@ import { recordBrushTrail, spawnFrostParticles } from './physics/sweep-friction.
 import { bindCurlIce, computeCurlAcceleration, releaseVelocity, stepStoneMotion } from './physics/stone-curl-sim.js';
 import { iceReportFor } from './ice-report-hall-weather.js';
 import { iceWearBiasAt, stampIceWear } from './ice-wear-end-evolution.js';
+import { goldSeamsForState, sampleGoldSeam } from './gold-seam-lanes.js';
 
 /** Stone motion core: pebble drag, curl that blooms as the rock */
 
@@ -89,6 +90,7 @@ export function predictShotTrajectory(shot) {
   if (shot.ability) stone.ability = shot.ability;
   // FIX6 PART3: forecast reads the real wear grid (never stamps it),
   const wearGrid = shot.iceWear || (shot.state && shot.state.iceWear) || null;
+  const seams = resolveShotSeams(shot);
   const points = [];
   for (let i = 0; i < 1600; i++) {
     const laneBias = stone.ability && stone.ability.laneReadTwice
@@ -98,7 +100,10 @@ export function predictShotTrajectory(shot) {
       mergeIceBias(laneBias, inlayBiasAt(inlayTiles, stone.x, stone.y)),
       wearGrid ? iceWearBiasAt(wearGrid, stone.x, stone.y, shot.end) : null,
     );
-    stepStoneMotion(stone, 1 / 40, sweep, bias, shotEnv(shot));
+    const seam = sampleGoldSeam(seams, stone.x, stone.y);
+    stone.onGoldSeam = seam.onSeam;
+    stone.seamDistanceM = seam.distanceM;
+    stepStoneMotion(stone, 1 / 40, sweep, biasWithSeam(bias, seam), shotEnv(shot));
     if (i % 2 === 0) {
       points.push({
         x: stone.x,
@@ -128,6 +133,7 @@ function stepWorldOnce(state, dt) {
   const sweepAmt = sweeping ? Math.min(1, Math.max(0.42, state.sweepHeat) * sweepPower) : 0;
   const env = shotEnv(state);
   const inlayTiles = inlayTilesForState(state);
+  const seams = seamsForWorld(state);
   const delivery = state.delivery;
   for (let i = 0; i < state.stones.length; i++) {
     const stone = state.stones[i];
@@ -141,7 +147,10 @@ function stepWorldOnce(state, dt) {
       mergeIceBias(laneBias, inlayBiasAt(inlayTiles, stone.x, stone.y)),
       iceWearBiasAt(state, stone.x, stone.y, state.end),
     );
-    stepStoneMotion(stone, dt, sweep, bias, env);
+    const seam = sampleGoldSeam(seams, stone.x, stone.y);
+    stone.onGoldSeam = seam.onSeam;
+    stone.seamDistanceM = seam.distanceM;
+    stepStoneMotion(stone, dt, sweep, biasWithSeam(bias, seam), env);
     if (stone.x >= SHEET.hogX) {
       stone.crossedHog = true;
       polishFromStone(state, stone, sweep > 0.2);
@@ -158,6 +167,34 @@ function stepWorldOnce(state, dt) {
   const hits = resolveStoneCollisions(state.stones);
   for (let i = 0; i < hits.length; i++) spawnImpactBurst(state, hits[i]);
   if (effectsHandler) effectsHandler(state, dt);
+}
+
+/** Live matches grow seams on first contact. Forecast-only rollouts stay
+ * bare unless the caller already stored goldSeams (sweep clones, puzzles). */
+function seamsForWorld(state) {
+  if (!state || typeof state !== 'object') return [];
+  if (Array.isArray(state.goldSeams)) return state.goldSeams;
+  if (state.forecastOnly) return [];
+  return goldSeamsForState(state);
+}
+
+/** shot.goldSeams wins. shot.state uses the cached match seams. Absent means bare ice. */
+function resolveShotSeams(shot) {
+  if (!shot || typeof shot !== 'object') return null;
+  if (Array.isArray(shot.goldSeams)) return shot.goldSeams;
+  if (shot.state && typeof shot.state === 'object') return goldSeamsForState(shot.state);
+  return null;
+}
+
+function biasWithSeam(bias, seam) {
+  if (!seam) return bias;
+  const friction = Number.isFinite(seam.frictionScale) ? seam.frictionScale : 1;
+  const curl = Number.isFinite(seam.curlScale) ? seam.curlScale : 1;
+  if (friction === 1 && curl === 1) return bias;
+  const next = bias ? { ...bias } : {};
+  next.seamFriction = friction;
+  next.seamCurl = curl;
+  return next;
 }
 
 function retire(stone, reason) {
@@ -518,8 +555,8 @@ export function laneCurlDelta(state) {
   const cross = knots[0]
     ? { x: knots[0].x, y: knots[0].y }
     : (xAt == null ? null : { x: xAt, y: yOnRising(withPath, xAt) || 0 });
-  const sign = cm > 0 ? '+' : '';
-  const text = cm === 0 ? '' : `LACQUER LANE ${sign}${cm}cm curl`;
+  // The ±Ncm curl badge is gone. The gold-seam rule line is the player-facing read.
+  const text = '';
   return { cm, cross, text, withPath, barePath };
 }
 

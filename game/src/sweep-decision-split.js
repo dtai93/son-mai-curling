@@ -1,5 +1,6 @@
 /** NO SWEEP vs SWEEP HARD: two real stepWorld rollouts of the same stone */
 import { releaseVelocity, stepWorld } from './physics-sim.js';
+import { goldSeamsForState } from './gold-seam-lanes.js';
 
 import { scoreEnd } from './rules/end-scoring-hammer.js';
 import { SHEET, TEAMS } from './config.js';
@@ -27,6 +28,12 @@ function activeStone(state, given) {
     },
   };
 }
+function liveGoldSeams(state) {
+  if (!state || state.shotName) return Array.isArray(state && state.goldSeams) ? state.goldSeams : null;
+  if (Array.isArray(state.goldSeams)) return state.goldSeams;
+  return goldSeamsForState(state);
+}
+
 function cloneForRollout(state, active, aimed) {
   const stones = (state.stones || []).map((s) => (
     s.ability ? { ...s, ability: { ...s.ability } } : { ...s }));
@@ -50,6 +57,7 @@ function cloneForRollout(state, active, aimed) {
     iceWear: state.iceWear ? { ...state.iceWear, cells: state.iceWear.cells.slice() } : null,
     lanes: (state.lanes || []).map((l) => (
       { ...l, points: (l.points || []).map((p) => ({ ...p })) })),
+    goldSeams: liveGoldSeams(state),
     particles: [], impacts: [], trails: [], activeTrail: null, forecastOnly: true,
     rng: () => 0.5,
   };
@@ -108,6 +116,7 @@ export function computeSweepDecisionSplit(state, activeStoneOrAim) {
     state.totals && state.totals.hong, state.totals && state.totals.bach,
     state.stones.map((s) => `${s.id}:${q(s.x, 50)},${q(s.y, 50)},${s.alive ? 1 : 0}`).join(';'),
     (state.lanes || []).length,
+    Array.isArray(state.goldSeams) ? state.goldSeams.length : 0,
     state.lanes && state.lanes.knotCurl,
     (state.lanes || []).map((lane) => (lane && lane.kickRad) || 0).join(','),
   ].join('|');

@@ -77,6 +77,8 @@ export function simulateLandingForecast(state, options = {}) {
       stonesThrown: state && state.stonesThrown,
       inlayTiles,
       iceWear: state && state.iceWear, // FIX6 PART3 wear grid (read-only)
+      goldSeams: state && state.goldSeams,
+      state,
     });
     const stop = path[path.length - 1] || { x: SHEET.hackX, y: 0 };
     const sample = { x: stop.x, y: stop.y };
