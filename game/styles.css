@@ -91,7 +91,7 @@ h1 {
 }
 #stage > #rest-forecast:empty { display: none; }
 
-/* One broadcast strip: chips, telemetry, win bar, Khói. Same box on shots 1–3. */
+/* One broadcast strip: chips, Khói read, content summary. Same box on shots 1-3. */
 #stage > #tactical-rail {
   box-sizing: border-box;
   display: flex;
@@ -116,10 +116,19 @@ h1 {
 #tactical-rail .rail-calls { grid-template-columns: repeat(5, minmax(0, 1fr)); flex: 1 1 auto; }
 #tactical-rail .rail-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(180px, 0.7fr) minmax(0, 1.05fr);
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
   min-height: 32px;
+}
+#tactical-rail .rail-content {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #FFF8EC;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-align: right;
 }
 #tactical-rail .rail-chip,
 #tactical-rail .rail-cell {

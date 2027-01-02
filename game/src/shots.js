@@ -1,5 +1,6 @@
 import { activeCall, callOdds, callById, rivalCallPhrase, shotLogFromRest, simulateLandingForecast, simulatePlanOutcomes } from './landing-forecast-monte-carlo.js';
-import { measureIceTelemetry, predictShotTrajectory, releaseVelocity, stepWorld, stepStoneMotion } from './physics-sim.js';
+import { measureIceTelemetry, predictShotTrajectory, releaseVelocity, simulateSweepOutcomes, stepWorld, stepStoneMotion } from './physics-sim.js';
+import { callShotForStone, ensureEndPlan } from './called-shot-plan.js';
 import { SHEET } from './config.js';
 import { seedFrom, mulberry32 } from './random.js';
 import { SANS, labelWidth, roundRect, text, noteBox } from './theme.js';
@@ -452,8 +453,72 @@ export function buildShotScene(name, seed) {
   else if (scene === 'replay') buildTakeout(state);
   else buildSummary(state);
   state.frozen = true;
+  // Set shotName before staging so sweep sims price the staged house
+  // (no live gold seams), exactly as the renderer split does.
   state.shotName = scene;
+  if (scene === 'cup') {
+    // Cup stays free of END PLAN and sweep outcome tags.
+    state.endPlan = null;
+    state.calledShot = null;
+    state.sweepOutcomes = null;
+    state.sweepOutcomeWorld = null;
+    state.sweepOutcomeScreen = null;
+  } else {
+    stageEndPlan(state, scene);
+    if (scene === 'cover') stageCoverSweepOutcomes(state);
+  }
   return state;
+}
+
+/** FIX8 item 2: END PLAN checklist on shots 1-3 (cover/aim/replay).
+ * Step 1 already hit, the staged call is the active step, step 3 is
+ * still pending for the other team. Built through the real
+ * ensureEndPlan/callShotForStone so drawEndPlan renders it top-left
+ * under the rule bar; cup never reaches here. */
+function stageEndPlan(state, scene) {
+  ensureEndPlan(state);
+  const plan = state.endPlan;
+  if (!plan || !Array.isArray(plan.steps) || plan.steps.length < 3) return;
+  plan.steps[0].status = 'hit';
+  plan.steps[0].resultText = '\u2713';
+  plan.activeIndex = 1;
+  const callType = scene === 'replay' ? 'take-out' : 'draw';
+  callShotForStone(state, state.thrower, callType, {
+    stoneIndex: state.stonesThrown || 0,
+  });
+  plan.steps[2].team = state.thrower === 'hong' ? 'bach' : 'hong';
+  plan.steps[2].status = 'pending';
+  plan.steps[2].resultText = '';
+}
+
+/** FIX8 item 2: cover Sweep/No-Sweep tags from real simulation.
+ * simulateSweepOutcomes prices the full release; the tag endpoints
+ * and wording come from computeSweepDecisionSplit on the moving
+ * delivery stone (the cover decision: sweep Bạch lies 1, no sweep
+ * Hồng lies 1). The renderer nulls sweepOutcomeScreen on shots, so
+ * the world rests ride in sweepOutcomeWorld for the HUD to place. */
+function stageCoverSweepOutcomes(state) {
+  try {
+    state.sweepOutcomes = simulateSweepOutcomes(state, {
+      aimY: state.aimY, weight: state.weight, spin: state.spin,
+      team: state.thrower,
+    });
+  } catch (err) { state.sweepOutcomes = null; }
+  let split = null;
+  try {
+    split = computeSweepDecisionSplit(state, null);
+  } catch (err) { split = null; }
+  if (!split) { state.sweepOutcomeWorld = null; return; }
+  state.sweepDecision = split;
+  const tag = (prefix, outcome) => {
+    if (!outcome || !outcome.team || !outcome.points) return `${prefix}: BLANK`;
+    const name = outcome.team === 'hong' ? 'H\u1ed2NG' : 'B\u1ea0CH';
+    return `${prefix}: ${name} LIES ${outcome.points}`;
+  };
+  state.sweepOutcomeWorld = {
+    swept: { rest: split.sweptOutcome.rest, tag: tag('SWEEP HARD', split.sweptOutcome) },
+    unswept: { rest: split.unsweptOutcome.rest, tag: tag('NO SWEEP', split.unsweptOutcome) },
+  };
 }
 
 function buildAim(state) {

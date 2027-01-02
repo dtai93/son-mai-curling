@@ -3037,8 +3037,44 @@ function drawEndMeasure(g, state, result) {
 }
 
 function drawSweepOutcomeTags(g, state, opts, result) {
-  const screen = state && state.sweepOutcomeScreen;
-  if (!g || !screen || state.shotName) return;
+  if (!g || !state) return;
+  // FIX8 item 2: tags render live and on the cover shot; aim/replay/cup
+  // stay clear. The renderer only publishes sweepOutcomeScreen live
+  // (it nulls it on shots), so on cover the anchors are derived here
+  // from the real simulated rests shots.js staged in
+  // sweepOutcomeWorld (computeSweepDecisionSplit on the moving stone,
+  // backed by simulateSweepOutcomes), mapped through the house bbox
+  // the renderer passes in avoidRects[0].
+  const isCover = state.shotName === 'cover';
+  if (state.shotName && !isCover) return;
+  let screen = state.sweepOutcomeScreen;
+  if (isCover && (!screen || !screen.swept || !screen.unswept)) {
+    const world = state.sweepOutcomeWorld
+      || (state.sweepOutcomes && {
+        swept: { rest: state.sweepOutcomes.swept && state.sweepOutcomes.swept.restPos,
+          tag: state.sweepOutcomes.swept && state.sweepOutcomes.swept.tag },
+        unswept: { rest: state.sweepOutcomes.unswept && state.sweepOutcomes.unswept.restPos,
+          tag: state.sweepOutcomes.unswept && state.sweepOutcomes.unswept.tag },
+      });
+    if (!world || !world.swept || !world.unswept) return;
+    const house = (Array.isArray(opts && opts.avoidRects) && opts.avoidRects[0])
+      || { x: 760, y: 180, w: 300, h: 220 };
+    const anchorOf = (rest) => {
+      if (!rest || !Number.isFinite(rest.x)) return null;
+      return {
+        x: house.x + house.w / 2 + ((rest.y || 0) / SHEET.houseR) * (house.w / 2),
+        y: house.y + house.h / 2 - ((rest.x - SHEET.teeX) / SHEET.houseR) * (house.h / 2),
+      };
+    };
+    screen = {
+      swept: anchorOf(world.swept.rest),
+      unswept: anchorOf(world.unswept.rest),
+      sweptTag: world.swept.tag,
+      unsweptTag: world.unswept.tag,
+    };
+    if (!screen.swept || !screen.unswept) return;
+  }
+  if (!screen) return;
   const avoid = []
     .concat(CLUB_BOARD_RECT)
     .concat({
@@ -3050,7 +3086,12 @@ function drawSweepOutcomeTags(g, state, opts, result) {
     .concat(endPlanOrigin(state))
     .concat(measureViewActive(state) ? [END_MEASURE_RECT] : [])
     .concat(HUD_LAYOUT.pip)
-    .concat(Array.isArray(opts && opts.avoidRects) ? opts.avoidRects : []);
+    .concat(isCover ? [TACTICAL_RAIL_RECT, { x: 12, y: 736, w: 520, h: 52 }] : [])
+    // Cover: avoidRects[0] is the whole house bbox (the anchor mapping
+    // frame); tags may sit over the rings, just never over stones,
+    // people, knots, scoreboard, END PLAN or the house cam.
+    .concat(Array.isArray(opts && opts.avoidRects)
+      ? (isCover ? opts.avoidRects.slice(1) : opts.avoidRects) : []);
   const placed = [];
   const drawOne = (anchor, label, border) => {
     if (!anchor || !label || anchor.behind) return;
@@ -3059,7 +3100,10 @@ function drawSweepOutcomeTags(g, state, opts, result) {
     const w = Math.ceil(textW) + 20;
     const h = 36;
     const candidates = [
-      [14, -h - 6], [14, 8], [-w - 14, -h - 6], [-w - 14, 8], [14, -h - 46], [-w - 14, 44],
+      [14, -h - 6], [14, 8], [-w - 14, -h - 6], [-w - 14, 8],
+      [-w / 2, 56], [-w / 2, -h - 64], [14, -h - 46], [-w - 14, 44],
+      [14, -h - 90], [-w - 14, 88], [14, 132], [-w - 14, -h - 134],
+      [-w / 2, -h - 150], [-w / 2, 176],
     ].map(([dx, dy]) => ({
       x: clamp(anchor.x + dx, 4, HUD_LAYOUT.frame.w - w - 4),
       y: clamp(anchor.y + dy, 4, HUD_LAYOUT.frame.h - h - 4),

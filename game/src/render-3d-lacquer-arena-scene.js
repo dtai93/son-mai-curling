@@ -2,11 +2,11 @@ import * as THREE from '../vendor/three.module.min.js';
 import { SHEET, PALETTE } from './config.js';
 import { HOUSE_PIP_RECT, HOUSE_CAM_HALF_HEIGHT_M, HOUSE_CAM_HALF_WIDTH_M, BUTTON, PLAN_ARROW_COLOURS, houseCamPlans, houseCamThrower, setHouseCamPlans, measureStoneCm, measureHouseStones, measureEndLines, nearestTwoStones, measureLabel, houseMeasureSummary, housePipPxPerMetre, projectHousePip, housePipStoneRadiusPx } from './camera/house-cam.js';
 import { findLacquerKnots, inlayTilesForState, INLAY_LEGEND } from './lacquer-lanes-remember-every-path.js';
-import { goldSeamsForState, generateGoldSeams, GOLD_SEAM_RULE } from './gold-seam-lanes.js';
+import { goldSeamsForState, generateGoldSeams } from './gold-seam-lanes.js';
 import { mulberry32 } from './random.js';
 import { BURNISHED_MM, ICE_WEAR_BOUNDS, ICE_WEAR_COLS, ICE_WEAR_ROWS } from './ice-wear-end-evolution.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
-import { predictShotTrajectory, bendPathByLanes, broadcastTelemetry, formatTacticalRail, laneCurlDelta, simulateSweepOutcomes } from './physics-sim.js';
+import { predictShotTrajectory, bendPathByLanes, laneCurlDelta, simulateSweepOutcomes } from './physics-sim.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { computeSweepDecisionSplit, sweepDecisionLabel } from './sweep-decision-split.js';
 import { caliperMeasure, drawHud3D, coveredArea, buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT, SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle, calledShotButtonRects, measureViewActive } from './hud-3d-clean-scoreboard-call-card-hints.js';
@@ -22,6 +22,7 @@ import * as khoi from './khoi-ai-reads-your-habits.js';
 import { endPlanFromPlanner } from './khoi-ai-reads-your-habits.js';
 import * as landingForecast from './landing-forecast-monte-carlo.js';
 import { khoiReadLine, shotCallPercents } from './ai/khoi-shot-planner.js';
+import { formatContentStrip } from './tet-cup.js';
 
 /** Code-drawn slim curler body: head H = 0.42 x stone diameter, */
 
@@ -4712,7 +4713,15 @@ function applyPose(figure, pose, phaseAngle, broomStyleId) {
     const shoulder = shoulders[side];
     const elbow = spec.elbow || shoulder.clone().add(spec.hand).multiplyScalar(0.5)
       .add(v(-0.04, -0.1, side === 'left' ? 0.09 : -0.09));
-    setSegment(arm.upper, shoulder, elbow);
+    // Cup celebration: anchor the upper arm inside the torso shoulder-pad
+    // sphere (torso-local y 0.40, z +/-0.125) instead of the wider skeleton
+    // shoulder line (z +/-0.19), so raised arms have no floating gap.
+    const cupPose = pose === 'celebrating' || pose === 'lifting-left' || pose === 'lifting-right';
+    const armAnchor = cupPose
+      ? skel.hip.clone().addScaledVector(torsoDir, 0.40)
+        .addScaledVector(shoulderAxis, side === 'left' ? 0.125 : -0.125)
+      : shoulder;
+    setSegment(arm.upper, armAnchor, elbow);
     setSegment(arm.fore, elbow, spec.hand);
     if (arm.elbowPad) arm.elbowPad.position.copy(elbow);
     // Gold cuff just behind the wrist, hand sphere on the grip point.
@@ -7377,6 +7386,13 @@ function refreshClubHud(state) {
     }
   }
   widgets.scoreboard.update(state);
+  const goldRule = typeof document !== 'undefined' && document.querySelector
+    ? document.querySelector('[data-rule="gold-seam"]') : null;
+  if (goldRule) {
+    const hideGoldRule = state.shotName === 'cup';
+    goldRule.hidden = hideGoldRule;
+    goldRule.style.display = hideGoldRule ? 'none' : '';
+  }
   const aiming = state.phase === 'aim' || state.shotName === 'aim';
   const detail = !!state.hudDetail;
   const split = state.sweepDecision;
@@ -7418,7 +7434,7 @@ function refreshClubHud(state) {
     widgets.planRibbon.element.dataset.steps = card.split('\n').length;
   }
   setWidgetHidden(widgets.planRibbon && widgets.planRibbon.element, !showCard);
-  refreshTacticalRail(state, widgets, showMeter);
+  refreshTacticalRail(state, widgets);
   refreshLacquerTag(state);
   const rest = document.getElementById('rest-forecast');
   if (rest) {
@@ -7429,8 +7445,8 @@ function refreshClubHud(state) {
   }
 }
 
-/** Broadcast strip for shots 1–3. Every figure is a live sim or planner read. */
-function refreshTacticalRail(state, widgets, showMeter) {
+/** Broadcast strip for shots 1-3: shot calls, Khoi read, content summary. */
+function refreshTacticalRail(state, widgets) {
   const rail = widgets && widgets.tacticalRail;
   if (!rail) return;
   const shot = state.shotName;
@@ -7441,53 +7457,22 @@ function refreshTacticalRail(state, widgets, showMeter) {
     return;
   }
   const calls = shotCallPercents(state);
-  const tele = broadcastTelemetry(state, state.sweepDecision);
-  let buttonCm = tele.buttonCm;
-  if (showMeter && widgets.weightMeter && Number.isFinite(widgets.weightMeter.stopCm)) {
-    buttonCm = widgets.weightMeter.stopCm;
-  }
-  const odds = landingForecast.computeWinBlankSteal(state, 0);
-  const hong = odds.hammer === 'hong' ? odds.winPct : odds.stealPct;
-  const bach = odds.hammer === 'bach' ? odds.winPct : odds.stealPct;
-  const winTeam = hong >= bach ? 'Hồng' : 'Bạch';
-  const winPct = hong >= bach ? hong : bach;
   const read = khoiReadLine(state);
-  const formatted = formatTacticalRail({
-    calls: calls.calls,
-    speed: tele.speed,
-    hog: tele.hog,
-    curlCm: tele.curlCm,
-    sweepDeltaCm: tele.sweepDeltaCm,
-    buttonCm,
-    winPct,
-    winTeam,
-    read,
-  });
+  const contentStrip = formatContentStrip(state);
+  const callText = calls.calls.map((c) => `${c.label} ${c.pct}%`).join(' · ');
   const model = {
     calls: calls.calls,
     selected: calls.selected,
-    winPct,
-    winTeam,
     read,
-    text: formatted.text,
-    bits: formatted,
+    contentStrip,
+    text: [callText, read, contentStrip].filter(Boolean).join(' · '),
+    bits: { contentStrip },
     sources: {
       calls: 'shotCallPercents',
-      speed: 'broadcastTelemetry/releaseVelocity',
-      hog: 'measureIceTelemetry',
-      curlCm: 'measureIceTelemetry',
-      sweepDeltaCm: 'computeSweepDecisionSplit',
-      buttonCm: showMeter ? 'sampleRest' : 'computeSweepDecisionSplit',
-      winPct: 'computeWinBlankSteal',
       read: 'analyzePlayerHabits',
+      contentStrip: 'formatContentStrip',
     },
     numbers: {
-      speed: Math.round(tele.speed * 100) / 100,
-      hog: Math.round(tele.hog * 100) / 100,
-      curlCm: tele.curlCm,
-      sweepDeltaCm: tele.sweepDeltaCm,
-      buttonCm,
-      winPct,
       calls: calls.calls.map((c) => ({ id: c.id, pct: c.pct })),
     },
   };
@@ -7944,8 +7929,6 @@ function buildIceWeather3D(report, seed) {
   return { group, info: { hallId: report.hallId, gloss: report.gloss, frost: report.frost, sparkles, sheenStreaks } };
 }
 
-const GOLD_SEAM_Y = 0.0032;
-
 function ensureGoldSeamGroup(ctx) {
   if (ctx.goldSeams) return ctx.goldSeams;
   const group = new THREE.Group();
@@ -7985,7 +7968,7 @@ function clearMeshChildren(group) {
   }
 }
 
-/** Inlaid gold veins on the ice: dark lacquer edge, metallic gold, bright core. */
+/** Slender translucent gold lacquer veins inlaid in the ice. */
 function updateGoldSeams3D(group, state) {
   if (!group) return;
   // Staged shots draw the veins without writing them onto state, so a
@@ -7996,61 +7979,37 @@ function updateGoldSeams3D(group, state) {
       ? generateGoldSeams(state.seed != null ? state.seed : 1, state.hallId || 'cuu-long')
       : goldSeamsForState(state)
   ).filter((seam) => seam && seam.points && seam.points.length >= 2);
-  const sig = seamSignature(seams);
+  const sig = 'slender-translucent-v1|' + seamSignature(seams);
   if (group.userData.signature === sig) return;
   clearMeshChildren(group);
-  const full = GOLD_SEAM_RULE.halfWidthM * 2;
+  // Visual width only; physics GOLD_SEAM_RULE.halfWidthM stays untouched.
+  const layers = [
+    { suffix: '-aura', halfW: 0.11, color: 0xF5C542, opacity: 0.24, y: 0.0022, renderOrder: 2 },
+    { suffix: '-trim', halfW: 0.044, color: 0x8A5A0A, opacity: 0.45, y: 0.0024, renderOrder: 3 },
+    { suffix: '', halfW: 0.032, color: 0xFFD54F, opacity: 0.88, y: 0.0026, renderOrder: 4 },
+  ];
   for (let index = 0; index < seams.length; index++) {
     const seam = seams[index];
-    const trim = new THREE.Mesh(
-      ribbonGeometry(seam.points, full),
-      new THREE.MeshBasicMaterial({
-        color: '#4A2C0A',
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    trim.name = `gold-seam-trim-${seam.id || index}`;
-    trim.position.y = GOLD_SEAM_Y - 0.00015;
-    trim.renderOrder = 2;
-    group.add(trim);
-
-    const body = new THREE.Mesh(
-      ribbonGeometry(seam.points, full * 0.72),
-      new THREE.MeshStandardMaterial({
-        color: '#F5C542',
-        emissive: '#FFE066',
-        emissiveIntensity: 0.55,
-        metalness: 0.72,
-        roughness: 0.28,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
-    body.name = `gold-seam-${seam.id || index}`;
-    body.position.y = GOLD_SEAM_Y;
-    body.renderOrder = 3;
-    group.add(body);
-
-    const core = new THREE.Mesh(
-      ribbonGeometry(seam.points, full * 0.22),
-      new THREE.MeshBasicMaterial({
-        color: '#FFE066',
-        toneMapped: false,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-        polygonOffsetUnits: -3,
-      }),
-    );
-    core.name = `gold-seam-core-${seam.id || index}`;
-    core.position.y = GOLD_SEAM_Y + 0.00018;
-    core.renderOrder = 4;
-    group.add(core);
+    for (let li = 0; li < layers.length; li++) {
+      const layer = layers[li];
+      const vein = new THREE.Mesh(
+        ribbonGeometry(seam.points, layer.halfW * 2),
+        new THREE.MeshBasicMaterial({
+          color: layer.color,
+          transparent: true,
+          opacity: layer.opacity,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -(li + 1),
+          polygonOffsetUnits: -(li + 1),
+        }),
+      );
+      vein.name = `gold-seam${layer.suffix}-${seam.id || index}`;
+      vein.position.y = layer.y;
+      vein.renderOrder = layer.renderOrder;
+      group.add(vein);
+    }
   }
   group.userData.signature = sig;
   group.userData.count = seams.length;

@@ -13,24 +13,12 @@ export function createTacticalRail(root) {
   calls.className = 'rail-calls';
   const facts = document.createElement('div');
   facts.className = 'rail-facts';
-  const tele = document.createElement('div');
-  tele.className = 'rail-tele';
-  const win = document.createElement('div');
-  win.className = 'rail-win';
-  const winText = document.createElement('div');
-  winText.className = 'rail-win-text';
-  const track = document.createElement('div');
-  track.className = 'rail-win-track';
-  const fill = document.createElement('div');
-  fill.className = 'rail-win-fill';
-  track.appendChild(fill);
-  win.appendChild(winText);
-  win.appendChild(track);
   const read = document.createElement('div');
   read.className = 'rail-read';
-  facts.appendChild(tele);
-  facts.appendChild(win);
+  const content = document.createElement('div');
+  content.className = 'rail-content';
   facts.appendChild(read);
+  facts.appendChild(content);
   rail.appendChild(calls);
   rail.appendChild(facts);
 
@@ -50,29 +38,18 @@ export function createTacticalRail(root) {
         chip.textContent = `${call.label} ${call.pct}%`;
         calls.appendChild(chip);
       }
-      const bits = m.bits || {};
-      tele.textContent = '';
-      const cells = [
-        ['speed', bits.speed || ''],
-        ['split', bits.hog || ''],
-        ['curl', bits.curl || ''],
-        ['sweep', bits.delta || ''],
-        ['button', bits.button || ''],
-      ];
-      for (let i = 0; i < cells.length; i++) {
-        const cell = document.createElement('div');
-        cell.className = 'rail-cell';
-        cell.dataset.kind = cells[i][0];
-        cell.textContent = cells[i][1];
-        tele.appendChild(cell);
-      }
-      winText.textContent = bits.win || '';
-      const pct = Math.max(0, Math.min(100, Math.round(m.winPct || 0)));
-      fill.style.width = `${pct}%`;
       read.textContent = m.read || '';
-      api.text = m.text || '';
+      read.hidden = !read.textContent;
+      content.textContent = contentStripFrom(m);
+      content.hidden = !content.textContent;
+      const visible = [];
+      for (let i = 0; i < list.length; i++) {
+        visible.push(`${list[i].label} ${list[i].pct}%`);
+      }
+      if (read.textContent) visible.push(read.textContent);
+      if (content.textContent) visible.push(content.textContent);
+      api.text = visible.join(' · ');
       rail.dataset.text = api.text;
-      rail.dataset.win = String(pct);
       return api;
     },
     setHidden(hidden) {
@@ -80,6 +57,24 @@ export function createTacticalRail(root) {
     },
   };
   return api;
+}
+
+/** Truthful content summary only (formatContentStrip); never telemetry text. */
+function contentStripFrom(model) {
+  const bits = model.bits || {};
+  const candidates = [
+    model.contentStrip, model.content, model.strip, model.summaryStrip,
+    bits.contentStrip, bits.content, bits.strip,
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (typeof candidates[i] === 'string' && candidates[i].trim()) {
+      return candidates[i].trim();
+    }
+  }
+  const text = typeof model.text === 'string' ? model.text.trim() : '';
+  const isContentStrip = /SKIPS|HALLS|PUZZLES/i.test(text);
+  const hasTelemetry = /m\/s|curl\s*\d|btn\s*\d|Δ\s*\d|\d+(?:\.\d+)?s\b/i.test(text);
+  return isContentStrip && !hasTelemetry ? text : '';
 }
 
 export function createEndPlanRibbon(root) {

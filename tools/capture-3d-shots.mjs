@@ -265,8 +265,8 @@ function validateLayout(shot, layout) {
   if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip measures');
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
   const uiNames = ui.map((rect) => rect.name);
-  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter', 'tactical-rail', 'lacquer-tag']);
-  if (ui.length > 7) bad(`ui count ${ui.length}`);
+  const allowed = new Set(['scoreboard', 'house-cam-pip', 'decision-card', 'weight-meter', 'tactical-rail', 'lacquer-tag', 'end-plan', 'sweep-outcome', 'nosweep-outcome']);
+  if (ui.length > 9) bad(`ui count ${ui.length}`);
   for (const name of uiNames) if (!allowed.has(name)) bad(`ui ${name}`);
   for (const name of ['scoreboard', 'house-cam-pip', 'decision-card']) {
     if (!uiNames.includes(name)) bad(`ui ${name}`);
@@ -275,15 +275,23 @@ function validateLayout(shot, layout) {
   if (shot !== 'aim' && uiNames.includes('weight-meter')) bad('weight meter off aim');
   if (shot === 'cup' && uiNames.includes('tactical-rail')) bad('rail on cup');
   if (shot !== 'cup' && !uiNames.includes('tactical-rail')) bad('ui tactical-rail');
+  // FIX8 stage1-fix1: END PLAN on shots 1-3 only; 24px sweep tags on cover.
+  if (shot !== 'cup' && !uiNames.includes('end-plan')) bad('ui end-plan');
+  if (shot === 'cup' && uiNames.includes('end-plan')) bad('end-plan on cup');
+  if (shot === 'cover' && (!uiNames.includes('sweep-outcome') || !uiNames.includes('nosweep-outcome'))) bad('ui sweep outcome tags');
+  if (shot === 'cup' && (uiNames.includes('sweep-outcome') || uiNames.includes('nosweep-outcome'))) bad('sweep tags on cup');
   const cardRect = ui.find((rect) => rect.name === 'decision-card');
   if (cardRect && (cardRect.w > 560 || cardRect.h > 70)) bad(`decision card ${cardRect.w}x${cardRect.h}`);
   const text = String(layout.decisionCard || '');
   const railText = layout.tacticalRail && layout.tacticalRail.text ? layout.tacticalRail.text : '';
   if (shot !== 'cup' && !railText) bad('tactical rail text');
-  const cardWords = text.split(/\s+/).filter(Boolean).length
-    + (shot === 'aim' ? String((layout.weightZone || {}).label || '').split(/\s+/).filter(Boolean).length : 0)
-    + railText.split(/\s+/).filter(Boolean).length
-    + String(layout.lacquerTag || '').split(/\s+/).filter(Boolean).length;
+  if (/m\/s|curl\d+cm|btn\d+cm/.test(railText)) bad(`telemetry in rail ${railText}`);
+  // Count real words only: '·' separators in the content strip are not words.
+  const wordCount = (value) => String(value || '').split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+  const cardWords = wordCount(text)
+    + (shot === 'aim' ? wordCount((layout.weightZone || {}).label) : 0)
+    + wordCount(railText)
+    + wordCount(layout.lacquerTag);
   if (cardWords > 45) bad(`words outside scoreboard ${cardWords}`);
   if (shot === 'cover') {
     const lines = text.split('\n');
