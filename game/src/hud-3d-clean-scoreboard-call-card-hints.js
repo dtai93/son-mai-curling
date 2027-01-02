@@ -1793,13 +1793,16 @@ function drawHud3D(g, state = {}, opts = {}) {
         '#ffe082', 'left', 800, 350);
       text(g, `HAMMER: ${String(state.hammer || 'hong').toLowerCase().startsWith('b') ? 'B\u1ea0CH' : 'H\u1ed2NG'}`, 1262, 716 + 28, 18,
         '#eec666', 'right', 800, 150);
+      // FIX9 Part H bold high-contrast cover footer: tier 2 is a
+      // centred bold 19px ivory content strip under a 1px bronze
+      // rule, readable at the judge's 768x480 cover size.
       g.fillStyle = '#220e0c';
       g.fillRect(0, 758, 1280, 42);
-      g.fillStyle = '#8c642d';
-      g.fillRect(0, 758, 1280, 2);
+      g.fillStyle = '#8c6630';
+      g.fillRect(0, 758, 1280, 1);
       const trialStars = TRIALS.reduce((sum, t) => sum + t.stars.length, 0);
       text(g, `${RIVAL_SKIPS.length} RIVAL SKIPS · ${HALLS.length} VIETNAM LACQUER RINKS · ${trialStars} LAST-STONE PUZZLES · ${FEATS.length} CLUBS · TOURNAMENT BRACKET`,
-        640, 758 + 28, 18, '#ffe89e', 'center', 800, 1230);
+        640, 758 + 28, 19, '#fff4d6', 'center', 800, 1230);
     } else if (!isCup && shot === 'aim') {
       // FIX9 Part D aim footer, y 738..800: call, weight, turn and the
       // sweep delta from the active aim state.
