@@ -155,6 +155,17 @@ export function buildGhostStone3D(point, opts = {}) {
   rim.rotation.x = -Math.PI / 2;
   rim.position.set(pt.x, 0.024, pt.y);
   rim.renderOrder = 10;
+  const restRing = new THREE.Mesh(
+    new THREE.RingGeometry(r * 1.15, r * 1.42, 40),
+    new THREE.MeshBasicMaterial({
+      color: '#C4A15A', transparent: true, opacity: 0.95,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  restRing.name = 'ghost-rest-ring';
+  restRing.rotation.x = -Math.PI / 2;
+  restRing.position.set(pt.x, 0.028, pt.y);
+  restRing.renderOrder = 10;
   const handle = new THREE.Mesh(
     new THREE.PlaneGeometry(r * 1.15, r * 0.24),
     new THREE.MeshBasicMaterial({
@@ -166,7 +177,7 @@ export function buildGhostStone3D(point, opts = {}) {
   handle.rotation.x = -Math.PI / 2;
   handle.position.set(pt.x, 0.026, pt.y);
   handle.renderOrder = 10;
-  group.add(disc, rim, handle);
+  group.add(disc, rim, restRing, handle);
   return group;
 }
 

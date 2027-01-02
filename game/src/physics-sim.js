@@ -7,6 +7,7 @@ import { bindCurlIce, computeCurlAcceleration, releaseVelocity, stepStoneMotion 
 import { iceReportFor } from './ice-report-hall-weather.js';
 import { iceWearBiasAt, stampIceWear } from './ice-wear-end-evolution.js';
 import { goldSeamsForState, sampleGoldSeam } from './gold-seam-lanes.js';
+import { scoreEnd } from './rules/end-scoring-hammer.js';
 
 /** Stone motion core: pebble drag, curl that blooms as the rock */
 
@@ -625,3 +626,179 @@ function ageEffects(state, dt) {
 }
 
 registerEffectsHandler(ageEffects);
+
+/** Full-delivery sweep pair. Same integrator, same seams, sweep 1 versus sweep 0. */
+export const SWEEP_OUTCOME_DT = 1 / 40;
+const SWEEP_OUTCOME_STEPS = 1800;
+const sweepOutcomeCache = new Map();
+
+function seamsForSweep(state, params) {
+  if (params && Array.isArray(params.goldSeams)) return params.goldSeams;
+  if (state && Array.isArray(state.goldSeams)) return state.goldSeams;
+  if (!state || state.shotName || state.forecastOnly) return null;
+  return goldSeamsForState(state);
+}
+
+function sweepRelease(state, params) {
+  const aimY = params && params.aimY != null ? params.aimY : (state && state.aimY != null ? state.aimY : 0);
+  const weight = params && params.weight != null ? params.weight : (state && state.weight != null ? state.weight : 0.39);
+  const spin = params && params.spin != null ? params.spin : (state && state.spin != null ? state.spin : 1);
+  const team = (params && params.team) || (state && state.thrower) || 'hong';
+  if (params && params.vx != null) {
+    return {
+      team,
+      x: params.x != null ? params.x : SHEET.hackX,
+      y: params.y != null ? params.y : 0,
+      vx: params.vx,
+      vy: params.vy || 0,
+      spin,
+    };
+  }
+  const vel = releaseVelocity(SHEET.hackX, 0, aimY, weight, spin);
+  return { team, x: SHEET.hackX, y: 0, vx: vel.vx, vy: vel.vy, spin };
+}
+
+function sweepCacheKey(state, params) {
+  const release = sweepRelease(state, params);
+  const movingId = state && state.delivery && state.delivery.moving ? state.delivery.id : null;
+  const stones = ((state && state.stones) || []).filter((stone) => stone && stone.id !== movingId);
+  const stoneSig = stones.map((stone) => (
+    `${stone.id}:${stone.team}:${stone.alive === false ? 0 : 1}:${Math.round((stone.x || 0) * 50)}:${Math.round((stone.y || 0) * 50)}`
+  )).join(',');
+  const seams = seamsForSweep(state, params);
+  const seamSig = (seams || []).map((seam) => {
+    const point = seam && seam.points && seam.points[0];
+    return point ? Math.round(point.y * 20) : 0;
+  }).join(',');
+  return [
+    release.team,
+    Math.round(release.x * 50), Math.round(release.y * 50),
+    Math.round(release.vx * 100), Math.round(release.vy * 100),
+    release.spin >= 0 ? 1 : -1,
+    state && state.hallId, state && state.end, state && state.seed,
+    seamSig, stoneSig,
+  ].join('|');
+}
+
+/** Lightweight clone ready for stepWorld. sweepAmount is 1 (full sweep) or 0. */
+export function buildSweepSim(state, shotParams, sweepAmount) {
+  const source = state || {};
+  const params = shotParams || {};
+  const release = sweepRelease(source, params);
+  const movingId = source.delivery && source.delivery.moving ? source.delivery.id : null;
+  const stones = (source.stones || []).filter((stone) => stone && stone.id !== movingId).map((stone) => ({
+    ...stone,
+    moving: false,
+    vx: 0,
+    vy: 0,
+  }));
+  const delivery = {
+    id: 'sweep-sim',
+    team: release.team,
+    x: release.x,
+    y: release.y,
+    vx: release.vx,
+    vy: release.vy,
+    spin: release.spin,
+    handle: release.spin >= 0 ? -0.7 : 0.7,
+    r: SHEET.stoneR,
+    alive: true,
+    moving: true,
+    crossedHog: false,
+    out: null,
+  };
+  stones.push(delivery);
+  const swept = sweepAmount >= 1;
+  return {
+    stones,
+    delivery,
+    phase: 'slide',
+    sweeping: swept,
+    sweepHeat: swept ? 1 : 0,
+    sweepPower: 1,
+    fastSim: true,
+    forecastOnly: true,
+    goldSeams: seamsForSweep(source, params),
+    hallId: source.hallId,
+    hall: source.hall,
+    end: source.end || 1,
+    stonesThrown: source.stonesThrown || 0,
+    seed: source.seed,
+    inlaySeed: source.inlaySeed,
+    inlayWear: source.inlayWear,
+    wear: source.wear,
+    iceWear: source.iceWear && source.iceWear.cells
+      ? { ...source.iceWear, cells: source.iceWear.cells.slice() }
+      : null,
+    lanes: (source.lanes || []).map((lane) => (
+      { ...lane, points: (lane.points || []).map((point) => ({ ...point })) }
+    )),
+    broomStyleId: source.broomStyleId,
+    broomStyle: source.broomStyle,
+    broom: source.broom,
+    particles: [],
+    impacts: [],
+    trails: [],
+    activeTrail: null,
+    rng: () => 0.5,
+  };
+}
+
+function runSweepSim(sim) {
+  const path = [{ x: sim.delivery.x, y: sim.delivery.y }];
+  for (let i = 0; i < SWEEP_OUTCOME_STEPS; i++) {
+    stepWorld(sim, SWEEP_OUTCOME_DT);
+    if (i % 2 === 0) path.push({ x: sim.delivery.x, y: sim.delivery.y });
+    if (!sim.stones.some((stone) => stone.alive && stone.moving)) break;
+  }
+  const rest = { x: sim.delivery.x, y: sim.delivery.y };
+  const last = path[path.length - 1];
+  if (last.x !== rest.x || last.y !== rest.y) path.push({ ...rest });
+  return { path, rest, stones: sim.stones };
+}
+
+function sweepTag(prefix, team, scored) {
+  const points = scored && scored.points ? scored.points : 0;
+  const winner = scored && scored.team;
+  if (!winner || !points) return `${prefix}: BLANK`;
+  if (winner === team) return `${prefix}: SCORE ${points}`;
+  return `${prefix}: RIVAL ${points}`;
+}
+
+function packSweepRun(prefix, team, run, scored) {
+  return {
+    points: scored && scored.points ? scored.points : 0,
+    path: run.path,
+    restPos: run.rest,
+    winner: scored && scored.team ? scored.team : null,
+    score: scored,
+    tag: sweepTag(prefix, team, scored),
+  };
+}
+
+/**
+ * Two full stepWorld deliveries of the same release: sweep 1.0 and sweep 0.
+ * scoreEnd prices both final layouts. Gold seams ride along when the match has them.
+ */
+export function simulateSweepOutcomes(state, shotParams) {
+  if (!state) return null;
+  const params = shotParams || {};
+  const key = sweepCacheKey(state, params);
+  const cached = sweepOutcomeCache.get(key);
+  if (cached) return cached;
+  const team = (params.team) || state.thrower || 'hong';
+  const sweptRun = runSweepSim(buildSweepSim(state, params, 1));
+  const dryRun = runSweepSim(buildSweepSim(state, params, 0));
+  const sweptScore = scoreEnd(sweptRun.stones);
+  const dryScore = scoreEnd(dryRun.stones);
+  const swept = packSweepRun('SWEEP', team, sweptRun, sweptScore);
+  const unswept = packSweepRun('NO SWEEP', team, dryRun, dryScore);
+  const diverges = Math.hypot(
+    (swept.restPos.x || 0) - (unswept.restPos.x || 0),
+    (swept.restPos.y || 0) - (unswept.restPos.y || 0),
+  ) >= 0.03;
+  const result = { swept, unswept, diverges };
+  if (sweepOutcomeCache.size >= 16) sweepOutcomeCache.delete(sweepOutcomeCache.keys().next().value);
+  sweepOutcomeCache.set(key, result);
+  return result;
+}

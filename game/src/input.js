@@ -11,6 +11,7 @@ import { adoptNearestCall, applyForecastCall } from './landing-forecast-monte-ca
 import { setActiveHall } from './physics-sim.js';
 import { startShotReplay, stopShotReplay } from './replay.js';
 import { syncWeightNeedle, WHEEL_CALLS, applyShotWheelCall, beginWeightHold, weightAtFraction } from './hud-3d-clean-scoreboard-call-card-hints.js';
+import { SHOT_CALL_TYPES, callShotForStone, wheelCallForCalledShot } from './called-shot-plan.js';
 
 /** Input actions: mode/hall/broom/shop/daily/ability actions plus the keyboard+mouse action map and shortcut keys wired by main.js boot. */
 
@@ -418,7 +419,13 @@ export function bindKeyboardAndMouse(canvas, api) {
     const digit = callDigit(key);
     if (digit && live.phase === 'aim') {
       event.preventDefault();
-      applyShotWheelCall(live, WHEEL_CALLS[digit - 1].id);
+      if (digit <= SHOT_CALL_TYPES.length && humanMayCall(live)) {
+        const type = SHOT_CALL_TYPES[digit - 1];
+        callShotForStone(live, live.thrower, type, { stoneIndex: live.stonesThrown || 0 });
+        applyShotWheelCall(live, wheelCallForCalledShot(type));
+      } else {
+        applyShotWheelCall(live, WHEEL_CALLS[digit - 1].id);
+      }
       return;
     }
     if (key === 'KeyQ') api.toggleSpin();
@@ -492,6 +499,11 @@ function pressButton(api, live, id) {
   else if (id === 'daily:claim' && api.dailyClaim) api.dailyClaim();
   else if (id.indexOf('shopMode:') === 0 && api.shopMode) api.shopMode(id.slice(9));
   else if (id.indexOf('wheel:') === 0) applyShotWheelCall(live, id.slice(6));
+  else if (id.indexOf('called:') === 0 && live.phase === 'aim' && humanMayCall(live)) {
+    const type = id.slice(7);
+    callShotForStone(live, live.thrower, type, { stoneIndex: live.stonesThrown || 0 });
+    applyShotWheelCall(live, wheelCallForCalledShot(type));
+  }
   else if (id.indexOf('call:') === 0) applyForecastCall(live, id.slice(5));
   else if (id === 'spin:1' || id === 'spin:-1') {
     if (live.phase === 'aim') {
@@ -500,6 +512,12 @@ function pressButton(api, live, id) {
       adoptNearestCall(live);
     }
   }
+}
+
+function humanMayCall(state) {
+  if (!state) return false;
+  if (state.mode === 'local' || state.gameMode === 'hotseat') return true;
+  return state.thrower === state.human;
 }
 
 function callDigit(key) {

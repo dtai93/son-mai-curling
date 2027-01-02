@@ -11,6 +11,7 @@ import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop, ensureDaily, ensureSkin
 import { computeAiIntentPreview, drawAiIntentPill } from './khoi-ai-reads-your-habits.js';
 import { CLUB_BOARD_RECT } from './ui/club-scoreboard.js';
 import { GOLD_SEAM_RULE } from './gold-seam-lanes.js';
+import { SHOT_CALL_TYPES } from './called-shot-plan.js';
 import { TACTICAL_RAIL_RECT } from './ui/end-plan-ribbon.js';
 
 /** Broadcast scoreboard: layout constants, shared HUD text helpers, */
@@ -2902,6 +2903,154 @@ function totalsOf(state, rows) {
 }
 
 
+const CALLED_SHOT_BUTTONS = Object.freeze([
+  ['draw', '1 DRAW'],
+  ['guard', '2 GUARD'],
+  ['take-out', '3 OUT'],
+  ['freeze', '4 FREEZE'],
+  ['hit-and-roll', '5 ROLL'],
+]);
+
+/** Top-left, under the scoreboard and the gold-seam rule. Drops when the detail cards are open. */
+export function endPlanOrigin(state) {
+  const detail = !!(state && state.hudDetail);
+  return { x: 8, y: detail ? 156 : 118, w: 312, h: 128 };
+}
+
+export function calledShotButtonRects(state) {
+  const origin = endPlanOrigin(state);
+  const w = 58;
+  return CALLED_SHOT_BUTTONS.filter((item) => SHOT_CALL_TYPES.indexOf(item[0]) >= 0).map((item, i) => ({
+    id: `called:${item[0]}`,
+    label: item[1],
+    x: origin.x + 6 + i * (w + 3),
+    y: origin.y + 46,
+    w,
+    h: 16,
+  }));
+}
+
+function drawEndPlan(g, state, result) {
+  if (!g || !state || state.phase === 'title' || state.shotName === 'cup') return null;
+  const plan = state.endPlan;
+  if (!plan || !Array.isArray(plan.steps) || !plan.steps[0] || plan.steps[0].stepNum == null) return null;
+  const origin = endPlanOrigin(state);
+  const call = state.calledShot;
+  const active = plan.steps[plan.activeIndex] || plan.steps[0];
+  const callLabel = (call && call.status === 'active' && call.label)
+    || (active && active.label)
+    || '';
+  g.save();
+  roundRectPath(g, origin.x, origin.y, origin.w, origin.h, 8);
+  g.fillStyle = '#FFF8EC';
+  g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = '#4A2C0A';
+  g.stroke();
+  text(g, 'END PLAN', origin.x + 10, origin.y + 18, 14, '#3A2410', 'left', 800, 120);
+  text(g, callLabel ? `CALL: ${callLabel}` : 'CALL', origin.x + 118, origin.y + 18, 13, '#8A5E00', 'left', 800, origin.w - 128);
+  const buttons = calledShotButtonRects(state);
+  buttons.forEach((button) => {
+    const on = call && call.callType === button.id.slice(7);
+    g.fillStyle = on ? '#F5C542' : '#F4E4C4';
+    g.fillRect(button.x, button.y, button.w, button.h);
+    g.strokeStyle = '#4A2C0A';
+    g.lineWidth = 1;
+    g.strokeRect(button.x + 0.5, button.y + 0.5, button.w - 1, button.h - 1);
+    text(g, button.label, button.x + 4, button.y + 12, 10, '#3A2410', 'left', 800, button.w - 6);
+  });
+  plan.steps.forEach((step, i) => {
+    const y = origin.y + 78 + i * 16;
+    const hit = step.status === 'hit';
+    const miss = step.status === 'miss';
+    const activeRow = step.status === 'active';
+    const mark = hit || miss
+      ? (step.resultText || (hit ? '✓' : '✗'))
+      : (activeRow ? '▶' : '');
+    const color = hit ? '#0E7C6B' : miss ? '#C81E3A' : activeRow ? '#8A5E00' : '#3A2410';
+    const typeLabel = (SHOT_CALL_META_LABEL[step.callType] || step.label || '').toUpperCase();
+    text(g, `${step.stepNum}. ${typeLabel}`, origin.x + 10, y, 13, '#3A2410', 'left', 800, 150);
+    if (mark) text(g, mark, origin.x + origin.w - 10, y, 12, color, 'right', 800, 140);
+  });
+  g.restore();
+  if (result && Array.isArray(result.uiRects)) {
+    result.uiRects.push({ name: 'end-plan', x: origin.x, y: origin.y, w: origin.w, h: origin.h, opaque: 1 });
+  }
+  return origin;
+}
+
+const SHOT_CALL_META_LABEL = {
+  draw: 'DRAW',
+  guard: 'GUARD',
+  'take-out': 'TAKE-OUT',
+  freeze: 'FREEZE',
+  'hit-and-roll': 'HIT & ROLL',
+};
+
+function drawSweepOutcomeTags(g, state, opts, result) {
+  const screen = state && state.sweepOutcomeScreen;
+  if (!g || !screen || state.shotName) return;
+  const avoid = []
+    .concat(CLUB_BOARD_RECT)
+    .concat({
+      x: CLUB_BOARD_RECT.x,
+      y: CLUB_BOARD_RECT.y + CLUB_BOARD_RECT.h + 3,
+      w: 292,
+      h: 20,
+    })
+    .concat(endPlanOrigin(state))
+    .concat(HUD_LAYOUT.pip)
+    .concat(Array.isArray(opts && opts.avoidRects) ? opts.avoidRects : []);
+  const placed = [];
+  const drawOne = (anchor, label, border) => {
+    if (!anchor || !label || anchor.behind) return;
+    g.font = `800 24px ${SANS}`;
+    const textW = g.measureText ? g.measureText(String(label)).width : String(label).length * 14;
+    const w = Math.ceil(textW) + 20;
+    const h = 36;
+    const candidates = [
+      [14, -h - 6], [14, 8], [-w - 14, -h - 6], [-w - 14, 8], [14, -h - 46], [-w - 14, 44],
+    ].map(([dx, dy]) => ({
+      x: clamp(anchor.x + dx, 4, HUD_LAYOUT.frame.w - w - 4),
+      y: clamp(anchor.y + dy, 4, HUD_LAYOUT.frame.h - h - 4),
+      w,
+      h,
+    }));
+    const rect = placeClear(candidates, avoid.concat(placed));
+    if (!rect) return;
+    placed.push(rect);
+    g.save();
+    roundRectPath(g, rect.x, rect.y, rect.w, rect.h, 8);
+    g.fillStyle = '#1A120C';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = border;
+    g.stroke();
+    g.font = `800 24px ${SANS}`;
+    g.fillStyle = '#FFF8EC';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(String(label), rect.x + 10, rect.y + rect.h / 2);
+    drawnTexts.push({
+      text: String(label),
+      x: rect.x + 10,
+      y: rect.y + rect.h / 2,
+      size: 24,
+      w: textW,
+      align: 'left',
+    });
+    g.restore();
+    if (result && Array.isArray(result.uiRects)) {
+      result.uiRects.push({
+        name: border === '#F5C542' ? 'sweep-outcome' : 'nosweep-outcome',
+        x: rect.x, y: rect.y, w: rect.w, h: rect.h, opaque: 1, label: String(label),
+      });
+    }
+  };
+  drawOne(screen.swept, screen.sweptTag, '#F5C542');
+  drawOne(screen.unswept, screen.unsweptTag, '#8AA0B4');
+}
+
 /** One crisp line under the club board when the DOM scoreboard is not mounted. */
 function drawGoldSeamRule(g) {
   if (!g || !g.fillRect) return;
@@ -3121,6 +3270,10 @@ function drawHud3D(g, state = {}, opts = {}) {
   g.save();
   try {
     if (!opts.clubScoreboard && !isCup) drawGoldSeamRule(g);
+    if (!isCup) {
+      drawEndPlan(g, state, result);
+      drawSweepOutcomeTags(g, state, opts, result);
+    }
     if (detail) {
       if (!opts.clubScoreboard) drawScoreboard(h);
       drawBannerIceMulticam(h);

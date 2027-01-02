@@ -6,10 +6,10 @@ import { goldSeamsForState, generateGoldSeams, GOLD_SEAM_RULE } from './gold-sea
 import { mulberry32 } from './random.js';
 import { BURNISHED_MM, ICE_WEAR_BOUNDS, ICE_WEAR_COLS, ICE_WEAR_ROWS } from './ice-wear-end-evolution.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
-import { predictShotTrajectory, bendPathByLanes, broadcastTelemetry, formatTacticalRail, laneCurlDelta } from './physics-sim.js';
+import { predictShotTrajectory, bendPathByLanes, broadcastTelemetry, formatTacticalRail, laneCurlDelta, simulateSweepOutcomes } from './physics-sim.js';
 import { buildSweptVsUnsweptPaths3D, updateSweptVsUnsweptPaths3D } from './swept-vs-unswept-paths-3d.js';
 import { computeSweepDecisionSplit, sweepDecisionLabel } from './sweep-decision-split.js';
-import { caliperMeasure, drawHud3D, coveredArea, buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT, SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './hud-3d-clean-scoreboard-call-card-hints.js';
+import { caliperMeasure, drawHud3D, coveredArea, buildWeightZoneBands3D, updateWeightZoneBands3D, WEIGHT_METER_RECT, SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle, calledShotButtonRects } from './hud-3d-clean-scoreboard-call-card-hints.js';
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 import { crowdReactionFor } from './momentum-crowd-roar.js';
 import { contexts, initContext as initRendererContext } from './render/sheet-3d-renderer.js';
@@ -7330,9 +7330,9 @@ function refreshClubHud(state) {
       state.hammerExpected = null;
     }
     try {
-      state.endPlan = state.__aimPlanPinned || endPlanFromPlanner(state, khoi);
+      state.plannerPlan = state.__aimPlanPinned || endPlanFromPlanner(state, khoi);
     } catch (err) {
-      state.endPlan = null;
+      state.plannerPlan = null;
     }
   }
   widgets.scoreboard.update(state);
@@ -7349,9 +7349,9 @@ function refreshClubHud(state) {
     const planName = state.callId === 'double' ? 'double take-out' : (state.callId || 'draw');
     const owner = teamName(state.thrower) || 'Hồng';
     card = `END ${state.end}: ${happened}\n${owner} plan: ${planName} → ${happened}`;
-  } else if (aiming && state.endPlan && state.endPlan.text) {
+  } else if (aiming && state.plannerPlan && state.plannerPlan.text) {
     const owner = teamName(state.thrower) || 'Hồng';
-    card = state.endPlan.text.replace(/^PLAN:/, `${owner} plan:`);
+    card = state.plannerPlan.text.replace(/^PLAN:/, `${owner} plan:`);
   } else if (state.shotName === 'cup' || state.phase === 'over' || state.phase === 'summary') {
     const totals = state.totals || {};
     const hong = Number.isFinite(totals.hong) ? totals.hong : 0;
@@ -7669,6 +7669,10 @@ function pathData(s) {
     return { sweptPoints: [], unsweptPoints: [], brushPoints: [],
       forecast: null, labelPaths: false };
   }
+  if (!s.shotName && (s.phase === 'aim' || s.phase === 'slide')) {
+    const live = liveSweepPaths(s);
+    if (live) return live;
+  }
   const trail = (s.activeTrail && s.activeTrail.points) || [];
   let swept = trail.slice();
   let unswept = [];
@@ -7722,6 +7726,53 @@ function pathData(s) {
     labelPaths: false,
     ghostStone: coverGhost,
     time: s.shotName ? 1.7 : (Number.isFinite(s.clock) ? s.clock : 0) };
+}
+
+/** Live aim and slide: the same stepWorld pair as the outcome tags. Slide keeps the release forecast. */
+function liveSweepPaths(s) {
+  let outcomes = s.phase === 'slide' ? s.sweepOutcomes : null;
+  if (!outcomes || !outcomes.swept || !outcomes.unswept) {
+    try {
+      outcomes = simulateSweepOutcomes(s, {
+        aimY: s.aimY == null ? 0 : s.aimY,
+        weight: s.weight == null ? 0.39 : s.weight,
+        spin: s.spin == null ? 1 : s.spin,
+        team: s.thrower,
+      });
+      s.sweepOutcomes = outcomes;
+    } catch (err) {
+      outcomes = null;
+    }
+  }
+  if (!outcomes || !outcomes.swept || !outcomes.unswept) return null;
+  return {
+    sweptPoints: outcomes.swept.path || [],
+    unsweptPoints: outcomes.unswept.path || [],
+    brushPoints: [],
+    forecast: null,
+    labelPaths: false,
+    ghostStone: outcomes.unswept.restPos || null,
+    time: Number.isFinite(s.clock) ? s.clock : 0,
+  };
+}
+
+function publishSweepOutcomeScreen(state, camera) {
+  const outcomes = state && state.sweepOutcomes;
+  if (!state || state.shotName || !camera || !outcomes || !outcomes.swept) {
+    if (state && state.shotName) state.sweepOutcomeScreen = null;
+    return;
+  }
+  const to = (pos) => {
+    if (!pos || !Number.isFinite(pos.x)) return null;
+    const projected = projectToScreen(camera, pos.x, 0.08, pos.y);
+    return projected && !projected.behind ? projected : null;
+  };
+  state.sweepOutcomeScreen = {
+    swept: to(outcomes.swept.restPos),
+    unswept: to(outcomes.unswept && outcomes.unswept.restPos),
+    sweptTag: outcomes.swept.tag,
+    unsweptTag: outcomes.unswept && outcomes.unswept.tag,
+  };
 }
 
 /** Display split for two nearly collinear sim paths. Weight is 0 at both ends, so the stone and each rest stay on the sim. */
@@ -8027,6 +8078,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
   updateGoldSeams3D(ensureGoldSeamGroup(ctx), s);
   updateIceWearOverlay(ctx.iceWearGroup, s); // FIX6 PART3 wear sheen
   const paths = pathData(s);
+  publishSweepOutcomeScreen(s, rig && rig.camera);
   // The frost ribbon is the visible ice streak. The old gold ribbons
   // stay in the scene graph only when the new trail was not installed.
   if (ctx.frostTrail) {
@@ -8053,6 +8105,16 @@ function renderFrame3D(canvas, hudCanvas, state) {
       const prev = (s.activeTrail && s.activeTrail.points)
         || (s.replay && s.replay.trail && s.replay.trail.points) || [];
       if (prev.length >= 2) ctx.frostTrail.load(prev, []);
+    } else if (!s.shotName && (s.phase === 'aim' || s.phase === 'slide')) {
+      pathsGroup.visible = true;
+      updateSweptVsUnsweptPaths3D(pathsGroup, paths, {});
+      if (s.phase === 'slide') {
+        const traveled = (s.activeTrail && s.activeTrail.points) || [];
+        if (traveled.length >= 2) ctx.frostTrail.load(traveled, []);
+        else ctx.frostTrail.clear();
+      } else {
+        ctx.frostTrail.load(previousStoneFrost(s), [], { opacity: 0.38 });
+      }
     } else {
       pathsGroup.visible = false;
     }
@@ -8388,6 +8450,9 @@ function renderFrame3D(canvas, hudCanvas, state) {
       const by = cy + Math.sin(a) * SHOT_WHEEL_RECT.h * 0.34 - 34;
       return { id: `wheel:${call.id}`, x: bx, y: by, w: 68, h: 68 };
     });
+    if (!s.shotName && s.phase === 'aim') {
+      calledShotButtonRects(s).forEach((button) => buttons.push(button));
+    }
     buttons.push({ id: 'weight-meter', ...WEIGHT_METER_RECT });
     // FIX2 F2: ability cards are tap targets (id ability:<team>) for
     // the coordinator's arm/activate wiring; geometry matches the HUD.

@@ -10,7 +10,9 @@ import { recordStoppedShot, adoptNearestCall } from './landing-forecast-monte-ca
 import { applyShotToMomentum, playCrowdRoar, applyMomentumToAiPlan, momentumPressureFor, tickMomentum } from './momentum-crowd-roar.js';
 import { finalizeMulticam, beginMulticamRecording, noteMulticamImpact, recordReplayFrame, stepShotReplay } from './replay.js';
 import { evaluateEndObjective, evaluateFreeGuardZone, gradeShot, scoreEnd, advanceEndAndHammer, snapshotStones } from './rules.js';
-import { predictShotTrajectory, measureRestVsForecast, setActiveHall, laneBiasCached, releaseVelocity, stepWorld } from './physics-sim.js';
+import { predictShotTrajectory, measureRestVsForecast, setActiveHall, laneBiasCached, releaseVelocity, stepWorld, simulateSweepOutcomes } from './physics-sim.js';
+import { armDefaultCalledShot, callShotForStone, calledShotNeedsDefault, evaluateCalledShot } from './called-shot-plan.js';
+import { khoiCalledShotType } from './ai/khoi-shot-planner.js';
 import { hallById } from './data-skips.js';
 import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { syncHumanSweep } from './input.js';
@@ -54,6 +56,7 @@ export function finishDelivery(state) {
   const ruling = evaluateFreeGuardZone(state, state.fgzSnapshot || []);
   if (ruling.violation) restoreGuards(state, ruling.restored);
   recordStoppedShot(state);
+  evaluateCalledShot(state, state.beforeStones || state.beforeShotStones || [], state.stones, delivery);
   state.lastGrade = gradeShot(state.beforeShotStones || [], state.stones, state.shotCallId || state.callId, team);
   // v7-M5 F6/F7: grade toast + caster line from the real outcome:
   // rival stones cleared from the house, own stone to the button,
@@ -184,6 +187,7 @@ export function finishDelivery(state) {
   state.phase = 'aim';
   state.aimY = 0;
   refreshTactics(state);
+  armDefaultCalledShot(state);
   if (!humanTurn(state)) {
     state.aiTimer = 0.35;
     state.message = `${selectAiPersonality(state.personality).name} is reading the ice. Grade ${state.lastGrade}.`;
@@ -381,6 +385,9 @@ export function closeEnd(state) {
   if (!mustEnd) {
     const hammerBefore = state.hammer;
     advanceEndAndHammer(state, result);
+    state.endPlan = null;
+    state.calledShot = null;
+    state.sweepOutcomes = null;
     if (state.hammer !== hammerBefore) playSafe(() => playDrumHit(1));
     state.lanes = ageLacquerLanes(keptLanes);
     state.shotClock = 90;
@@ -397,6 +404,7 @@ export function closeEnd(state) {
       if (skinRow) state.message += ` ${skinsEndMessage(skinRow)}`;
     }
     collectFeats(state);
+    armDefaultCalledShot(state);
     return state;
   }
   const keptStonesThrown = state.stonesThrown;
@@ -414,6 +422,9 @@ export function closeEnd(state) {
   state.impacts = keptImpacts;
   state.particles = keptParticles;
   state.phase = 'over';
+  state.endPlan = null;
+  state.calledShot = null;
+  state.sweepOutcomes = null;
   state.end = played;
   state.summary = result;
   state.measure = true;
@@ -514,6 +525,7 @@ export function stepMatch(state, dt) {
   if (state.phase === 'title') return;
   if (state.phase === 'aim') {
     state.shotClock = Math.max(0, (state.shotClock == null ? 90 : state.shotClock) - step);
+    if (humanTurn(state) && calledShotNeedsDefault(state)) armDefaultCalledShot(state);
     // FIX2 F1: needle sweeps while the throw is held; release delivers
     // the needle weight through the normal release physics.
     tickWeightMeter(state, step);
@@ -608,6 +620,9 @@ export function stepMatch(state, dt) {
       state.aimY = plan.aimY;
       state.weight = plan.weight;
       state.spin = plan.spin;
+      callShotForStone(state, state.thrower, plan.calledShotType || khoiCalledShotType(plan), {
+        stoneIndex: state.stonesThrown || 0,
+      });
       state.wheelCallId = null;
       adoptNearestCall(state);
       syncWeightNeedle(state);
@@ -634,6 +649,9 @@ export function launchAiDelivery(state) {
   state.aimY = plan.aimY;
   state.weight = plan.weight;
   state.spin = plan.spin;
+  callShotForStone(state, state.thrower, plan.calledShotType || khoiCalledShotType(plan), {
+    stoneIndex: state.stonesThrown || 0,
+  });
   adoptNearestCall(state);
   state.message = aiPlanMessage(plan);
   beginDelivery(state, plan.aimY, plan.weight, plan.spin, plan);
@@ -647,7 +665,9 @@ export function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.sweptAfterHog = false;
   state.restForecastLabel = '';
   for (let i = 0; i < state.trails.length; i++) state.trails[i].fresh = false;
+  if (!aiPlan && calledShotNeedsDefault(state)) armDefaultCalledShot(state);
   state.beforeShotStones = snapshotStones(state.stones);
+  state.beforeStones = state.beforeShotStones;
   state.shotCallId = aiPlan ? aiPlan.kind : state.callId;
   state.shotWheelCallId = aiPlan ? null : (state.wheelCallId || null);
   state.shotRodeKnot = false;
@@ -712,6 +732,13 @@ export function beginDelivery(state, aimY, weight, spin, aiPlan) {
   state.commentaryCall = null;
   state.streaks = [];
   state.sweepPower = aiPlan ? aiPlan.sweepPower || 1 : 1;
+  try {
+    state.sweepOutcomes = simulateSweepOutcomes(state, {
+      aimY, weight, spin, team: state.thrower,
+    });
+  } catch (err) {
+    state.sweepOutcomes = state.sweepOutcomes || null;
+  }
   if (!aiPlan && (state.sweepKey || state.sweepPointer) && humanTurn(state)) {
     state.sweeping = true;
     state.sweepHeat = 0.35;

@@ -1,5 +1,6 @@
 /** NO SWEEP vs SWEEP HARD: two real stepWorld rollouts of the same stone */
-import { releaseVelocity, stepWorld } from './physics-sim.js';
+import { releaseVelocity, stepWorld, simulateSweepOutcomes } from './physics-sim.js';
+export { simulateSweepOutcomes };
 import { goldSeamsForState } from './gold-seam-lanes.js';
 
 import { scoreEnd } from './rules/end-scoring-hammer.js';

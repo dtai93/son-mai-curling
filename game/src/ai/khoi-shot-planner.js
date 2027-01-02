@@ -150,6 +150,7 @@ export function chooseAiShot(state, rng) {
       : null,
     counterPlan: pick.counterPlan || null,
     counterTurn: pick.counterTurn || null,
+    calledShotType: khoiCalledShotType(pick.kind),
     read,
     personality,
   };
@@ -183,6 +184,19 @@ const CALL_ORDER = [
   ['takeout', 'TAKEOUT'],
   ['peel', 'PEEL'],
 ];
+
+/** Map a Khói plan kind onto the five called-shot types. */
+export function khoiCalledShotType(planOrKind) {
+  const kind = String((planOrKind && planOrKind.kind) || planOrKind || '');
+  if (kind === 'guard' || kind === 'come') return 'guard';
+  if (kind === 'freeze') return 'freeze';
+  if (kind === 'tick' || kind === 'hitroll' || kind === 'hit-and-roll'
+    || kind === 'double' || kind === 'raise' || kind === 'corner' || kind === 'runback') {
+    return 'hit-and-roll';
+  }
+  if (kind === 'takeout' || kind === 'peel' || kind === 'hack' || kind === 'tap-back') return 'take-out';
+  return 'draw';
+}
 
 /** Which of the five broadcast calls this delivery is. */
 export function selectedShotCall(callId) {
