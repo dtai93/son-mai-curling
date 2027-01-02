@@ -61,6 +61,17 @@ export function stepStoneMotion(stone, dt, sweep, bias, env) {
     bias = doubleLaneBias(bias);
   }
   const ice = resolveIce(env || bias);
+  // One heading change on entering a lacquer braid, so the path corners
+  // where the lanes cross. kickRad 0 leaves every older knot untouched.
+  if (bias && bias.knot && bias.kickRad && !stone.knotKicked) {
+    stone.knotKicked = true;
+    const kickSpeed = Math.hypot(stone.vx, stone.vy);
+    const side = stone.spin >= 0 ? 1 : -1;
+    const kicked = Math.atan2(stone.vy, stone.vx) + side * bias.kickRad;
+    stone.vx = Math.cos(kicked) * kickSpeed;
+    stone.vy = Math.sin(kicked) * kickSpeed;
+    speed = kickSpeed;
+  }
   // Lane/knot bias from lacquer-lanes (knots arrive as drag 0.78, curl 1.22)
   const drag = (bias && bias.drag ? bias.drag : 1) * ice.pebbleDrag / Math.max(0.5, ice.iceSpeed);
   const curlMul = bias && bias.curl ? bias.curl : 1;

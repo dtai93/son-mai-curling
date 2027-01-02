@@ -226,8 +226,16 @@ function buildAim(state) {
     trailingLegMaxS: 0.7,
   };
   state.throwerBroom = false;
-  state.lanes = knotLanes(51, 1);
-  state.knots = [{ x: 20, y: 1.05, boost: 0.22 }];
+  // The draw crosses a gold/jade braid just short of the house.
+  // kickRad is the live heading change at that braid (kickRadOf).
+  const aimLine = predictShotTrajectory({
+    x: SHEET.hackX, y: 0, aimY: state.aimY, weight: state.weight, spin: state.spin, sweep: 0,
+    hallId: 'da-lat', end: state.end, stonesThrown: state.stonesThrown, seed: state.seed,
+  });
+  // Late braid: the kick stays clear of the staged stones and inside the house.
+  const aimCrossX = 36.6;
+  state.lanes = crossLanes(51, aimCrossX, yOnPath(aimLine, aimCrossX), -0.2);
+  state.knots = [{ x: aimCrossX, y: yOnPath(aimLine, aimCrossX), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   // B3 plan deck cards: the geometry is staged (draw ghost stops 11 cm
   // from the tee lying 2, Hồng #1 at 0.84 m beats Bạch's best 1.20 m;
@@ -354,12 +362,18 @@ function buildSweep(state) {
   for (let lx = 30.0; lx <= 35.41; lx += 0.6) {
     lanePts.push({ x: +lx.toFixed(2), y: +yOnPath(previewWet, lx).toFixed(3) });
   }
+  // The jade lane crosses the gold lane late, just before the rests,
+  // so the heading kick reads as a corner and the run-out stays short
+  // enough for the searched score (no sweep Hồng steals, sweep Bạch scores).
+  const crossX = 34.65;
+  const crossY = yOnPath(previewWet, crossX);
   state.lanes = [
     seeded(31, 'hong', lanePts, 0, 1.0),
-    seeded(32, 'bach', bend(30.0, 1.22, 35.6, -0.78, 0), 4, 0.35),
+    seeded(32, 'bach', bend(crossX - 1.15, crossY + 1.0, crossX + 1.15, crossY - 1.0, 0), 1, 0.9),
   ];
-  const knotY = yOnPath(previewWet, 32.82);
-  state.knots = [{ x: 32.82, y: +knotY.toFixed(3), boost: 0.22 }];
+  state.lanes.kickRad = 0.18;
+  for (let li = 0; li < state.lanes.length; li++) state.lanes[li].kickRad = 0.18;
+  state.knots = [{ x: crossX, y: +Number(crossY).toFixed(3), boost: 0.22 }];
   state.lanesUsed = state.lanes.length;
   state.shotClock = Math.max(0, 90 - (ride.elapsed || 0));
   const rival = chooseAiShot({
@@ -623,6 +637,15 @@ function buildTakeout(state) {
   // Art hall is Huế; physics hall stays Đà Lạt via panelState, so
   // the staged double and its win% are priced exactly as before.
   hallArt(state, 'hue', 'Huế');
+  // Lanes are placed AFTER the stored split (that rollout used lanes: []).
+  // They bend the displayed trail only; the scored double stays put.
+  const replayLine = predictShotTrajectory({
+    x: SHEET.hackX, y: 0, aimY: state.aimY, weight: state.weight, spin: state.spin, sweep: 0.3,
+    hallId: 'da-lat', end: state.end, stonesThrown: state.stonesThrown, seed: state.seed,
+  });
+  const replayCrossX = 33.2;
+  state.lanes = crossLanes(61, replayCrossX, yOnPath(replayLine, replayCrossX), 0.36);
+  state.knots = [{ x: replayCrossX, y: yOnPath(replayLine, replayCrossX), boost: 0.22 }];
   panelState(state, false, false);
 }
 
@@ -851,6 +874,19 @@ function rideSwept(resting, aimY, weight, spin, sweep, stopX, team) {
   }
   delivery.handle = spin < 0 ? -1.35 : 1.15;
   return { stones, delivery, trail, hogSweep, yHog, elapsed };
+}
+
+/** Gold and jade lanes crossing on the shot line, one knot at (cx, cy). */
+function crossLanes(ownerBase, cx, cy, kickRad) {
+  const y = Number.isFinite(cy) ? cy : 0;
+  const span = 1.05;
+  const lanes = [
+    seeded(ownerBase, 'hong', bend(cx - span, y - 0.85, cx + span, y + 0.85, 0), 0, 1),
+    seeded(ownerBase + 1, 'bach', bend(cx - span, y + 0.85, cx + span, y - 0.85, 0), 1, 0.9),
+  ];
+  lanes.kickRad = kickRad;
+  for (let i = 0; i < lanes.length; i++) lanes[i].kickRad = kickRad;
+  return lanes;
 }
 
 /** One gold hong lane and one jade bach lane crossing in mid-sheet at

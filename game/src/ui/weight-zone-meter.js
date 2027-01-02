@@ -41,6 +41,9 @@ export function createWeightZoneMeter(root, physics) {
         ...env,
         aimY: num(state && state.aimY, 0),
         spin: state && state.spin < 0 ? -1 : 1,
+        lanes: state && state.lanes,
+        seed: state && state.seed,
+        iceWear: state && state.iceWear,
       });
       const zone = zoneFromRest(zones, stop);
       const cm = Math.round(Math.hypot(stop.x - SHEET.teeX, stop.y) * 100);
@@ -203,6 +206,9 @@ function sampleRest(predict, weight, env) {
   if (env && env.hallId != null) shot.hallId = env.hallId;
   if (env && env.end != null) shot.end = env.end;
   if (env && env.stonesThrown != null) shot.stonesThrown = env.stonesThrown;
+  if (env && env.seed != null) shot.seed = env.seed;
+  if (env && env.lanes) shot.lanes = env.lanes;
+  if (env && env.iceWear) shot.iceWear = env.iceWear;
   const pts = predict(shot) || [];
   const last = pts[pts.length - 1] || { x: SHEET.hackX, y: 0, speed: 0 };
   let speedAtBack = 0;

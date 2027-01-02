@@ -1,4 +1,4 @@
-/** Gold-Jade Knot + lacquer inlay (FIX6 PART3): semi-translucent luminous lacquer embedded UNDER the ice (opacity 0.32-0.48, delicate gold filigree #E8B931, NO brown sticker rims), so house rings and stones stay razor-sharp above the sheen. Knot = emerald-gold braid where lanes cross; tiles = xà cừ pearl (+glide) / vỏ trứng eggshell (+curl) from real state. */
+/** Gold-Jade Knot + lacquer inlay. Crisp poured bands on the ice (opacity about 0.92, bright core stripe), stones drawn above them. Knot = emerald-gold braid where lanes cross; tiles = xà cừ pearl / vỏ trứng eggshell from real state. */
 
 import * as THREE from '../vendor/three.module.min.js';
 import { findLacquerKnots } from './lacquer-lanes-remember-every-path.js';
@@ -21,8 +21,8 @@ export {
 // Spec M3 dimensions (metres). Sheet (x, y) maps to world (x, Y, y): Z = sheet y.
 const LANE_WIDTH_M = 0.55;
 const LANE_Y = 0.003;
-const KNOT_DISC_R_M = 0.7;
-const KNOT_GLOW_R_M = 1.0;
+const KNOT_DISC_R_M = 0.42;
+const KNOT_GLOW_R_M = 0.55;
 // Under-ice layer: below house discs (y 0.002-0.005) and lanes, above
 // the ice plane, so rings/stones render crisp over the translucent art.
 const KNOT_GLOW_Y = 0.0014;
@@ -36,8 +36,8 @@ const INLAY_STYLE = {
 
 // Hong lays the gold-leaf lane, Bach the jade lane (lacquer-lanes.js teams).
 const LANE_STYLE = {
-  hong: { color: '#F2C14E', emissive: '#C9A227', emissiveIntensity: 0.06, seed: 0x90d1 },
-  bach: { color: '#2CC4A4', emissive: '#1FA88B', emissiveIntensity: 0.05, seed: 0x9ade },
+  hong: { color: '#E8B423', emissive: '#FFE28A', emissiveIntensity: 0.55, core: '#FFF6D0', seed: 0x90d1 },
+  bach: { color: '#14967C', emissive: '#7DFFD8', emissiveIntensity: 0.5, core: '#D8FFF4', seed: 0x9ade },
 };
 const DEFAULT_STYLE = LANE_STYLE.hong;
 
@@ -67,15 +67,12 @@ function knotWorldPositions(stateOrLanes) {
   }));
 }
 
-/**
- * Lane opacity from age (ends) and strength: fresh strong lanes read near
- * 0.9, old whispers fade toward the spec floor of 0.35, never below it.
- */
+/** Crisp inlay, not a haze. Fresh lanes sit near 0.96; age only dulls them to 0.88. */
 function laneOpacityFor(lane) {
   const strength = clamp01(strengthOf(lane));
   const age = Math.max(0, (lane && lane.age) || 0);
-  const opacity = 0.10 + 0.16 * strength * Math.pow(0.82, age);
-  return Math.max(0.10, Math.min(0.26, opacity));
+  const opacity = 0.96 - 0.08 * (1 - strength) - Math.min(0.06, age * 0.012);
+  return Math.max(0.88, Math.min(0.96, opacity));
 }
 
 /**
@@ -181,6 +178,23 @@ function rebuild(group, stateOrLanes) {
       widthM: LANE_WIDTH_M,
     };
     group.add(ribbon);
+    // Bright core so the band reads as poured lacquer, not a tinted haze.
+    // renderOrder 4 stays under the stone tops (6+).
+    const core = new THREE.Mesh(
+      ribbonGeometry(lane.points, 0.1),
+      new THREE.MeshBasicMaterial({
+        color: style.core || '#FFF6D0',
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    core.name = `${ribbon.name}-core`;
+    core.position.y = LANE_Y + 0.001;
+    core.renderOrder = 4;
+    group.add(core);
     // Rounded end caps so a lane reads as poured lacquer, not a cut strip.
     for (const end of [lane.points[0], lane.points[lane.points.length - 1]]) {
       const cap = new THREE.Mesh(
@@ -286,7 +300,7 @@ function rebuild(group, stateOrLanes) {
       roughness: 0.3,
       metalness: 0.3,
       transparent: true,
-      opacity: 0.22, // faint emerald-gold braid under the ice
+      opacity: 0.82, // crisp emerald-gold braid on the ice
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -312,11 +326,11 @@ function rebuild(group, stateOrLanes) {
       new THREE.MeshStandardMaterial({
         color: FILIGREE,
         emissive: '#C9A227',
-        emissiveIntensity: 0.05,
+        emissiveIntensity: 0.45,
         roughness: 0.25,
         metalness: 0.5,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.95,
         depthWrite: false,
       }),
     );
@@ -331,7 +345,7 @@ function rebuild(group, stateOrLanes) {
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(KNOT_DISC_R_M + 0.02, KNOT_DISC_R_M + 0.045, 64),
       new THREE.MeshBasicMaterial({
-        color: '#FFF8EC', transparent: true, opacity: 0.12,
+        color: '#FFF8EC', transparent: true, opacity: 0.85,
         depthWrite: false, side: THREE.DoubleSide,
       }),
     );
@@ -367,8 +381,8 @@ function pulse(group, timeSec) {
   const t = Number.isFinite(timeSec) ? timeSec : 0.6;
   const wave = 0.5 + 0.5 * Math.sin((t / 2.4) * Math.PI * 2);
   for (const ref of group.userData.pulse || []) {
-    ref.braidMaterial.emissiveIntensity = 0.04 + 0.03 * wave;
-    ref.glowMaterial.opacity = 0.04 + 0.04 * wave;
+    ref.braidMaterial.emissiveIntensity = 0.35 + 0.1 * wave;
+    ref.glowMaterial.opacity = 0.08 + 0.04 * wave;
     const s = 1 + 0.05 * wave;
     ref.glow.scale.set(s, s, 1);
   }

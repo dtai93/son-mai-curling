@@ -61,10 +61,40 @@ export function knotsOf(lanesOrKnots) {
   return lanes.length ? knots.concat(findLacquerKnots(lanes)) : knots;
 }
 
+/** Knot curl stays 1.22 unless a lane (or the list) asks for a harder braid.
+ * The value lives on the lane object so a rollout that copies each lane
+ * keeps the same braid the live stone rides. */
+export function knotCurlOf(lanes) {
+  let custom = lanes && typeof lanes.knotCurl === 'number' ? lanes.knotCurl : 0;
+  const list = lanes || [];
+  for (let i = 0; i < list.length; i++) {
+    const lane = list[i];
+    if (lane && typeof lane.knotCurl === 'number' && lane.knotCurl > custom) custom = lane.knotCurl;
+  }
+  return custom > 1.22 ? custom : 1.22;
+}
+
+/** One heading kick (radians) as the stone enters the braid. 0 keeps the old knot. */
+export function kickRadOf(lanes) {
+  let kick = lanes && typeof lanes.kickRad === 'number' ? lanes.kickRad : 0;
+  const list = lanes || [];
+  for (let i = 0; i < list.length; i++) {
+    const lane = list[i];
+    if (lane && typeof lane.kickRad === 'number' && Math.abs(lane.kickRad) > Math.abs(kick)) kick = lane.kickRad;
+  }
+  return kick;
+}
+
+/** Lane curl stays 1 + 0.15·strength unless that lane sets curlGain. */
+export function laneCurlOf(lane) {
+  const gain = lane && typeof lane.curlGain === 'number' ? lane.curlGain : 0.15;
+  return 1 + gain * strengthOf(lane);
+}
+
 export function laneBiasFor(lanes, stone) {
   if (!lanes || !stone) return null;
   if (knotHitTest(lanes, stone)) {
-    return { drag: 0.78, curl: 1.22, knot: true };
+    return { drag: 0.78, curl: knotCurlOf(lanes), knot: true, kickRad: kickRadOf(lanes) };
   }
   let best = null;
   for (let i = 0; i < lanes.length; i++) {
@@ -76,7 +106,7 @@ export function laneBiasFor(lanes, stone) {
   }
   if (!best) return null;
   const s = strengthOf(best);
-  return { drag: 1 - 0.12 * s, curl: 1 + 0.15 * s, team: best.team };
+  return { drag: 1 - 0.12 * s, curl: laneCurlOf(best), team: best.team };
 }
 
 export function polishFromStone(state, stone, swept) {

@@ -108,6 +108,8 @@ export function computeSweepDecisionSplit(state, activeStoneOrAim) {
     state.totals && state.totals.hong, state.totals && state.totals.bach,
     state.stones.map((s) => `${s.id}:${q(s.x, 50)},${q(s.y, 50)},${s.alive ? 1 : 0}`).join(';'),
     (state.lanes || []).length,
+    state.lanes && state.lanes.knotCurl,
+    (state.lanes || []).map((lane) => (lane && lane.kickRad) || 0).join(','),
   ].join('|');
   const hit = cache.get(key);
   if (hit) return hit;

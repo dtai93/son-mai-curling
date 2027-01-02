@@ -159,6 +159,98 @@ export function broadcastTelemetry(state, split) {
   return { speed, hog, curlCm, sweepDeltaCm, buttonCm };
 }
 
+function yOnRising(points, x) {
+  if (!points) return null;
+  for (let i = 1; i < points.length; i++) {
+    const x0 = points[i - 1].x;
+    const x1 = points[i].x;
+    if (!(x1 > x0)) continue;
+    if (x >= x0 && x <= x1) {
+      const t = (x - x0) / (x1 - x0);
+      return points[i - 1].y + (points[i].y - points[i - 1].y) * t;
+    }
+  }
+  return null;
+}
+
+/** Lateral centimetres the lacquer braid adds, with-lanes minus bare ice.
+ * Signed. The crossing point is the gold-jade knot when the lanes braid one. */
+export function laneCurlDelta(state) {
+  const s = state || {};
+  const lanes = s.lanes || [];
+  if (!lanes.length) return { cm: 0, cross: null, text: '', withPath: [], barePath: [] };
+  const moving = s.delivery && s.delivery.moving && s.delivery.vx != null;
+  const shot = {
+    x: moving ? s.delivery.x : SHEET.hackX,
+    y: moving ? s.delivery.y : 0,
+    aimY: s.aimY == null ? 0 : s.aimY,
+    weight: typeof s.weight === 'number' ? s.weight : 0.39,
+    spin: s.spin < 0 ? -1 : 1,
+    sweep: s.sweeping ? Math.max(0.05, Math.min(1, s.sweepHeat || 0.3)) : 0,
+    hallId: s.hallId,
+    end: s.end,
+    stonesThrown: s.stonesThrown,
+    seed: s.seed,
+    iceWear: s.iceWear || null,
+  };
+  if (moving) {
+    shot.vx = s.delivery.vx;
+    shot.vy = s.delivery.vy;
+    shot.spin = s.delivery.spin < 0 ? -1 : 1;
+  }
+  const withPath = predictShotTrajectory({ ...shot, lanes }) || [];
+  const barePath = predictShotTrajectory({ ...shot, lanes: [] }) || [];
+  let cm = 0;
+  let xAt = null;
+  if (withPath.length && barePath.length) {
+    const lo = Math.max(withPath[0].x, barePath[0].x);
+    let hi = Math.min(withPath[withPath.length - 1].x, barePath[barePath.length - 1].x);
+    // A rested stone's tag is the bend up to that stone, not past the house.
+    if (!moving && s.delivery && Number.isFinite(s.delivery.x)) {
+      hi = Math.min(hi, s.delivery.x);
+    }
+    for (let x = lo; x <= hi; x += 0.2) {
+      const ya = yOnRising(withPath, x);
+      const yb = yOnRising(barePath, x);
+      if (ya == null || yb == null) continue;
+      const d = Math.round((ya - yb) * 100);
+      if (Math.abs(d) > Math.abs(cm)) {
+        cm = d;
+        xAt = x;
+      }
+    }
+  }
+  const knots = findLacquerKnots(lanes);
+  const cross = knots[0]
+    ? { x: knots[0].x, y: knots[0].y }
+    : (xAt == null ? null : { x: xAt, y: yOnRising(withPath, xAt) || 0 });
+  const sign = cm > 0 ? '+' : '';
+  const text = cm === 0 ? '' : `LACQUER LANE ${sign}${cm}cm curl`;
+  return { cm, cross, text, withPath, barePath };
+}
+
+/** Add the lane's lateral bend onto a traveled trail. The last point stays
+ * on the stone, so a replay frost can kink at the braid and still end at the rest. */
+export function bendPathByLanes(points, delta) {
+  const withPath = delta && delta.withPath;
+  const barePath = delta && delta.barePath;
+  if (!points || points.length < 2 || !withPath || !withPath.length) return points ? points.slice() : [];
+  const last = points.length - 1;
+  const endX = points[last].x;
+  // Hold the lane's lateral bend, then ease onto the stone over the last 0.7 m.
+  const blend = 0.7;
+  const bent = points.map((p, i) => {
+    if (i === last) return { x: p.x, y: p.y, speed: p.speed };
+    const ya = yOnRising(withPath, p.x);
+    const yb = yOnRising(barePath, p.x);
+    const d = ya == null || yb == null ? 0 : ya - yb;
+    const back = Math.max(0, (p.x - (endX - blend)) / blend);
+    const keep = 1 - Math.min(1, back);
+    return { x: p.x, y: p.y + d * keep, speed: p.speed };
+  });
+  return bent;
+}
+
 /** One whitespace-separated line. Units stay glued so each figure is one word. */
 export function formatTacticalRail(parts) {
   const chips = (parts.calls || []).map((c) => `${c.label} ${c.pct}%`).join(' ');

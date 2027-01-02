@@ -152,6 +152,9 @@ function drawHud3D(g, state = {}, opts = {}) {
     }
     if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
       uiRects.push({ name: 'tactical-rail', ...TACTICAL_RAIL_RECT, opaque: 1 });
+      if (state.lacquerTagRect && state.lacquerTag) {
+        uiRects.push({ name: 'lacquer-tag', ...state.lacquerTagRect, opaque: 1 });
+      }
     }
   }
 

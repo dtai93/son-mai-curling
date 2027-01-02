@@ -32,7 +32,7 @@ import { hammerExpectedValue } from './rules/hammer-expected-value.js';
 import { endPlanFromPlanner } from './ai/end-plan-from-planner.js';
 import * as landingForecast from './landing-forecast-monte-carlo.js';
 import * as khoi from './khoi-ai-reads-your-habits.js';
-import { broadcastTelemetry, formatTacticalRail, predictShotTrajectory } from './physics-sim.js';
+import { bendPathByLanes, broadcastTelemetry, formatTacticalRail, laneCurlDelta, predictShotTrajectory } from './physics-sim.js';
 import { khoiReadLine, shotCallPercents } from './ai/khoi-shot-planner.js';
 import { scoreEnd } from './rules.js';
 
@@ -269,7 +269,9 @@ function stageAimRelease(state, camera) {
   const releaseX = Math.min(33.1, Math.max(31.6, (left ? left.x : 30.15) + 2.2));
   const visible = predicted.filter((p) => p.x >= releaseX - 0.02);
   if (visible.length < 2) return null;
-  const shown = bendAimCurl(visible, state.spin == null ? 1 : state.spin);
+  // The sim path already bends at the lacquer braid. A sine bow would
+  // hide that kink. The last point is still the sim rest.
+  const shown = visible;
   const start = shown[0];
   const stone = (state.stones || []).find((st) => st && (st.atHack || st.id === 7));
   if (stone) { stone.x = start.x; stone.y = start.y; }
@@ -323,7 +325,10 @@ function replayThrownPath(state) {
     }
   }
   if (pts.length < 2) return pts;
-  return bendAimCurl(pts, state.spin == null ? 1 : state.spin, 0.48);
+  // The frost kinks where the lacquer braid actually curls the line,
+  // and the last point stays on the rested stone.
+  if (!state.__laneDelta) state.__laneDelta = laneCurlDelta(state);
+  return bendPathByLanes(pts, state.__laneDelta);
 }
 
 /** Faint frost left by the previous stone (the guard), not the aim line. */
@@ -443,6 +448,7 @@ function refreshClubHud(state) {
   }
   setWidgetHidden(widgets.planRibbon && widgets.planRibbon.element, !showCard);
   refreshTacticalRail(state, widgets, showMeter);
+  refreshLacquerTag(state);
   const rest = document.getElementById('rest-forecast');
   if (rest) {
     const label = !detail || state.phase === 'aim' || state.shotName
@@ -516,6 +522,58 @@ function refreshTacticalRail(state, widgets, showMeter) {
   };
   rail.update(model);
   state.tacticalRail = model;
+}
+
+/** Live "LACQUER LANE ±Ncm curl" for shots 1–3. The number is laneCurlDelta. */
+function refreshLacquerTag(state) {
+  const shot = state.shotName;
+  const show = shot === 'cover' || shot === 'aim' || shot === 'replay';
+  const el = typeof document !== 'undefined' && document.getElementById
+    ? document.getElementById('lacquer-lane-tag') : null;
+  if (!show) {
+    state.lacquerTag = '';
+    state.lacquerCross = null;
+    state.lacquerTagRect = null;
+    if (el) el.hidden = true;
+    return;
+  }
+  const delta = state.__laneDelta || laneCurlDelta(state);
+  state.__laneDelta = delta;
+  state.lacquerTag = delta.text || '';
+  state.lacquerCross = delta.cross || null;
+  if (el) {
+    el.textContent = state.lacquerTag;
+    el.dataset.text = state.lacquerTag;
+    el.hidden = !state.lacquerTag;
+  }
+}
+
+/** Park the tag beside the knot, clear of the board, the House Cam and the rail. */
+function placeLacquerTag(state, camera) {
+  const el = typeof document !== 'undefined' && document.getElementById
+    ? document.getElementById('lacquer-lane-tag') : null;
+  const text = state.lacquerTag || '';
+  if (!text || !state.lacquerCross || !camera) {
+    state.lacquerTagRect = null;
+    if (el) el.hidden = true;
+    return;
+  }
+  const pt = projectToScreen(camera, state.lacquerCross.x, 0.04, state.lacquerCross.y);
+  const w = Math.min(268, 16 + text.length * 9);
+  const h = 26;
+  let x = Math.round((pt.x || 0) - w * 0.35);
+  let y = Math.round((pt.y || 0) - h - 14);
+  if (y < 100) y = Math.round((pt.y || 0) + 18);
+  if (y > 612) y = 612;
+  if (x < 8) x = 8;
+  if (x + w > 1008) x = 1008 - w;
+  state.lacquerTagRect = { name: 'lacquer-tag', x, y, w, h, opaque: 1 };
+  if (el) {
+    el.hidden = false;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.textContent = text;
+  }
 }
 
 function setWidgetHidden(el, hidden) {
@@ -659,22 +717,10 @@ function layoutPeople(camera, people) {
   });
 }
 
-/** 3D-only cover staging: lanes cross under the moving stone (spec M3). */
+/** Drawn lanes are the lanes the sim rides, so the kink sits on the braid. */
 function stagedLanes(s) {
-  const d = s.delivery;
   const inlayTiles = inlayTilesForState(s);
-  if (s.shotName !== 'cover' || !d) return { lanes: s.lanes || [], knots: s.knots || [], inlayTiles };
-  // FIX2 A cover: knot sits clear of the moving stone (ahead + far side,
-  // near frame centre) so no stone/label covers its centre; sweepers are
-  // offset to the sides by the cast placement.
-  // FIX7 PART1: knot beside the delivery stone (riding it), lanes
-  // shortened so the bands stop at the house edge instead of
-  // crossing the rings under the two decision trajectories.
-  const cx = d.x + 0.35; const cy = d.y - 0.55;
-  const mk = (team, sign, age, strength) => ({ ownerId: team === 'hong' ? 31 : 32, team, age, strength,
-    points: Array.from({length: 9}, (_, i) => { const t = i / 8;
-      return { x: cx - 2.2 + 4.4 * t, y: cy + sign * (0.85 - 1.7 * t) }; }) });
-  return { lanes: [mk('hong', 1, 0, 1.0), mk('bach', -1, 4, 0.35)], knots: [{ x: cx, y: cy, boost: 0.22 }], inlayTiles };
+  return { lanes: s.lanes || [], knots: s.knots || [], inlayTiles };
 }
 function pathData(s) {
   // FIX7 PART3 replay: the actual gold swept path and the dashed
@@ -1233,6 +1279,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
     .filter((p) => p.role === 'sweeper' && !p.offFrame && p.bbox)
     .map((p) => ({ x: p.bbox.x + p.bbox.w * 0.72, y: p.bbox.y + p.bbox.h - 14 }));
   refreshClubHud(s);
+  placeLacquerTag(s, rig.camera);
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
     clubScoreboard: !!window.__sonMaiWidgets,
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,

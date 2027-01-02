@@ -1,5 +1,5 @@
 /** Stone motion core: pebble drag, curl that blooms as the rock */
-import { laneBiasFor, polishFromStone, findLacquerKnots, LANE_HALF, segmentDistance } from './lacquer-lanes-core.js';
+import { laneBiasFor, polishFromStone, findLacquerKnots, knotCurlOf, laneCurlOf, kickRadOf, LANE_HALF, segmentDistance } from './lacquer-lanes-core.js';
 import { generateInlayTiles, inlayBiasAt, inlayTilesForState, mergeIceBias } from './lacquer-inlay-ice.js';
 import { HALLS, BROOM_STYLES } from './data-skips.js';
 import { PHYSICS, SHEET, doubleLaneBias } from './config.js';
@@ -227,7 +227,7 @@ export function laneBiasCached(lanes, stone) {
   }
   for (let i = 0; i < entry.knots.length; i++) {
     if (Math.hypot(stone.x - entry.knots[i].x, stone.y - entry.knots[i].y) <= 0.45) {
-      return { drag: 0.78, curl: 1.22, knot: true };
+      return { drag: 0.78, curl: knotCurlOf(lanes), knot: true, kickRad: kickRadOf(lanes) };
     }
   }
   let best = null;
@@ -244,7 +244,7 @@ export function laneBiasCached(lanes, stone) {
     }
   }
   if (!best) return null;
-  return { drag: 1 - 0.12 * bestStrength, curl: 1 + 0.15 * bestStrength, team: best.team };
+  return { drag: 1 - 0.12 * bestStrength, curl: laneCurlOf(best), team: best.team };
 }
 
 function nearPolyline(points, x, y, half) {
