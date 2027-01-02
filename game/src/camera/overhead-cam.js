@@ -185,11 +185,11 @@ function celebrationTarget(S, viewWidth, viewHeight, insets) {
   };
 }
 
-/** Cup mesh in buildCup: ~0.80 m lathe on the walkway table at (31.50, 2.78).
+/** Cup mesh in buildCup: 0.75 m lathe on the walkway table at (31.50, 2.78).
  * The box is the cup only (handles included), not the 0.90 m table. */
 const CUP_TROPHY_BOX = Object.freeze({
   min: [31.20, 0.90, 2.59],
-  max: [31.81, 1.70, 2.97],
+  max: [31.81, 1.65, 2.97],
 });
 
 function applyCupClose(THREE, api, S, viewWidth, viewHeight) {

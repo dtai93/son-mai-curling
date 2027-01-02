@@ -6289,13 +6289,13 @@ function buildCup(state) {
   const group = new THREE.Group();
   group.name = 'shot-staging-cup';
   const ladder = (state.cup && state.cup.ladder) || [];
-  // ~0.80 m cup on a 0.90 m table on the near walkway, beside the
+  // 0.75 m cup on a 0.90 m table on the near walkway, beside the
   // sheet (not on the ice). Keep this box_cup_aim_effects_3d in step with CUP_TROPHY_BOX
   // in camera/overhead-cam.js. The box_cup_aim_effects_3d is the cup, not the table.
   const px = 31.50;
   const pz = 2.78;
   const tableTop = 0.90;
-  const cupH = 0.80;
+  const cupH = 0.75;
   const info = { trophy: 1, fireworks: 0, skipPlates: 0, bursts: 0,
     podium: { x: px, z: pz },
     finalHouse: { teeX: SHEET.teeX, houseR: SHEET.houseR, numberedRanks: [] },
@@ -6341,7 +6341,9 @@ function buildCup(state) {
   const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.055), goldMat);
   star.position.y = 0.68;
   trophy.add(star);
-  trophy.scale.setScalar(1.08);
+  // 1.02 keeps the on-screen cup <= 0.55 of the shortest winner
+  // (layout peopleHeightsPx) and still above the 240 px floor.
+  trophy.scale.setScalar(1.02);
   trophy.position.set(px, tableTop, pz);
   group.add(trophy);
   // Small plate on the table's near face. The old 1.78 m plaque sat
