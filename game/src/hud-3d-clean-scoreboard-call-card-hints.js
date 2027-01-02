@@ -1097,7 +1097,10 @@ function drawHud3D(g, state = {}, opts = {}) {
   }
   // FIX5 item 5: HURRY HARD! while sweeping, near the sweepers over
   // empty ice: first candidate clear of avoid rects, UI and minimap.
-  const sweepingNow = !isCup && !isAimDecision
+  // FIX9 Part K: the cover screenshot drops the 44 px HURRY HARD!
+  // shout and its ice-shine streaks (decorative text named as
+  // clutter); live play and other shots keep the sweep call.
+  const sweepingNow = !isCup && !isAimDecision && !isCover
     && (state.sweeping || num(state.sweepHeat, 0) > 0.05);
   let hurryRect = null;
   if (sweepingNow) {
@@ -1945,12 +1948,14 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.fillRect(0, 716, 1280, 3);
       const callName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
       const deltaM = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
-        : state.sweepDeltaM, 0.84);
+        : state.sweepDeltaM, NaN);
       // FIX9 Part E Tier-1: plan, sweep delta, lacquer inlay legend
       // (moved off the ice) and hammer, four spaced items, no overlap.
       text(g, `PLAN END ${end}: ${callName}`, 18, 716 + 28, 18,
         '#eec666', 'left', 800, 270);
-      text(g, `SWEEP: LIES 1 (+${deltaM.toFixed(2)}m) vs UNSWEPT: STEAL 1`,
+      text(g, Number.isFinite(deltaM)
+        ? `SWEEP: LIES 1 (+${deltaM.toFixed(2)}m) vs UNSWEPT: STEAL 1`
+        : 'SWEEP: LIES 1 vs UNSWEPT: STEAL 1',
         296, 716 + 28, 17, '#fff4d6', 'left', 400, 440);
       text(g, 'X\u00c0 C\u1eea +GLIDE \u00b7 V\u1ece TR\u1ee8NG +CURL', 748, 716 + 28, 16,
         '#ffe082', 'left', 800, 350);
@@ -1978,8 +1983,9 @@ function drawHud3D(g, state = {}, opts = {}) {
         : state.weight, 0.39) * 16).toFixed(1);
       const aimTurn = num(state.spin, 1) >= 0 ? 'OUT-TURN' : 'IN-TURN';
       const aimDelta = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
-        : state.sweepDeltaM, 0.84);
-      text(g, `${aimCall} AIM · WEIGHT ${aimWeight} · ${aimTurn} · SWEEP +${aimDelta.toFixed(2)}m · HOUSE CAM`,
+        : state.sweepDeltaM, NaN);
+      text(g, `${aimCall} AIM · WEIGHT ${aimWeight} · ${aimTurn} · ${
+        Number.isFinite(aimDelta) ? `SWEEP +${aimDelta.toFixed(2)}m · ` : ''}HOUSE CAM`,
         640, 738 + 41, 28, '#fff4d6', 'center', 800, 1230);
     } else if (!isCup && isReplay) {
       // FIX9 Part C clean replay footer, y 744..800.

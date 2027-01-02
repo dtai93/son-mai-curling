@@ -19,6 +19,8 @@ import { TRIALS } from './data-trials.js';
 import { HALLS, RIVAL_SKIPS, hallById } from './data-skips.js';
 import { TET_STAGES } from './tet-cup.js';
 import { FEATS } from './data-feats.js';
+import { predictShotTrajectory } from './physics-sim.js';
+import { SHEET } from './config.js';
 
 const SANS = '"Segoe UI", Candara, "Trebuchet MS", sans-serif';
 const GOLD = '#eec666';
@@ -84,8 +86,21 @@ const SHOWCASE_LABELS = {
   18: { title: 'FREEZE PIN', objective: 'Freeze on the shot rock' },
   24: { title: 'INLAY PEEL', objective: 'Ride Xà Cừ +8% glide' },
   30: { title: 'COME-AROUND', objective: 'Curl behind corner guard' },
-  36: { title: 'TẾT CUP FINAL', objective: 'Sweep +0.84 m to win 6-5' },
+  36: { title: 'TẾT CUP FINAL', objective: () => `Sweep +${coverSweepDeltaM().toFixed(2)} m to win 6-5` },
 };
+/** FIX9 Part K: puzzle #36 is the cover's End 8 last stone, so its
+ * sweep gain is the same physics-computed swept-vs-unswept endpoint
+ * distance the cover shows (cover staging: aimY 1.2, weight 0.32,
+ * spin -1, swept at sweepHeat 0.3 vs unswept sweep 0). */
+function coverSweepDeltaM() {
+  const base = { x: SHEET.hackX, y: 0, aimY: 1.2, weight: 0.32, spin: -1 };
+  const unswept = predictShotTrajectory({ ...base, sweep: 0 }) || [];
+  const swept = predictShotTrajectory({ ...base, sweep: 0.3 }) || [];
+  if (!unswept.length || !swept.length) return 0;
+  const u = unswept[unswept.length - 1];
+  const w = swept[swept.length - 1];
+  return Math.hypot(w.x - u.x, w.y - u.y);
+}
 /** FIX9 Part G showcase ladder statuses, row order KHÓI first. */
 const SHOWCASE_LADDER_STATUS = ['28/36 ★ · FINAL', 'DEFEATED 6-4',
   'DEFEATED 5-3', 'DEFEATED 7-4', 'DEFEATED 6-2', 'DEFEATED 5-4'];
@@ -333,7 +348,9 @@ export function drawPuzzleHub(g, state) {
       selected ? GOLD : 'rgba(238,198,102,0.45)', selected ? 4 : 2, 12);
     const label = hub.showcase ? SHOWCASE_LABELS[card.n] : null;
     const title = label ? label.title : card.title;
-    const objective = label ? label.objective : card.objective;
+    const objective = label
+      ? (typeof label.objective === 'function' ? label.objective() : label.objective)
+      : card.objective;
     const rect = {
       name: `hub-card-${card.n}`, x, y, w: CARD.w, h: CARD.h, opaque: 1,
       label: `#${String(card.n).padStart(2, '0')} ${title}`,

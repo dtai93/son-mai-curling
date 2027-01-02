@@ -4115,7 +4115,7 @@ function checkM4(shot, layout, fails) {
     if (shot.kind === 'aim') {
       if (!footer || footer.x !== 0 || footer.y !== 738 || footer.w !== 1280 || footer.h !== 62)
         fails.push(`${shot.id} 3d-aim-footer ${JSON.stringify(footer)} want 0,738 1280x62`);
-      if (!footerTexts.includes('DRAW AIM · WEIGHT 6.2 · OUT-TURN · SWEEP +0.84m · HOUSE CAM'))
+      if (!footerTexts.includes(`DRAW AIM · WEIGHT 6.2 · OUT-TURN · SWEEP +${Number(layout.paths && layout.paths.deltaM).toFixed(2)}m · HOUSE CAM`))
         fails.push(`${shot.id} 3d-aim-footer-text missing draw aim line`);
       else REPORT.push(`${shot.id} aim footer 1280x62 at y738, draw aim line`);
     }

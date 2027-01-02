@@ -761,7 +761,10 @@ function renderFrame3D(canvas, hudCanvas, state) {
     pip: showPip, pipRect,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,
-    sweepDeltaM: s.shotName === 'cover' ? sweepDeltaM : undefined,
+    // FIX9 Part K: every shot passes its own physics-computed
+    // swept-vs-unswept endpoint distance (aim used to fall back to
+    // the stale 0.84 constant in the HUD).
+    sweepDeltaM: sweepDeltaM != null ? sweepDeltaM : undefined,
     pathTags: coverPathTags, pathTagAvoid,
     forecastTagRect: (() => {
       // Same tag geometry shot staging draws (anchor = forecast mean),
