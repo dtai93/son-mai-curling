@@ -12,6 +12,9 @@ import { SHOP_PANEL_RECT, drawLiXiShopPanel, ensureShop } from './li-xi-shop-cos
 import { ensureDaily } from './daily-challenge-seeded.js';
 import { ensureSkins, isSkinsMode, skinsAtStake } from './skins-mode-carryover.js';
 import { hotseatHudPrompt, isHotseat } from './local-two-player-hotseat.js';
+import { RIVAL_SKIPS, HALLS } from './data-skips.js';
+import { TRIALS } from './data-trials.js';
+import { FEATS } from './data-feats.js';
 
 export { drawHud3D, coveredArea, drawAimCallDetail };
 
@@ -1749,9 +1752,19 @@ function drawHud3D(g, state = {}, opts = {}) {
       result.shopButtons = panel.buttons;
     }
 
-    // --- Bottom hint bar: one row (cup roster footer replaces it) ---
+    // --- Bottom hint bar: one row (cup roster footer replaces it).
+    // Cover scene only: the hint bar band carries ONE content strip
+    // built from real game data; live play keeps the FIX5 hint bar. ---
     const hy = HUD_LAYOUT.hintBar.y;
-    if (!isCup) {
+    if (!isCup && isCover) {
+      g.fillStyle = 'rgb(32,18,14)';
+      g.fillRect(0, hy, 1280, HUD_LAYOUT.hintBar.h);
+      g.fillStyle = 'rgb(238,198,102)';
+      g.fillRect(0, hy, 1280, 3);
+      const trialStars = TRIALS.reduce((sum, t) => sum + t.stars.length, 0);
+      text(g, `${RIVAL_SKIPS.length} RIVAL SKIPS · ${HALLS.length} VIETNAM LACQUER RINKS · ${trialStars} LAST-STONE PUZZLES · ${FEATS.length} CLUBS · TOURNAMENT BRACKET`,
+        46, hy + 24, 18, 'rgb(255,232,158)', 'left', 700);
+    } else if (!isCup) {
     g.fillStyle = C.lacquerDark;
     g.fillRect(0, hy, 1280, HUD_LAYOUT.hintBar.h);
     g.fillStyle = C.gold;
