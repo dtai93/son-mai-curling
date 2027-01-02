@@ -3311,7 +3311,7 @@ function checkM3(shot, layout, fails) {
   }
   if (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') {
     const pip = layout.pip;
-    const wantPipH = shot.kind === 'cover' ? 262 : 240; // FIX9-G cover +22 forecast line
+    const wantPipH = shot.kind === 'cover' ? 275 : 240; // FIX9-I cover +35 stacked FORECAST row
     if (!pip || !pip.rect || pip.rect.x !== 938 || pip.rect.y !== 64 || pip.rect.w !== 330 || pip.rect.h !== wantPipH)
       fails.push(`${shot.id} 3d-pip-rect ${pip && pip.rect ? `${pip.rect.x},${pip.rect.y} ${pip.rect.w}x${pip.rect.h}` : 'missing'} want 938,64 330x${wantPipH}`);
     else if (!Array.isArray(pip.measures) || pip.measures.length < 2) fails.push(`${shot.id} 3d-pip-measures ${pip.measures && pip.measures.length} want >=2 cm labels`);
@@ -3344,6 +3344,21 @@ function checkM3(shot, layout, fails) {
       if (pip.title !== 'HOUSE CAM' || pipArrows.some((a) => a.bubble))
         fails.push(`${shot.id} 3d-pip-clean title=${pip.title} bubbles=${pipArrows.filter((a) => a.bubble).length} want HOUSE CAM, no % bubbles (FIX9-D)`);
       else REPORT.push(`${shot.id} pip clean HOUSE CAM, no % bubbles, ${pipArrows.length} plan arcs`);
+      // FIX9 Part I: FORECAST row below the clipped diagram row,
+      // >=8px clear, both bottom lines inside the panel, every
+      // diagram stone fully inside the diagram row.
+      if (shot.kind === 'cover') {
+        const d = pip.diagramRect;
+        const stonesIn = d && pip.tactical && pip.tactical.stones.filter((st) => st.inHouse).every((st) =>
+          st.x - st.r >= d.x - 1 && st.x + st.r <= d.x + d.w + 1
+          && st.y - st.r >= d.y - 1 && st.y + st.r <= d.y + d.h + 1);
+        if (!d || !Number.isFinite(pip.forecastY)
+          || d.y + d.h + 8 > pip.forecastY - 14
+          || pip.forecastY + 7 > pip.rect.y + pip.rect.h - 34
+          || !stonesIn)
+          fails.push(`${shot.id} 3d-pip-forecast-row diagram=${JSON.stringify(d)} forecastY=${pip.forecastY} stonesIn=${stonesIn} want diagram bottom +8 <= forecast top, forecast above SHOT ROCK pill, stones inside diagram (FIX9-I)`);
+        else REPORT.push(`${shot.id} pip forecast row clear of diagram by ${Math.round(pip.forecastY - 14 - (d.y + d.h))}px, stones inside diagram (FIX9-I)`);
+      }
     }
     // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
     // projected from the recorded camera, not from a recorded bbox.

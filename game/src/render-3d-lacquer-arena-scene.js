@@ -689,11 +689,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
         label: `FORECAST \u00b7 ${plan.stopCm} cm \u00b7 ${inHousePct}% IN HOUSE`,
       };
     })();
-  // FIX9 Part G: cover HOUSE CAM grows by one line height (22px) to
-  // carry the FORECAST line above the SHOT ROCK summary; aim/replay
-  // keep the canonical 330x240 rect.
+  // FIX9 Part I: cover HOUSE CAM extends downward 13px past the
+  // Part G height (240+35 total, same x/w, never wider over the
+  // ice, bottom still clear of the main house ring) so header,
+  // clipped diagram, FORECAST row and SHOT ROCK pill stack
+  // without overlap; aim/replay keep the 330x240 rect.
   const pipRect = showPip
-    ? (coverForecast ? { ...HOUSE_PIP_RECT, h: HOUSE_PIP_RECT.h + 22 } : HOUSE_PIP_RECT)
+    ? (coverForecast ? { ...HOUSE_PIP_RECT, h: HOUSE_PIP_RECT.h + 35 } : HOUSE_PIP_RECT)
     : null;
   const hud = drawHud3D(hudCtx, s, { shot: s.shotName, cover: s.shotName === 'cover',
     hallId, hallName: (HALL_ATMOSPHERES[hallId] || {}).name || hallId,
@@ -833,12 +835,12 @@ function renderFrame3D(canvas, hudCanvas, state) {
       .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sheenStreaks ? ['ice-gloss-sheen'] : []),
     texts: hubInfo ? hubInfo.texts : (hud.texts || []).concat(stagingHud.texts || [],
       pip && pip.forecastLine ? [{ text: pip.forecastLine,
-        x: pip.rect.x + pip.rect.w / 2, y: pip.rect.y + pip.rect.h - 45,
+        x: pip.rect.x + pip.rect.w / 2, y: pip.forecastY,
         size: 17, w: 272, align: 'center',
         bbox: { l: pip.rect.x + pip.rect.w / 2 - 136,
-          t: pip.rect.y + pip.rect.h - 59,
+          t: pip.forecastY - 14,
           r: pip.rect.x + pip.rect.w / 2 + 136,
-          b: pip.rect.y + pip.rect.h - 38 } }] : []),
+          b: pip.forecastY + 7 } }] : []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
     vietnamMap: stagingHud.vietnamMap || null,

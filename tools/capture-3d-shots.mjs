@@ -270,9 +270,10 @@ function validateLayout(shot, layout) {
       bad('hub grey instruction line present (FIX9-G)');
   } else if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
-    // FIX9 Part G: cover HOUSE CAM is 330x262 (extra FORECAST line);
+    // FIX9 Part I: cover HOUSE CAM is 330x275 (FORECAST row stacked
+    // below the clipped diagram, panel extended 13px past Part G);
     // aim keeps 330x240.
-    const wantH = shot === 'cover' ? 262 : 240;
+    const wantH = shot === 'cover' ? 275 : 240;
     if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== wantH) bad(`pip rect 938,64 330x${wantH}`);
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
   } else if (layout.pip) bad('pip present on cup');

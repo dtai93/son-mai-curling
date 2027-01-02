@@ -384,13 +384,42 @@ export function createHouseCam(deps) {
    */
   function drawHouseCamOverlay(g, stones, options = {}) {
     const rect = options.rect || HOUSE_PIP_RECT;
-    // FIX9 Part G: optional FORECAST line inside the panel, directly
-    // above the SHOT ROCK summary pill. The caller enlarges the rect
-    // height by the line height (22px); the tactical view keeps the
-    // original height so rings/stones/arrows do not stretch, and the
-    // line sits on the light panel strip that opens up below them.
+    // FIX9 Part I: with a FORECAST line the panel is stacked rows
+    // that never overlap: header (30px), house diagram, a 10px clear
+    // gap, the FORECAST row (26px) on the plain light panel, then
+    // the SHOT ROCK pill (34px incl. bottom margin). The caller
+    // extends the panel downward (at most 20px past Part G) and the
+    // diagram is drawn slightly smaller (92% scale), centred in its
+    // own row and clipped to it, so the outer blue ring, every
+    // stone and both trajectory lines end inside the diagram row,
+    // at least 8px clear of the FORECAST text below.
     const forecastLine = options.forecastLine ? String(options.forecastLine) : '';
-    const viewRect = forecastLine ? { ...rect, h: rect.h - 22 } : rect;
+    let diagramRect = null;
+    let forecastY = null;
+    let viewRect = rect;
+    if (forecastLine) {
+      const headerH = 30;
+      const gapH = 10;
+      const forecastH = 26;
+      const footerH = 34;
+      diagramRect = {
+        x: rect.x + 6,
+        y: rect.y + headerH,
+        w: rect.w - 12,
+        h: rect.h - headerH - gapH - forecastH - footerH,
+      };
+      forecastY = diagramRect.y + diagramRect.h + gapH + forecastH / 2;
+      const baseScale = housePipPxPerMetre({ w: rect.w, h: rect.h - 35 });
+      const fitScale = (diagramRect.h / 2 - 6) / SHEET.houseR;
+      const scale = Math.min(baseScale * 0.92, fitScale);
+      const viewH = 2 * HOUSE_CAM_HALF_HEIGHT_M * scale;
+      viewRect = {
+        x: rect.x,
+        y: diagramRect.y + diagramRect.h / 2 - viewH / 2,
+        w: rect.w,
+        h: viewH,
+      };
+    }
     // FIX9 Part D: clean House Cam — numbered stones, swept/unswept
     // mini-arcs and the cm measure bar only, no floating % bubbles
     // (they duplicated the forecast data). One crisp HOUSE CAM header
@@ -458,7 +487,7 @@ export function createHouseCam(deps) {
     // bubble geometry in the sidecar either.
     arrows.forEach((arrow) => { arrow.bubble = null; });
 
-    if (!g) return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, button: buttonPx, measures, tactical };
+    if (!g) return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, forecastY, diagramRect, button: buttonPx, measures, tactical };
 
     g.save();
     // Clean top-down ice + rings, clipped to the PiP interior. This
@@ -476,18 +505,28 @@ export function createHouseCam(deps) {
       g.fillStyle = PALETTE.ice;
     }
     g.fillRect(rect.x, rect.y, rect.w, rect.h);
+    // FIX9 Part I: everything diagrammatic (sheet lines, rings,
+    // arrows, measure lines, stones) is clipped to the diagram row
+    // so nothing can run through the FORECAST line below it.
+    const clipRect = diagramRect || rect;
+    if (diagramRect) {
+      g.save();
+      g.beginPath();
+      g.rect(diagramRect.x, diagramRect.y, diagramRect.w, diagramRect.h);
+      g.clip();
+    }
     // Sheet lines: centre line (vertical, sheet +X is up), tee line and
     // back line (horizontal).
     g.strokeStyle = 'rgba(31,95,191,0.35)';
     g.lineWidth = 2;
     g.beginPath();
-    g.moveTo(buttonPx.x, rect.y);
-    g.lineTo(buttonPx.x, rect.y + rect.h);
-    g.moveTo(rect.x, buttonPx.y);
-    g.lineTo(rect.x + rect.w, buttonPx.y);
+    g.moveTo(buttonPx.x, clipRect.y);
+    g.lineTo(buttonPx.x, clipRect.y + clipRect.h);
+    g.moveTo(clipRect.x, buttonPx.y);
+    g.lineTo(clipRect.x + clipRect.w, buttonPx.y);
     const backY = projectHousePip(SHEET.backX, 0, viewRect).y;
-    g.moveTo(rect.x, backY);
-    g.lineTo(rect.x + rect.w, backY);
+    g.moveTo(clipRect.x, backY);
+    g.lineTo(clipRect.x + clipRect.w, backY);
     g.stroke();
     // House rings, outside in: blue 12-ft, white 8-ft, red 4-ft, button.
     const ring = (radiusM, colour) => {
@@ -589,6 +628,7 @@ export function createHouseCam(deps) {
     g.lineWidth = 1.5;
     g.strokeStyle = PALETTE.deep;
     g.stroke();
+    if (diagramRect) g.restore();
     g.restore();
 
     // HOUSE CAM header label, clean top-left corner of the white box:
@@ -601,15 +641,16 @@ export function createHouseCam(deps) {
       g.fillText(title, rect.x + 12, rect.y + 22);
     }
 
-    // FIX9 Part G FORECAST line: dark text on the light panel, same
-    // size as the SHOT ROCK summary line, no extra box, directly
-    // above the summary pill.
+    // FIX9 Part I FORECAST row: dark bold text (>=15px) on the
+    // plain light panel strip between the clipped diagram row
+    // (10px clear above) and the SHOT ROCK pill, fully inside the
+    // panel, no diagram element behind it.
     if (forecastLine) {
       fitFont(g, forecastLine, 17, rect.w - 36);
       g.fillStyle = '#481612';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(forecastLine, rect.x + rect.w / 2, rect.y + rect.h - 45);
+      g.fillText(forecastLine, rect.x + rect.w / 2, forecastY);
     }
 
     // Cm summary pill along the bottom inside the frame; the whole
@@ -637,7 +678,7 @@ export function createHouseCam(deps) {
     g.stroke();
 
     g.restore();
-    return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, button: buttonPx, measures, tactical };
+    return { rect: { ...rect }, title, summary, forecastLine: forecastLine || null, forecastY, diagramRect, button: buttonPx, measures, tactical };
   }
 
   return {
