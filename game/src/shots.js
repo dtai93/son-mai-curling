@@ -16,6 +16,7 @@ import { applyShotToMomentum, createMomentumState } from './momentum-crowd-roar.
 import { beginMulticamRecording, finalizeMulticam, setMulticamCursor } from './replay-multicam-slowmo.js';
 import { awardMatchReward, buyOrEquip, ensureShop } from './li-xi-shop-cosmetics.js';
 import { ensureDaily } from './daily-challenge-seeded.js';
+import { openPuzzleHub } from './puzzle-tournament-hub.js';
 
 export function createMatch(seed, mode) {
   const safeSeed = (seed >>> 0) || 1;
@@ -115,13 +116,13 @@ function hallArt(state, id, badge) {
 }
 
 export function buildShotScene(name, seed) {
-  const map = { sweep: 'cover', cover: 'cover', takeout: 'replay', replay: 'replay', summary: 'cup', cup: 'cup', aim: 'aim' };
+  const map = { sweep: 'cover', cover: 'cover', takeout: 'replay', replay: 'replay', puzzles: 'replay', summary: 'cup', cup: 'cup', aim: 'aim' };
   const scene = map[name] || 'aim';
   const state = createMatch(seed || 1, 'ai');
   state.frozen = true;
   if (scene === 'aim') buildAim(state);
   else if (scene === 'cover') buildSweep(state);
-  else if (scene === 'replay') buildTakeout(state);
+  else if (scene === 'replay') { buildTakeout(state); stagePuzzleHub(state); }
   else buildSummary(state);
   state.frozen = true;
   state.shotName = scene;
@@ -1012,4 +1013,20 @@ function emptyReplay() {
     savedPhase: 'aim',
     hold: null,
   };
+}
+
+/** FIX9 Part F: screenshot 3 is the real Puzzle & Tournament Hub
+ * opened over the staged replay scene (the live multicam replay is
+ * untouched; closing the hub in live play returns to the match). The
+ * cup progress is played through the real bracket: the opening win
+ * over Mai is recorded with recordMatchResult, so the ladder row and
+ * the next-match stage are the bracket's own state. Trial stars match
+ * the staged double's 14/36 banked total. */
+function stagePuzzleHub(state) {
+  state.cup = createLacquerCup(state.seed);
+  recordMatchResult(state.cup, { winner: 'hong', hong: 6, bach: 4 });
+  state.tetCup = state.cup;
+  state.trialStarsTotal = 14;
+  state.progress = { feats: 12, featsTotal: 18, trials: 14, trialsTotal: 36, knots: 3 };
+  openPuzzleHub(state, { showcase: true });
 }

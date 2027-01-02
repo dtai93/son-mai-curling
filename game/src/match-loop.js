@@ -26,6 +26,7 @@ import { analyzePlayerHabits, chooseAiShot, selectAiPersonality } from './khoi-a
 import { TOUR_ROUTE, tourSummary } from './vietnam-tour.js';
 import { advanceTournamentBracket, celebrationFrame, cupHallId, cupSkipId, playDrumHit, recordMatchResult } from './tet-cup.js';
 import { TRIALS, evaluateTrial } from './data-trials.js';
+import { PUZZLE_CARDS, closePuzzleHub, ensureHub, hubSetPage, openPuzzleHub } from './puzzle-tournament-hub.js';
 import { FEATS, checkFeats } from './data-feats.js';
 import { HALL_ART, hallArtForShot } from './halls-art.js';
 import { gradeShotToast, tickJuice } from './impact-juice-gold-leaf.js';
@@ -173,6 +174,9 @@ export function bootSonMai(canvas) {
     trial: () => {
       state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     },
+    hub: (action, arg) => {
+      state = hubAction(state, action, arg);
+    },
     next: () => {
       state = requestNext(state);
     },
@@ -183,7 +187,35 @@ export function bootSonMai(canvas) {
   // R resurfaces the ice (2 charges per match); B broom, H hall, G game mode,
   // T tactical trial. Capture phase so R wins over the legacy replay binding.
   window.addEventListener('keydown', (event) => {
-    if (state.frozen || state.phase === 'title') return;
+    if (state.frozen) return;
+    // FIX9 Part F: T toggles the Puzzle & Tournament Hub from anywhere
+    // in live play; while it is open it owns Esc/arrows/Enter.
+    if (event.code === 'KeyT') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.hub && state.hub.open) closePuzzleHub(state);
+      else openPuzzleHub(state);
+      return;
+    }
+    if (state.hub && state.hub.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      const hub = state.hub;
+      if (event.code === 'Escape') closePuzzleHub(state);
+      else if (event.code === 'ArrowRight' || event.code === 'ArrowDown') {
+        hub.showcase = false;
+        hub.selected = Math.min(PUZZLE_CARDS.length - 1, hub.selected + 1);
+        hub.page = Math.floor(hub.selected / 6);
+      } else if (event.code === 'ArrowLeft' || event.code === 'ArrowUp') {
+        hub.showcase = false;
+        hub.selected = Math.max(0, hub.selected - 1);
+        hub.page = Math.floor(hub.selected / 6);
+      } else if (event.code === 'Enter' || event.code === 'Space') {
+        state = hubAction(state, 'card', hub.selected);
+      }
+      return;
+    }
+    if (state.phase === 'title') return;
     if (event.code === 'KeyR') {
       event.preventDefault();
       event.stopPropagation();
@@ -205,8 +237,6 @@ export function bootSonMai(canvas) {
         const daily = ensureDaily(state);
         state.message = `Lì xì shop · balance ${ensureShop(state).balance} · daily: ${daily.goal} (${daily.progress}/${daily.target}) +${daily.reward}.`;
       }
-    } else if (event.code === 'KeyT') {
-      state = startTrial(state, (state.trialIndex || 0) + (state.gameMode === 'trial' ? 1 : 0));
     }
   }, true);
   window.__sonMai = () => state;
@@ -564,6 +594,37 @@ export function switchGameMode(state, name) {
   return next;
 }
 
+/** FIX9 Part F hub actions: card starts that trial, ladder row
+ * challenges that skip (Tet Cup when it is the current stage opponent,
+ * a quick match otherwise), prev/next paginate all 36 cards. */
+function hubAction(state, action, arg) {
+  if (!state || state.frozen) return state;
+  ensureV61State(state);
+  if (action === 'prev') { hubSetPage(state, state.hub.page - 1); return state; }
+  if (action === 'next') { hubSetPage(state, state.hub.page + 1); return state; }
+  if (action === 'close') { closePuzzleHub(state); return state; }
+  if (action === 'card') {
+    const card = PUZZLE_CARDS[Math.max(0, Math.min(PUZZLE_CARDS.length - 1, arg | 0))];
+    if (!card) return state;
+    const next = startTrial(state, card.trialIndex);
+    next.message = `Puzzle ${card.n}/36 · ${card.title} ${card.tier}★: ${card.objective}. ${next.message}`;
+    return next;
+  }
+  if (action === 'ladder') {
+    const skipId = String(arg || '');
+    if (!RIVAL_SKIPS.some((skip) => skip.id === skipId)) return state;
+    if (state.cup && cupSkipId(state.cup) === skipId && !state.cup.complete) {
+      const next = switchGameMode(state, 'cup');
+      next.message = `Tết Cup challenge: ${skipById(skipId).name} at ${next.hall.name}.`;
+      return next;
+    }
+    const next = startMatch(state, 'quick', skipId);
+    next.message = `Challenge match vs ${skipById(skipId).name} at ${next.hall.name}.`;
+    return next;
+  }
+  return state;
+}
+
 export function startTrial(state, index) {
   if (!state || state.frozen) return state;
   ensureV61State(state);
@@ -746,6 +807,7 @@ function ensureV61State(state) {
   if (!state.trialStars) state.trialStars = {};
   if (typeof state.trialStarsTotal !== 'number') state.trialStarsTotal = trialStarsTotal(state);
   if (typeof state.trialIndex !== 'number') state.trialIndex = 0;
+  ensureHub(state); // FIX9 Part F puzzle/tournament hub (closed by default)
   if (typeof state.stonesThrownTotal !== 'number') state.stonesThrownTotal = state.stonesThrown || 0;
   if (typeof state.sweepStamina !== 'number') state.sweepStamina = 1;
   if (typeof state.broomHeat !== 'number') state.broomHeat = 0;

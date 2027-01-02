@@ -13,7 +13,7 @@
 - **5 halls, 5 ice reports** — Cửu Long, Hà Nội Red Pavilion, Đà Lạt Pine Sheet, Huế Imperial Rink and Hội An Lantern Sheet, each with a per-hall ice report (temperature, friction, curl) priced into the physics, the forecast and the weight meter.
 - **Momentum + crowd** — shot quality swings a momentum bar, lifts the 3D crowd to its feet and triggers a synthesized roar on big stones.
 - **Multicam slow-mo replay** — the last stone is re-cut from three cameras (broadcast 2×, house 0.25× through the impact, stone-cam 0.5×), replayed from the real recorded poses, not a video.
-- **Modes and meta** — quick match, the 5-stage Tết Cup 2027 on the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An), 12 Tactical Trials for 36★, 18 Lacquer Feats, skins with carry-over, local two-player hotseat, a lì xì shop (3 brooms × 3 jackets × 3 handles) and a daily seeded challenge.
+- **Modes and meta** — quick match, the 5-stage Tết Cup 2027 on the Vietnam tour (Cửu Long → Hà Nội → Đà Lạt → Huế → Hội An), 12 Tactical Trials for 36★ (36 last-stone puzzle challenges in the **T** hub, with the 18-club Tết Cup ladder), 18 Lacquer Feats, skins with carry-over, local two-player hotseat, a lì xì shop (3 brooms × 3 jackets × 3 handles) and a daily seeded challenge.
 - **Real curling underneath** — hammer and last-stone tactics, the five-rock Free Guard Zone, eight ends and an extra end if the hall is level, 3 broom rigs with sweeper stamina and broom heat.
 - **Offline, no network** — vendored three.js r170 (`game/vendor/three.module.min.js`, MIT, see `game/vendor/THREE-LICENSE.txt`) + procedural models, synthesized WebAudio; no build step.
 
@@ -40,7 +40,7 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 - Hold Space, or hold the mouse on the ice, to sweep your stone — watch stamina and broom heat.
 - **C** cycles the camera (broadcast, aim, house, replay). **E** arms your skip's once-per-match ability card.
 - **R** resurfaces the ice (2 per match), wiping all lacquer lanes and knots. **M** measures the house. **N**, or NEXT END, scores the end and moves the hammer. **P** pauses.
-- **B** cycles broom rig, **H** hall, **G** game mode, **T** tactical trial, **S** opens the lì xì shop and daily challenge.
+- **B** cycles broom rig, **H** hall, **G** game mode, **T** opens the Puzzle & Tournament Hub (36 puzzle cards, rival ladder; click a card to play that trial, click a skip to challenge them), **S** opens the lì xì shop and daily challenge.
 - The mode strip switches QUICK / CUP / TRIAL / SKINS / 2P: skins pays one skin per end (hammer needs 2, a steal takes it, blank or hammer-1 carries over); 2P is local hotseat, P1 Hồng Hạc vs P2 Bạch Ngọc, AI off.
 
 ## The halls
@@ -55,7 +55,7 @@ Open the hall at `http://127.0.0.1:8080`. No build step. The page is static and 
 
 - `?shot=cover&seed=1` — the 1280×800 cover: end 8 tied 5–5, last stone sweeping home in 3D, HURRY HARD! over the ice, forecast line to the ghost stone, minimap, inlay callouts and the House Cam with numbered stones.
 - `?shot=aim&seed=1` — 3D aim view: 8-call shot wheel, weight meter with ice bands, Monte Carlo forecast fan and 3-plan deck, ice report, ability cards and the rival's read on you.
-- `?shot=replay&seed=1` — multicam slow-mo replay of a double takeout, Trial 5/12, before-ghosts at the displaced stones' pre-impact spots, momentum needle and crowd on its feet.
+- `?shot=replay&seed=1` — the Puzzle & Tournament Hub over the staged replay scene: 36 last-stone puzzles (showcase cards 1/12/18/24/30/36 with top-down house diagrams), 8 rival skips and the 18-club Tết Cup ladder. The live multicam slow-mo replay itself runs in-match after every delivery.
 - `?shot=cup&seed=1` — Vietnam tour map with Hội An marked as the final stop, Tết Cup 2027 trophy and bracket, lì xì shop unlocks, daily challenge, stars and feats.
 
 ## License

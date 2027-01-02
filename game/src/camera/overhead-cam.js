@@ -62,7 +62,10 @@ export function createOverheadCam(deps) {
   } = deps;
 
   const rigDefs = {
-  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.45, 8.92, 6.10], target: [35.5, 0.68, 0.5], fov: 32.5 }),
+  // FIX9 Part F: steeper high-clarity cover camera (~64deg pitch):
+  // the 12-ft house reads circular and large while the 3D tilt keeps
+  // players' bodies/legs/brooms and the crimson hall boards visible.
+  broadcast: Object.freeze({ type: 'perspective', label: 'broadcast-dalat', pos: [36.35, 10.05, 4.55], target: [35.50, 0.48, 0.40], fov: 31.5 }),
   replay: Object.freeze({ type: 'perspective', label: 'house-topdown-hue', pos: [33.5, 11, 4.5], target: [35.4, 0, 0], fov: 38 }),
   cup: Object.freeze({ type: 'perspective', label: 'podium-hero-hoian', pos: [32.2, 4.2, 7.2], target: [35.5, 0.75, 0], fov: 40 }),
   house: Object.freeze({

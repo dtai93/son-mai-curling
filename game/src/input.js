@@ -97,6 +97,7 @@ export function bindKeyboardAndMouse(canvas, api) {
   window.addEventListener('keydown', (event) => {
     const live = state();
     if (live.frozen) return;
+    if (live.hub && live.hub.open) return; // hub owns keys while open (FIX9-F)
     api.unlock();
     const key = event.code;
     if (live.phase === 'title') {
@@ -226,6 +227,10 @@ function pressButton(api, live, id) {
   else if (id === 'broom' && api.broom) api.broom();
   else if (id === 'hall' && api.hall) api.hall();
   else if (id === 'trial' && api.trial) api.trial();
+  else if (id.indexOf('hub:card:') === 0 && api.hub) api.hub('card', Number(id.slice(9)));
+  else if (id.indexOf('hub:ladder:') === 0 && api.hub) api.hub('ladder', id.slice(11));
+  else if (id === 'hub:prev' && api.hub) api.hub('prev');
+  else if (id === 'hub:next' && api.hub) api.hub('next');
   else if (id.indexOf('gameMode:') === 0 && api.gameMode) api.gameMode(id.slice(9));
   else if (id.indexOf('weight:') === 0) api.setWeight(Number(id.slice(7)));
   else if (id === 'local') api.start('local');

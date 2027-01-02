@@ -13,6 +13,7 @@ import { chooseAiShot, evaluateSignatureShot, selectAiPersonality } from '../gam
 import { TOUR_ROUTE, tourSummary } from '../game/src/vietnam-tour.js';
 import { celebrationFrame, createLacquerCup, playDrumHit, recordMatchResult } from '../game/src/tet-cup.js';
 import { buildShotScene } from '../game/src/shots.js';
+import { PUZZLE_CARDS, drawPuzzleHub, hubLadderRows, hubSetPage, hubVisibleCards, openPuzzleHub } from '../game/src/puzzle-tournament-hub.js';
 import { drawHouseCamOverlay } from '../game/src/house-cam-measures-cm-distances.js';
 import { mulberry32 } from '../game/src/random.js';
 import { generateInlayTiles, inlayBiasAt, inlayTilesForState } from '../game/src/lacquer-inlay-ice.js';
@@ -80,6 +81,7 @@ assertReplayMulticamSlowmo();
 assertLiXiShopDaily();
 assertSkinsHotseat();
 assertTrial8KnotRide();
+assertPuzzleHub();
 assertTourTetSignatures();
 
 
@@ -1615,4 +1617,43 @@ try {
   try { browser.kill(); } catch (err) { void err; }
   try { server.kill(); } catch (err) { void err; }
   if (ws) ws.close();
+}
+
+/**
+ * FIX9 Part F: the Puzzle & Tournament Hub is backed by real data --
+ * 36 cards (12 trials x 3 star tiers, real seeded stones), 8 rival
+ * ladder rows, pagination over all 36, showcase spread for shot 3.
+ */
+function assertPuzzleHub() {
+  if (PUZZLE_CARDS.length !== 36) throw new Error(`hub cards ${PUZZLE_CARDS.length} want 36`);
+  if (PUZZLE_CARDS[0].n !== 1 || PUZZLE_CARDS[35].n !== 36) throw new Error('hub card numbering');
+  if (!PUZZLE_CARDS.every((c) => c.stones.length >= 1 && c.objective && c.venue)) {
+    throw new Error('hub card missing stones/objective/venue');
+  }
+  const staged = buildShotScene('replay', 1);
+  if (!staged.hub || !staged.hub.open || !staged.hub.showcase) throw new Error('replay shot hub not open showcase');
+  const shown = hubVisibleCards(staged).map((c) => c.n);
+  if (JSON.stringify(shown) !== JSON.stringify([1, 12, 18, 24, 30, 36])) {
+    throw new Error(`hub showcase ${JSON.stringify(shown)}`);
+  }
+  const ladder = hubLadderRows(staged);
+  if (ladder.length !== 8) throw new Error(`hub ladder ${ladder.length} want 8`);
+  if (!/DEFEATED 6-4|DEFEATED 6\u20134/.test(ladder[0].status)) {
+    throw new Error(`hub ladder mai status "${ladder[0].status}" want DEFEATED 6-4 from recorded bracket`);
+  }
+  if (!/NEXT MATCH/.test(ladder[1].status)) throw new Error(`hub ladder khoi status "${ladder[1].status}" want NEXT MATCH`);
+  const info = drawPuzzleHub(null, staged);
+  if (info.cards.length !== 6 || info.ladder.length !== 6 || info.puzzleTotal !== 36
+    || info.rivalTotal !== 8 || info.clubTotal !== 18) {
+    throw new Error('hub draw record totals/cards/ladder');
+  }
+  const live = buildShotScene('aim', 1);
+  live.frozen = false;
+  openPuzzleHub(live);
+  const seen = new Set();
+  for (let page = 0; page < 6; page++) {
+    hubSetPage(live, page);
+    for (const card of hubVisibleCards(live)) seen.add(card.n);
+  }
+  if (seen.size !== 36) throw new Error(`hub pagination covers ${seen.size}/36 cards`);
 }

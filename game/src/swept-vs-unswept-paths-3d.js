@@ -32,7 +32,7 @@ const SWEPT_WIDTH_M = 0.12;
 const SWEPT_Y = 0.007;
 const SWEPT_GLOW_WIDTH_M = 0.3;
 const SWEPT_GLOW_Y = 0.0062;
-const UNSWEPT_WIDTH_M = 0.08;
+const UNSWEPT_WIDTH_M = 0.10; // FIX9-F: wider dashes stay readable at the steeper cover pitch
 const UNSWEPT_Y = 0.0068;
 const UNSWEPT_DASH_M = 0.5;
 const UNSWEPT_GAP_M = 0.3;
@@ -152,7 +152,7 @@ function buildUnsweptPath3D(points, opts = {}) {
     addEndCaps(group, dash, (opts.widthM || UNSWEPT_WIDTH_M) / 2, material, mesh.position.y, 8);
   }
 
-  addPathEndRing(group, pts, '#FFFFFF', 'unswept-end-ring');
+  addPathEndRing(group, pts, '#FFFFFF', 'unswept-end-ring', true);
   if (opts.label) addIceTag(group, pts, 'UNSWEPT', '#1F5FBF', '#FFFFFF', opts.labelSide || -1);
   return group;
 }
@@ -510,13 +510,17 @@ function addEndCaps(group, pts, radius, material, y, renderOrder) {
  * cap now hides the last dashes; a ring just above cap height
  * keeps the end point readable from the raised cover camera.
  */
-function addPathEndRing(group, pts, colour, name) {
+function addPathEndRing(group, pts, colour, name, filledGhost = false) {
   const end = pts[pts.length - 1];
+  // FIX9 Part F: at the steeper cover pitch the unswept stop lands on
+  // the knot medallion beside a real stone; a thick pale ghost ring
+  // stays readable there where the thin ring washed out, and its open
+  // centre keeps the stone handle visible.
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.30, 0.40, 40),
+    new THREE.RingGeometry(filledGhost ? 0.18 : 0.34, filledGhost ? 0.34 : 0.48, 40),
     new THREE.MeshBasicMaterial({
-      color: colour, transparent: true, opacity: 0.95,
-      depthWrite: false, side: THREE.DoubleSide,
+      color: colour, transparent: true, opacity: 1,
+      depthWrite: false, depthTest: false, side: THREE.DoubleSide,
     }),
   );
   ring.rotation.x = -Math.PI / 2;

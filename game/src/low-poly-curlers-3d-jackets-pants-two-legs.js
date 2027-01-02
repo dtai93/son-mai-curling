@@ -567,7 +567,13 @@ function desiredCast(state) {
       // its screen height without touching the camera rig.
       // Offset well to the sides (>=0.95 m out) so neither sweeper
       // covers the knot centre / moving stone on the knot.
-      const candidates = [[1.2, 1.05], [0.95, 1.15], [1.35, 1.15], [0.75, 1.25], [0.55, 1.3]];
+      // FIX9 Part F: the steeper cover camera lifts the far-side
+      // sweeper under the banner/plan bar; on cover that sweeper
+      // stands closer to the centre line so the whole torso clears
+      // the plan bar (y124) in frame.
+      const candidates = shot === 'cover' && sign < 0
+        ? [[1.2, 0.72], [0.95, 0.8], [1.35, 0.85], [0.75, 0.9], [0.55, 1.0]]
+        : [[1.2, 1.05], [0.95, 1.15], [1.35, 1.15], [0.75, 1.25], [0.55, 1.3]];
       let best = null;
       for (const [back, out] of candidates) {
         const x = stone.x - fwd.x * back + side.x * out * sign;

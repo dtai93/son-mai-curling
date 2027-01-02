@@ -244,7 +244,23 @@ function validateLayout(shot, layout) {
   if (!Array.isArray(paths.sweptPoints) || !Array.isArray(paths.unsweptPoints)) bad('paths swept/unswept points');
   // FIX2 A/E: House Cam top-right on cover/aim/replay; the aim thrower
   // inset is gone (thrower is big in the behind-hack main view).
-  if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
+  // FIX9 Part F: shot 3 is the real Puzzle & Tournament Hub screen
+  // over the staged replay scene; validate the hub surface instead of
+  // the replay PiP/footer/legend (live replay keeps those in-game).
+  if (shot === 'replay' && layout.hub) {
+    const hub = layout.hub;
+    if (!hub.open || hub.puzzleTotal !== 36 || hub.rivalTotal !== 8 || hub.clubTotal !== 18) {
+      bad(`hub totals ${JSON.stringify({ p: hub.puzzleTotal, r: hub.rivalTotal, c: hub.clubTotal })} want 36/8/18`);
+    }
+    if (!Array.isArray(hub.cards) || hub.cards.length !== 6) bad('hub cards != 6');
+    if (!Array.isArray(hub.ladder) || hub.ladder.length !== 6) bad('hub ladder != 6');
+    const hubTexts = (layout.texts || []).map((t) => String(t.text || ''));
+    for (const want of ['36 LAST-STONE PUZZLES  ·  8 RIVAL SKIPS  ·  5 LACQUER RINKS',
+      '36 LAST-STONE PUZZLES · 8 ADAPTIVE RIVAL SKIPS · 18-CLUB TẾT CUP',
+      'TẾT CUP · 18-CLUB LADDER']) {
+      if (!hubTexts.includes(want)) bad(`hub text missing "${want}"`);
+    }
+  } else if (shot === 'cover' || shot === 'aim' || shot === 'replay') {
     const rect = layout.pip && layout.pip.rect;
     if (!rect || rect.x !== 938 || rect.y !== 64 || rect.w !== 330 || rect.h !== 240) bad('pip rect 938,64 330x240');
     if (!Array.isArray(layout.pip.measures) || layout.pip.measures.length < 2) bad('pip cm measures >=2');
@@ -276,9 +292,11 @@ function validateLayout(shot, layout) {
   // instead of the % forecast strip, legend chips, hint bar and roster
   // ticker. Cup also consolidates scoreboard/hint into banner+shop.
   const footerOf = { cover: 'cover-footer', aim: 'aim-footer', replay: 'replay-footer', cup: 'cup-footer' };
-  if (!uiNames.includes(footerOf[shot])) bad(`ui ${footerOf[shot]}`);
+  if (shot === 'replay' && layout.hub) {
+    if (!uiNames.includes('hub-header') || !uiNames.includes('hub-footer')) bad('ui hub header/footer');
+  } else if (!uiNames.includes(footerOf[shot])) bad(`ui ${footerOf[shot]}`);
   if (uiNames.includes('hint-bar')) bad('ui hint-bar present, want clean footer (FIX9-C/D)');
-  if (shot !== 'cup' && !uiNames.includes('scoreboard')) bad('ui scoreboard');
+  if (shot !== 'cup' && !(shot === 'replay' && layout.hub) && !uiNames.includes('scoreboard')) bad('ui scoreboard');
   if (shot === 'cover' || shot === 'replay') {
     if (uiNames.includes('call-card')) bad('ui call-card present, want clean footer (FIX9-C)');
     if (shot === 'cover' && uiNames.includes('legend')) bad('ui legend present, want clean footer (FIX9-C)');
@@ -310,7 +328,7 @@ function validateLayout(shot, layout) {
       bad(`weightBands ${JSON.stringify(bands)} want 3 visible bands, DRAW active`);
     }
   }
-  if (shot === 'replay' && !uiNames.includes('replay-legend')) bad('ui replay-legend');
+  if (shot === 'replay' && !layout.hub && !uiNames.includes('replay-legend')) bad('ui replay-legend');
   if (shot === 'cover' && !uiNames.includes('banner')) bad('ui banner');
   if (shot === 'cup' && !uiNames.includes('vietnam-tour-map')) bad('ui vietnam-tour-map');
   if (!Array.isArray(layout.propTypes) || new Set(layout.propTypes).size < 8) bad('propTypes >=8');
