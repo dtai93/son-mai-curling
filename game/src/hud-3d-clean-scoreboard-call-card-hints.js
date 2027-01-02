@@ -860,10 +860,11 @@ function drawHud3D(g, state = {}, opts = {}) {
     ? state.iceReport
     : iceReportFor(state.hallId || hall.id, state.end, state.stonesThrown);
   let iceRect = null;
-  if (!isCup && (isCover || !shot)) {
-    const base = isCover ? HUD_LAYOUT.iceReport
-      : isAimDecision ? { x: 1114, y: 252, w: 150, h: 40 }
-        : { x: 12, y: 56, w: 150, h: 40 };
+  // FIX9 Part E: no ICE badge on the cover shot; the top-left space
+  // belongs to the compact PLAN FOR END bar. Live play keeps it.
+  if (!isCup && !isCover && !shot) {
+    const base = isAimDecision ? { x: 1114, y: 252, w: 150, h: 40 }
+      : { x: 12, y: 56, w: 150, h: 40 };
     iceRect = {
       name: 'ice-report', kind: 'ice-report', ...base, opaque: 0.94,
       label: `ICE ${iceReport.chipText}`,
@@ -1077,8 +1078,10 @@ function drawHud3D(g, state = {}, opts = {}) {
   // FIX5 item 5: full-sheet minimap strip, left edge below the ICE
   // pill (cover) / below the replay left column; never on aim (the
   // shot wheel owns the left) or cup. 64x300, hack bottom, house top.
+  // FIX9 Part E: no left HOUSE / HACK sidebar on the cover shot;
+  // it stays available in replay and live play.
   const showMinimap = !isCup && !isAimDecision
-    && (isCover || isReplay || (!shot && state.delivery));
+    && (isReplay || (!shot && state.delivery));
   let minimapRect = null;
   if (showMinimap) {
     minimapRect = { name: 'sheet-minimap', kind: 'sheet-minimap',
@@ -1179,6 +1182,19 @@ function drawHud3D(g, state = {}, opts = {}) {
     uiRects.push(forecastTagRect);
   }
 
+  // FIX9 Part E: compact PLAN FOR END bar directly under the red
+  // cover banner (x 12..540, y 92..124), dynamic from the active
+  // end plan / selected call, defaulting to the staged cover line.
+  const coverPlanName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
+  const coverPlanText = (typeof state.endPlanText === 'string' && state.endPlanText)
+    || (typeof opts.endPlanText === 'string' && opts.endPlanText)
+    || `1 GUARD [OK]  ->  2 ${coverPlanName} FOR 2`;
+  let coverPlanRect = null;
+  if (isCover) {
+    coverPlanRect = { name: 'cover-plan-bar', x: 12, y: 92, w: 528, h: 32,
+      opaque: 0.94, label: `PLAN FOR END ${end}: ${coverPlanText}` };
+    uiRects.push(coverPlanRect);
+  }
   if (isCover) {
     uiRects.push({ name: 'cover-footer', x: 0, y: 716, w: 1280, h: 84, opaque: 1 });
   } else if (shot === 'aim') {
@@ -1225,6 +1241,9 @@ function drawHud3D(g, state = {}, opts = {}) {
         .filter((st) => st && st.alive !== false).length,
       trailPoints: ((state.activeTrail && state.activeTrail.points) || []).length,
     } : null,
+    coverPlan: coverPlanRect ? { label: coverPlanRect.label,
+      rect: { x: coverPlanRect.x, y: coverPlanRect.y,
+        w: coverPlanRect.w, h: coverPlanRect.h } } : null,
     coverForecast: coverForecast ? { label: coverForecast.label,
       stopCm: coverForecast.stopCm, inHousePct: coverForecast.inHousePct,
       points: coverForecast.points.length, ghost: coverForecast.ghost,
@@ -1352,6 +1371,22 @@ function drawHud3D(g, state = {}, opts = {}) {
       g.strokeStyle = C.gold;
       g.stroke();
       text(g, bannerRect.label, bannerRect.x + bannerRect.w / 2, bannerRect.y + 25, 21, C.ivory, 'center', 800, bannerRect.w - 32);
+    }
+
+    // --- FIX9 Part E compact PLAN FOR END bar under the banner ---
+    if (coverPlanRect) {
+      const r = coverPlanRect;
+      roundRectPath(g, r.x, r.y, r.w, r.h, 6);
+      g.fillStyle = 'rgba(34,14,12,0.94)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = '#eec666';
+      g.stroke();
+      const planHead = `PLAN FOR END ${end}:`;
+      const headW = text(g, planHead, r.x + 14, r.y + 21, 15,
+        '#eec666', 'left', 800);
+      text(g, coverPlanText, r.x + 14 + headW + 10, r.y + 21, 15,
+        '#fff4d6', 'left', 800, r.x + r.w - 14 - (r.x + 14 + headW + 10));
     }
 
     // --- FIX2 F3 ICE REPORT chip (icon + temperature + arrows) ---
@@ -1780,15 +1815,16 @@ function drawHud3D(g, state = {}, opts = {}) {
       const callName = selectedPlan ? selectedPlan.name : 'COME-AROUND';
       const deltaM = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
         : state.sweepDeltaM, 0.84);
-      const throwerName = String(state.thrower || 'hong').toLowerCase().startsWith('b')
-        ? 'BẠCH' : 'HỒNG';
-      const rivalTeamName = throwerName === 'HỒNG' ? 'BẠCH' : 'HỒNG';
-      text(g, `CALL: ${callName} TO BUTTON`, 22, 716 + 28, 19,
-        '#eec666', 'left', 800, 330);
-      text(g, `SWEEP HARD: ${throwerName} LIES 1 (+${deltaM.toFixed(2)}m)  vs  NO SWEEP: ${rivalTeamName} STEALS 1`,
-        660, 716 + 28, 18, '#fff4d6', 'center', 400, 590);
-      text(g, `HAMMER: ${String(state.hammer || 'hong').toLowerCase().startsWith('b') ? 'BẠCH' : 'HỒNG'}`, 1258, 716 + 28, 19,
-        '#eec666', 'right', 800, 180);
+      // FIX9 Part E Tier-1: plan, sweep delta, lacquer inlay legend
+      // (moved off the ice) and hammer, four spaced items, no overlap.
+      text(g, `PLAN END ${end}: ${callName}`, 18, 716 + 28, 18,
+        '#eec666', 'left', 800, 270);
+      text(g, `SWEEP: LIES 1 (+${deltaM.toFixed(2)}m) vs UNSWEPT: STEAL 1`,
+        296, 716 + 28, 17, '#fff4d6', 'left', 400, 440);
+      text(g, 'X\u00c0 C\u1eea +GLIDE \u00b7 V\u1ece TR\u1ee8NG +CURL', 748, 716 + 28, 16,
+        '#ffe082', 'left', 800, 350);
+      text(g, `HAMMER: ${String(state.hammer || 'hong').toLowerCase().startsWith('b') ? 'B\u1ea0CH' : 'H\u1ed2NG'}`, 1262, 716 + 28, 18,
+        '#eec666', 'right', 800, 150);
       g.fillStyle = '#220e0c';
       g.fillRect(0, 758, 1280, 42);
       g.fillStyle = '#8c642d';

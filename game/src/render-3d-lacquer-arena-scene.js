@@ -654,32 +654,12 @@ function renderFrame3D(canvas, hudCanvas, state) {
     .concat(peopleLayout.filter((person) => !person.offFrame && person.bbox)
       .map((person) => person.bbox))
     .filter(Boolean);
-  // FIX5 item 8: max 3 signature callouts with leader lines to the
-  // actual patches. Numbers are the real physics multipliers:
-  // lane drag 1-0.12*strength (fresh strength 1 -> 0.88, +12% glide,
-  // physics-sim laneBiasCached), pearl drag 0.92 (+8% glide),
-  // eggshell curl 1.25 (lacquer-inlay-ice inlayBiasAt).
+  // FIX9 Part E: clean cover ice. The lacquer lane sheen and the
+  // pearl / eggshell inlay tiles stay fully visible in 3D, but no
+  // floating lacquer text pills are populated on the cover shot;
+  // their legend lives in the cover Tier-1 footer instead. The
+  // single FORECAST callout below is kept.
   const coverTags = [];
-  if (s.shotName === 'cover') {
-    if (knots.length) coverTags.push({
-      text: 'LACQUER LANE +GLIDE \u25b6 slides 12% farther', fontSize: 13,
-      anchor: projectToScreen(rig.camera, knots[0].x, 0.02, knots[0].z),
-      prefer: 'above' });
-    const pickTile = (kind) => (staged.inlayTiles || [])
-      .filter((t) => t.kind === kind)
-      .map((t) => ({ t, screen: projectToScreen(rig.camera, t.x, 0.02, t.y) }))
-      .filter((e) => e.screen && !e.screen.behind
-        && e.screen.x > 90 && e.screen.x < 920 && e.screen.y < 620)
-      .sort((p, q) => q.screen.y - p.screen.y)[0];
-    const pearl = pickTile('pearl');
-    if (pearl) coverTags.push({
-      text: 'X\u00c0 C\u1eea INLAY +GLIDE \u25b6 slides 8% farther', fontSize: 13,
-      anchor: pearl.screen, prefer: 'below' });
-    const eggshell = pickTile('eggshell');
-    if (eggshell) coverTags.push({
-      text: 'V\u1ece TR\u1ee8NG INLAY +CURL \u25b6 bends 1.25\u00d7', fontSize: 13,
-      anchor: eggshell.screen, prefer: 'below' });
-  }
   // FIX5 item 5: sweep call anchor = moving stone screen point;
   // shine streaks sit under the sweepers' brooms (bbox feet).
   const sweepAnchor = s.delivery

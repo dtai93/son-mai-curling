@@ -3962,19 +3962,39 @@ function checkM4(shot, layout, fails) {
     }
     if (shot.kind === 'cover' && (names.has('legend') || names.has('legend-inlays')))
       fails.push(`${shot.id} 3d-footer-clutter legend present, want clean footer only (FIX9-C)`);
+    // FIX9 Part E: clean cover ice (0 lacquer pills, 0 left sidebar,
+    // 0 ICE badge) + compact PLAN FOR END 8 bar under the banner.
+    if (shot.kind === 'cover') {
+      const coverTexts = (layout.texts || []).map((entry) => String(entry.text || ''));
+      if (ui.some((r) => String(r.name).startsWith('cover-tag-')))
+        fails.push(`${shot.id} 3d-cover-pills lacquer tag pill present, want 0 (FIX9-E)`);
+      if (names.has('sheet-minimap'))
+        fails.push(`${shot.id} 3d-cover-sidebar sheet-minimap present, want 0 (FIX9-E)`);
+      if (names.has('ice-report'))
+        fails.push(`${shot.id} 3d-cover-ice-badge ice-report present, want 0 (FIX9-E)`);
+      const planBar = ui.find((r) => r.name === 'cover-plan-bar');
+      if (!planBar || planBar.x !== 12 || planBar.y !== 92 || planBar.w !== 528 || planBar.h !== 32)
+        fails.push(`${shot.id} 3d-cover-plan-bar ${JSON.stringify(planBar)} want 12,92 528x32 (FIX9-E)`);
+      for (const want of ['PLAN FOR END 8:', '1 GUARD [OK]  ->  2 COME-AROUND FOR 2',
+        'FORECAST · 69 cm · 90% IN HOUSE'])
+        if (!coverTexts.includes(want))
+          fails.push(`${shot.id} 3d-cover-plan-text missing "${want}" (FIX9-E)`);
+      else REPORT.push(`${shot.id} cover clean ice: 0 pills/sidebar/ice-badge, PLAN FOR END 8 bar 12,92 528x32 (FIX9-E)`);
+    }
     // Footer geometry + exact texts.
     const footer = ui.find((r) => ['cover-footer', 'replay-footer', 'aim-footer'].includes(r.name));
     const footerTexts = (layout.texts || []).map((entry) => String(entry.text || ''));
     if (shot.kind === 'cover') {
       if (!footer || footer.x !== 0 || footer.y !== 716 || footer.w !== 1280 || footer.h !== 84)
         fails.push(`${shot.id} 3d-cover-footer ${JSON.stringify(footer)} want 0,716 1280x84`);
-      for (const want of ['CALL: COME-AROUND TO BUTTON',
-        'SWEEP HARD: HỒNG LIES 1 (+0.84m)  vs  NO SWEEP: BẠCH STEALS 1',
+      for (const want of ['PLAN END 8: COME-AROUND',
+        'SWEEP: LIES 1 (+0.84m) vs UNSWEPT: STEAL 1',
+        'XÀ CỪ +GLIDE · VỎ TRỨNG +CURL',
         'HAMMER: HỒNG',
         '8 RIVAL SKIPS · 5 VIETNAM LACQUER RINKS · 36 LAST-STONE PUZZLES · 18 CLUBS · TOURNAMENT BRACKET'])
         if (!footerTexts.includes(want))
           fails.push(`${shot.id} 3d-cover-footer-text missing "${want}"`);
-      else REPORT.push(`${shot.id} cover footer 1280x84 at y716, call/sweep/hammer + content strip`);
+      else REPORT.push(`${shot.id} cover footer 1280x84 at y716, plan/sweep/inlay-legend/hammer + content strip (FIX9-E)`);
     }
     if (shot.kind === 'replay') {
       if (!footer || footer.x !== 0 || footer.y !== 744 || footer.w !== 1280 || footer.h !== 56)
@@ -4011,18 +4031,14 @@ function checkM4(shot, layout, fails) {
     const chip = ui.find((r) => r.name === 'ice-report');
     const weather = layout.iceWeather || {};
     if (shot.kind === 'cover') {
-      const rep = layout.iceReport || {};
-      if (!chip || chip.w > 150 || chip.h > 40 || chip.x > 24
-        || !String(chip.label || '').startsWith('ICE ')
-        || !String(chip.label || '').includes('°C')
-        || rep.hallId !== 'da-lat' || !(rep.friction < 1)
-        || !Number.isFinite(rep.tempC))
-        fails.push(`${shot.id} 3d-ice-report ${JSON.stringify({ chip, rep })} want chip <=150x40 top-left, Đà Lạt friction<1 with temp`);
-      else REPORT.push(`${shot.id} ice report ${chip.label} ${chip.w}x${chip.h} friction ${rep.friction} curl ${rep.curl}`);
+      // FIX9 Part E: ICE badge suppressed on cover (plan bar owns
+      // the top-left); the Đà Lạt sheen in the world still gates.
+      if (chip) fails.push(`${shot.id} 3d-ice-report chip present on cover, want suppressed (FIX9-E)`);
+      else REPORT.push(`${shot.id} ice badge suppressed on cover (FIX9-E)`);
       if (!(weather.sheenStreaks > 0) || weather.hallId !== 'da-lat')
         fails.push(`${shot.id} 3d-ice-sheen ${JSON.stringify(weather)} want Đà Lạt glossy sheen streaks in world`);
     } else if (chip) {
-      fails.push(`${shot.id} 3d-ice-report present off-cover, want cover only (G budget)`);
+      fails.push(`${shot.id} 3d-ice-report present on staged shot, want live play only (FIX9-E)`);
     }
     if (shot.kind === 'replay' && (!(weather.sparkles > 0) || weather.hallId !== 'hue'))
       fails.push(`${shot.id} 3d-ice-frost ${JSON.stringify(weather)} want Huế frost sparkle in world`);
