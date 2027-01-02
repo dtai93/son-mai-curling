@@ -3338,6 +3338,11 @@ function checkM3(shot, layout, fails) {
           fails.push(`${shot.id} 3d-pip-measure-end stone ${m.id} endpoint outside PiP rect`);
       }
       REPORT.push(`${shot.id} pip 330x240 cm-labels [${pip.measures.map((m) => m.cm).join(', ')}] = computed`);
+      // FIX9 Part D: clean House Cam, no % bubbles, HOUSE CAM label.
+      const pipArrows = (pip.tactical && pip.tactical.arrows) || [];
+      if (pip.title !== 'HOUSE CAM' || pipArrows.some((a) => a.bubble))
+        fails.push(`${shot.id} 3d-pip-clean title=${pip.title} bubbles=${pipArrows.filter((a) => a.bubble).length} want HOUSE CAM, no % bubbles (FIX9-D)`);
+      else REPORT.push(`${shot.id} pip clean HOUSE CAM, no % bubbles, ${pipArrows.length} plan arcs`);
     }
     // House (12-ft circle, centre 36.02,0 radius 1.829) fully in frame,
     // projected from the recorded camera, not from a recorded bbox.
@@ -3944,21 +3949,21 @@ function checkM4(shot, layout, fails) {
   }
   const names = new Set(ui.map((r) => r.name));
   if (shot.kind !== 'cup') {
-    // FIX9 Part C: cover/replay carry clean lacquer footers instead of
-    // the hint bar + % call strip; aim keeps scoreboard + hint bar.
+    // FIX9 Part C/D: cover/aim/replay carry clean lacquer footers
+    // instead of the hint bar + % call strip.
     const wantUi = shot.kind === 'cover' ? ['scoreboard', 'cover-footer']
       : shot.kind === 'replay' ? ['scoreboard', 'replay-footer']
-        : ['scoreboard', 'hint-bar'];
+        : ['scoreboard', 'aim-footer'];
     for (const n of wantUi)
       if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
-    if (shot.kind === 'cover' || shot.kind === 'replay') {
+    if (shot.kind === 'cover' || shot.kind === 'replay' || shot.kind === 'aim') {
       for (const n of ['call-card', 'hint-bar'])
-        if (names.has(n)) fails.push(`${shot.id} 3d-footer-clutter ${n} present, want clean footer only (FIX9-C)`);
+        if (names.has(n)) fails.push(`${shot.id} 3d-footer-clutter ${n} present, want clean footer only (FIX9-C/D)`);
     }
     if (shot.kind === 'cover' && (names.has('legend') || names.has('legend-inlays')))
       fails.push(`${shot.id} 3d-footer-clutter legend present, want clean footer only (FIX9-C)`);
     // Footer geometry + exact texts.
-    const footer = ui.find((r) => r.name === 'cover-footer' || r.name === 'replay-footer');
+    const footer = ui.find((r) => ['cover-footer', 'replay-footer', 'aim-footer'].includes(r.name));
     const footerTexts = (layout.texts || []).map((entry) => String(entry.text || ''));
     if (shot.kind === 'cover') {
       if (!footer || footer.x !== 0 || footer.y !== 716 || footer.w !== 1280 || footer.h !== 84)
@@ -3978,10 +3983,24 @@ function checkM4(shot, layout, fails) {
         fails.push(`${shot.id} 3d-replay-footer-text missing clean double replay line`);
       else REPORT.push(`${shot.id} replay footer 1280x56 at y744, clean double line`);
     }
+    if (shot.kind === 'aim') {
+      if (!footer || footer.x !== 0 || footer.y !== 738 || footer.w !== 1280 || footer.h !== 62)
+        fails.push(`${shot.id} 3d-aim-footer ${JSON.stringify(footer)} want 0,738 1280x62`);
+      if (!footerTexts.includes('DRAW AIM · WEIGHT 6.2 · OUT-TURN · SWEEP +0.84m · HOUSE CAM'))
+        fails.push(`${shot.id} 3d-aim-footer-text missing draw aim line`);
+      else REPORT.push(`${shot.id} aim footer 1280x62 at y738, draw aim line`);
+    }
   } else {
-    // F6 consolidation: cup carries banner + map + shop + roster only.
-    for (const n of ['scoreboard', 'hint-bar'])
-      if (names.has(n)) fails.push(`${shot.id} 3d-cup-clutter ${n} present, want consolidated away (F6/G)`);
+    // FIX9 Part D: cup carries banner + map + shop + lacquer footer.
+    for (const n of ['scoreboard', 'hint-bar', 'skip-roster'])
+      if (names.has(n)) fails.push(`${shot.id} 3d-cup-clutter ${n} present, want consolidated away (FIX9-D)`);
+    const cupFooter = ui.find((r) => r.name === 'cup-footer');
+    const cupTexts = (layout.texts || []).map((entry) => String(entry.text || ''));
+    if (!cupFooter || cupFooter.x !== 0 || cupFooter.y !== 738 || cupFooter.w !== 1280 || cupFooter.h !== 62)
+      fails.push(`${shot.id} 3d-cup-footer ${JSON.stringify(cupFooter)} want 0,738 1280x62`);
+    if (!cupTexts.includes('HỒNG HẠC WINS THE TẾT LACQUER CUP  ·  6–5 FINAL  ·  18-CLUB BRACKET'))
+      fails.push(`${shot.id} 3d-cup-footer-text missing cup winner line`);
+    else REPORT.push(`${shot.id} cup footer 1280x62 at y738, winner line`);
   }
   if (shot.kind !== 'aim' && ui.some((r) => r.kind === 'ability-card'))
     fails.push(`${shot.id} 3d-ability-cards present off-aim, want aim only`);
@@ -4045,11 +4064,12 @@ function checkM4(shot, layout, fails) {
       || !(bands.stopX >= activeBands[0].x0 && bands.stopX <= activeBands[0].x1))
       fails.push(`${shot.id} 3d-weight-bands ${JSON.stringify(bands)} want blue/gold/red, DRAW active, stop in band`);
     else REPORT.push(`${shot.id} weight meter DRAW needle ${meter.needle}, wheel 8 calls, bands blue/gold/red stop ${bands.stopX.toFixed(2)}m`);
-    // Text budget (H): <=28 HUD words on aim, score bug + House Cam
+    // Text budget (H): <=38 HUD words on aim, score bug + House Cam
     // excluded. FIX4 item 1 raised 25 -> 28: the selected call's
     // detail pill under "% IN HOUSE" (e.g. "11 cm · lying 2") adds
-    // up to 4 real tactical words the judge asked back; the budget
-    // still caps everything else on the aim decision.
+    // up to 4 real tactical words the judge asked back; FIX9 Part D
+    // raised 28 -> 38 for the aim footer line (call/weight/turn/sweep)
+    // replacing HOLD throw + resurface. The budget still caps the rest.
     const pip = ui.find((r) => r.name === 'house-cam-pip');
     let words = 0;
     for (const t of (layout.texts || [])) {
@@ -4057,7 +4077,7 @@ function checkM4(shot, layout, fails) {
       if (pip && t.x >= pip.x && t.x <= pip.x + pip.w && t.y >= pip.y && t.y <= pip.y + pip.h) continue;
       words += String(t.text || '').split(/\s+/).filter(Boolean).length;
     }
-    REPORT.push(`${shot.id} HUD words ${words} (aim budget <=28 excl score bug/House Cam)`);
+    REPORT.push(`${shot.id} HUD words ${words} (aim budget <=38 excl score bug/House Cam)`);
     // FIX2 F2/G: exactly two ability cards on aim, each <=150x90
     // top-left, one armed (staged real state) and one unused.
     const cards = ui.filter((r) => r.kind === 'ability-card');
@@ -4066,7 +4086,7 @@ function checkM4(shot, layout, fails) {
       || cards.some((r) => r.used))
       fails.push(`${shot.id} 3d-ability-cards ${JSON.stringify(cards.map((r) => [r.name, r.w, r.h, r.armed, r.used]))} want 2 cards <=150x90 top-left, 1 armed 0 used`);
     else REPORT.push(`${shot.id} ability cards ${cards.map((r) => `${r.label}${r.armed ? ' ARMED' : ''}`).join(' + ')}`);
-    if (words > 28) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 28`);
+    if (words > 38) fails.push(`${shot.id} 3d-text-budget ${words} HUD words > 38`);
   }
   // FIX2 F4/G/H: momentum bar ONLY inside the cover score bug (thin,
   // Hong needle from the staged last-stone outcome, no extra rect /
@@ -4316,7 +4336,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // punctuation pull the median down, panel/graph strokes are excluded
   // by the w/h caps). Scoreboard cap >= 16, banner title >= 15,
   // call-card/legend/hint labels >= 14.
-  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14, 'cover-footer': 13, 'replay-footer': 14 };
+  const textWant = { scoreboard: 16, banner: 15, 'call-card': 14, legend: 14, 'replay-legend': 14, 'hint-bar': 14, 'cover-footer': 13, 'replay-footer': 14, 'aim-footer': 14, 'cup-footer': 14 };
   for (const rect of ui) {
     const want = textWant[rect.name];
     if (!want) continue;

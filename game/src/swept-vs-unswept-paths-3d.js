@@ -6,7 +6,7 @@ import { createBrushFrostTrail, BRUSH_SWATH_ALPHA } from './render/brush-frost-t
 
 // Brush frost swath lives in render/brush-frost-trail.js; the ribbon
 // helpers below are function declarations, so they can be bound here.
-const { buildBrushFrostSwath3D } = createBrushFrostTrail({
+const { buildBrushFrostSwath3D, buildGlowingBrushTrail3D } = createBrushFrostTrail({
   THREE, mulberry32, ribbonGeometry, addEndCaps, normalizeSegments,
 });
 
@@ -56,43 +56,34 @@ function buildSweptPath3D(points, opts = {}) {
   if (pts.length < 2) return group;
 
   if (opts.glow !== false) {
-    const glow = new THREE.Mesh(
-      ribbonGeometry(pts, opts.glowWidthM || SWEPT_GLOW_WIDTH_M),
-      new THREE.MeshBasicMaterial({
-        color: '#F2C14E',
-        transparent: true,
-        opacity: 0.28,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
+    // FIX9 Part D: luminous 3-layer gold-cyan frost ribbon + sparkles
+    // (render/brush-frost-trail.js) instead of the flat muted stripe.
+    // The dashed unswept path beside it stays clearly visible.
+    const trail = buildGlowingBrushTrail3D(pts, opts.trail || {});
+    group.add(trail);
+    group.userData.trail = trail.userData;
+  } else {
+    const material = new THREE.MeshStandardMaterial({
+      color: '#F2C14E',
+      emissive: '#C9A227',
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+      metalness: 0.3,
+      transparent: true,
+      opacity: 0.97,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ribbon = new THREE.Mesh(
+      ribbonGeometry(pts, opts.widthM || SWEPT_WIDTH_M),
+      material,
     );
-    glow.name = 'swept-path-glow';
-    glow.position.y = SWEPT_GLOW_Y;
-    glow.renderOrder = 7;
-    group.add(glow);
+    ribbon.name = 'swept-path-ribbon';
+    ribbon.position.y = opts.y ?? SWEPT_Y;
+    ribbon.renderOrder = 8;
+    group.add(ribbon);
+    addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
   }
-
-  const material = new THREE.MeshStandardMaterial({
-    color: '#F2C14E',
-    emissive: '#C9A227',
-    emissiveIntensity: 0.55,
-    roughness: 0.3,
-    metalness: 0.3,
-    transparent: true,
-    opacity: 0.97,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const ribbon = new THREE.Mesh(
-    ribbonGeometry(pts, opts.widthM || SWEPT_WIDTH_M),
-    material,
-  );
-  ribbon.name = 'swept-path-ribbon';
-  ribbon.position.y = opts.y ?? SWEPT_Y;
-  ribbon.renderOrder = 8;
-  group.add(ribbon);
-  addEndCaps(group, pts, (opts.widthM || SWEPT_WIDTH_M) / 2, material, ribbon.position.y, 8);
   addPathEndRing(group, pts, '#F2C14E', 'swept-end-ring');
 
   if (opts.label) addIceTag(group, pts, 'SWEPT', '#8A5E00', '#FFF3CF', opts.labelSide || 1);

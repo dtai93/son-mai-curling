@@ -1,5 +1,5 @@
 /** House camera: centimetre measures to the button, PiP projection and
- * win-% bubble placement for the tactical House Cam overlay. Extracted
+ * clean tactical House Cam overlay (no % bubbles, FIX9 Part D). Extracted
  * verbatim from house-cam-measures-cm-distances.js (FIX9 Part A); every
  * FIX5 number is unchanged, including HOUSE_PIP_RECT {x:938,y:64,w:330,h:240}.
  * No imports: SHEET/PALETTE arrive through the createHouseCam binder. */
@@ -373,9 +373,8 @@ export function createHouseCam(deps) {
    * numbered 1/2/3 on the disc, measure lines from the button to the
    * two nearest, the three plan paths as curved arrows (come-around
    * gold, takeout red, freeze jade) ending at their real stop/target
-   * with the plan win % in a bubble past the arrow end, outside the
-   * rings and clear of everything else (FIX5 item 6; no decorative
-   * title text inside the PiP unless a caller passes options.title),
+   * with no % bubbles (FIX9 Part D; one HOUSE CAM header label
+   * top-left, options.title overrides it),
    * and the cm summary pill (shot rock, #2 and #3). Plans come from
    * options.plans or setHouseCamPlans (the HUD hands over the real
    * planOutcomes each frame; the renderer passes only stones).
@@ -385,10 +384,11 @@ export function createHouseCam(deps) {
    */
   function drawHouseCamOverlay(g, stones, options = {}) {
     const rect = options.rect || HOUSE_PIP_RECT;
-    // FIX5 item 6: no decorative text inside the House Cam by default
-    // (numbered stones, % bubbles and the footer distances only); a
-    // caller may still pass options.title to draw one explicitly.
-    const title = options.title == null ? '' : String(options.title);
+    // FIX9 Part D: clean House Cam — numbered stones, swept/unswept
+    // mini-arcs and the cm measure bar only, no floating % bubbles
+    // (they duplicated the forecast data). One crisp HOUSE CAM header
+    // label top-left; options.title still overrides it.
+    const title = options.title == null ? 'HOUSE CAM' : String(options.title);
     const ranked = measureHouseStones(stones);
     const nearest = ranked.slice(0, 2);
     const summary = ranked.length
@@ -446,37 +446,10 @@ export function createHouseCam(deps) {
     });
     const tactical = { w: rect.w, h: rect.h, stones: tacticalStones, arrows };
 
-    // FIX5 item 6: win % bubble placement (see placeHouseCamBubbles).
-    // Widths are measured on the real context when painting; without
-    // one (layout-only call) a 15 px bold estimate keeps the sidecar
-    // geometry representative. The footer pill (and an explicit title
-    // pill, if any) are obstacles, so bubbles never touch them.
     const footerRect = { x: rect.x + 8, y: rect.y + rect.h - 34, w: rect.w - 16, h: 26 };
-    const pills = [footerRect];
-    if (title) {
-      let titleW;
-      if (g) { fitFont(g, title, 17, rect.w - 40); titleW = g.measureText(title).width + 24; }
-      else titleW = title.length * 11 + 24;
-      pills.push({ x: rect.x + 8, y: rect.y + 8, w: titleW, h: 26 });
-    }
-    const bubbleBoxes = placeHouseCamBubbles({
-      rect,
-      button: buttonPx,
-      ringRPx: SHEET.houseR * scale,
-      stones: tacticalStones,
-      lines: measures,
-      pills,
-      arrows: arrows.map((arrow) => {
-        const label = arrow.win == null ? '' : `${arrow.win}%`;
-        let w = Math.ceil(label.length * 9) + 14;
-        if (g && label) {
-          g.font = 'bold 15px system-ui, sans-serif';
-          w = g.measureText(label).width + 14;
-        }
-        return { ...arrow, label, w, h: 22 };
-      }),
-    });
-    arrows.forEach((arrow, i) => { arrow.bubble = bubbleBoxes[i]; });
+    // FIX9 Part D: no % bubbles are placed or drawn; arrows carry no
+    // bubble geometry in the sidecar either.
+    arrows.forEach((arrow) => { arrow.bubble = null; });
 
     if (!g) return { rect: { ...rect }, title, summary, button: buttonPx, measures, tactical };
 
@@ -611,39 +584,14 @@ export function createHouseCam(deps) {
     g.stroke();
     g.restore();
 
-    // Win % bubbles (FIX5 item 6): placed past each arrow end,
-    // outside the rings, clear of bubbles/stones/arrows/footer.
-    for (const arrow of arrows) {
-      if (arrow.win == null || !arrow.bubble) continue;
-      const label = arrow.bubble.label;
-      const { x, y, w, h, cx, cy } = arrow.bubble;
-      g.font = 'bold 15px system-ui, sans-serif';
-      roundedRectPath(g, x, y, w, h, h / 2);
-      g.fillStyle = arrow.color;
-      g.fill();
-      g.lineWidth = 1.5;
-      g.strokeStyle = 'rgba(43,27,18,0.7)';
-      g.stroke();
-      g.fillStyle = arrow.id === 'come' || arrow.id === 'draw' ? '#2B1B12' : '#FFFFFF';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(label, cx, cy + 1);
-    }
-
-    // Title pill, top-left inside the frame.
+    // HOUSE CAM header label, clean top-left corner of the white box:
+    // bold 15px dark lacquer, no pill behind it.
     if (title) {
-      fitFont(g, title, 17, rect.w - 40);
-      const w = g.measureText(title).width + 24;
-      roundedRectPath(g, rect.x + 8, rect.y + 8, w, 26, 13);
-      g.fillStyle = 'rgba(122,23,18,0.92)';
-      g.fill();
-      g.lineWidth = 2;
-      g.strokeStyle = PALETTE.gold;
-      g.stroke();
-      g.fillStyle = PALETTE.goldBright;
+      g.font = 'bold 15px system-ui, sans-serif';
       g.textAlign = 'left';
-      g.textBaseline = 'middle';
-      g.fillText(title, rect.x + 20, rect.y + 22);
+      g.textBaseline = 'alphabetic';
+      g.fillStyle = '#481612';
+      g.fillText(title, rect.x + 12, rect.y + 22);
     }
 
     // Cm summary pill along the bottom inside the frame; the whole

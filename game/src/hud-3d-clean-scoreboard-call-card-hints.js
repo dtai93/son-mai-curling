@@ -1181,6 +1181,9 @@ function drawHud3D(g, state = {}, opts = {}) {
 
   if (isCover) {
     uiRects.push({ name: 'cover-footer', x: 0, y: 716, w: 1280, h: 84, opaque: 1 });
+  } else if (shot === 'aim') {
+    // FIX9 Part D: cohesive 62px dark-lacquer footer on the aim shot.
+    uiRects.push({ name: 'aim-footer', x: 0, y: 738, w: 1280, h: 62, opaque: 1 });
   } else if (isReplay) {
     uiRects.push({ name: 'replay-footer', x: 0, y: 744, w: 1280, h: 56, opaque: 1 });
   } else if (!isCup) {
@@ -1793,6 +1796,21 @@ function drawHud3D(g, state = {}, opts = {}) {
       const trialStars = TRIALS.reduce((sum, t) => sum + t.stars.length, 0);
       text(g, `${RIVAL_SKIPS.length} RIVAL SKIPS · ${HALLS.length} VIETNAM LACQUER RINKS · ${trialStars} LAST-STONE PUZZLES · ${FEATS.length} CLUBS · TOURNAMENT BRACKET`,
         640, 758 + 28, 18, '#ffe89e', 'center', 800, 1230);
+    } else if (!isCup && shot === 'aim') {
+      // FIX9 Part D aim footer, y 738..800: call, weight, turn and the
+      // sweep delta from the active aim state.
+      g.fillStyle = '#220e0c';
+      g.fillRect(0, 738, 1280, 62);
+      g.fillStyle = '#eec666';
+      g.fillRect(0, 738, 1280, 4);
+      const aimCall = selectedPlan ? selectedPlan.name : 'DRAW';
+      const aimWeight = (num(state.weightNeedle != null ? state.weightNeedle
+        : state.weight, 0.39) * 16).toFixed(1);
+      const aimTurn = num(state.spin, 1) >= 0 ? 'OUT-TURN' : 'IN-TURN';
+      const aimDelta = num(opts.sweepDeltaM != null ? opts.sweepDeltaM
+        : state.sweepDeltaM, 0.84);
+      text(g, `${aimCall} AIM · WEIGHT ${aimWeight} · ${aimTurn} · SWEEP +${aimDelta.toFixed(2)}m · HOUSE CAM`,
+        640, 738 + 41, 28, '#fff4d6', 'center', 800, 1230);
     } else if (!isCup && isReplay) {
       // FIX9 Part C clean replay footer, y 744..800.
       g.fillStyle = '#220e0c';

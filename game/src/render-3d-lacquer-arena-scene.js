@@ -692,6 +692,18 @@ function renderFrame3D(canvas, hudCanvas, state) {
     pip: showPip, pipRect: showPip ? HOUSE_PIP_RECT : null,
     avoidRects, coverTags, inlays: staged.inlayTiles.length > 0,
     sweepAnchor, sweepStreakAnchors,
+    forecastTagRect: (() => {
+      // Same tag geometry shot staging draws (anchor = forecast mean),
+      // so the HUD aim detail pill sits under the real tag.
+      if (s.shotName !== 'aim') return undefined;
+      const fc = s.landingForecast || {};
+      const mean = (fc.mean && Number.isFinite(fc.mean.x)) ? fc.mean : { x: 35.44, y: -0.22 };
+      const anchor = projectToScreen(rig.camera, mean.x, 0.05, mean.y);
+      if (!anchor || anchor.behind) return undefined;
+      const lx = Math.max(430, Math.min(760, anchor.x - 222));
+      const ly = Math.max(110, anchor.y - 64);
+      return { x: lx, y: ly, w: 196, h: 44 };
+    })(),
     coverForecast: (() => {
       // FIX5 item 7: selected plan's real Monte Carlo forecast.
       // Path = simulatePlanOutcomes plan.path from the moving stone

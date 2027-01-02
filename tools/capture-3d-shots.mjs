@@ -186,7 +186,7 @@ async function openShot(gamePort, shot) {
       void err; // execution context destroyed mid-navigation; keep polling
     }
   }
-  if (!ready) throw new Error(`shot ${shot} did not become ready`);
+  if (!ready) throw new Error(`shot ${shot} did not become ready${pageErrors.length ? `: ${pageErrors[0]}` : ''}`);
   const state = await evalJson(`(async () => {
     // Hold the rAF loop so no frame can advance between the layout read
     // and the screenshot probes: sidecar and JPEG describe the same frame.
@@ -272,24 +272,20 @@ function validateLayout(shot, layout) {
     bad('ledBoard 0.5m scrolling board');
   }
   const uiNames = (layout.ui || []).map((rect) => rect.name);
-  // FIX2 F6/G: cup consolidates scoreboard/hint into banner+shop+roster.
-  // FIX9 Part C: cover/replay carry clean lacquer footers instead of the
-  // % forecast strip, legend chips and hint bar.
+  // FIX9 Part C/D: every shot carries a clean dark-lacquer footer
+  // instead of the % forecast strip, legend chips, hint bar and roster
+  // ticker. Cup also consolidates scoreboard/hint into banner+shop.
+  const footerOf = { cover: 'cover-footer', aim: 'aim-footer', replay: 'replay-footer', cup: 'cup-footer' };
+  if (!uiNames.includes(footerOf[shot])) bad(`ui ${footerOf[shot]}`);
+  if (uiNames.includes('hint-bar')) bad('ui hint-bar present, want clean footer (FIX9-C/D)');
+  if (shot !== 'cup' && !uiNames.includes('scoreboard')) bad('ui scoreboard');
   if (shot === 'cover' || shot === 'replay') {
-    if (!uiNames.includes('scoreboard')) bad('ui scoreboard');
-    const footer = shot === 'cover' ? 'cover-footer' : 'replay-footer';
-    if (!uiNames.includes(footer)) bad(`ui ${footer}`);
-    for (const name of ['call-card', 'hint-bar']) {
-      if (uiNames.includes(name)) bad(`ui ${name} present, want clean footer (FIX9-C)`);
-    }
+    if (uiNames.includes('call-card')) bad('ui call-card present, want clean footer (FIX9-C)');
     if (shot === 'cover' && uiNames.includes('legend')) bad('ui legend present, want clean footer (FIX9-C)');
-  } else if (shot !== 'cup') {
-    for (const name of ['scoreboard', 'hint-bar']) {
-      if (!uiNames.includes(name)) bad(`ui ${name}`);
-    }
-  } else if (uiNames.includes('scoreboard') || uiNames.includes('hint-bar')
-    || !uiNames.includes('li-xi-shop')) {
-    bad('cup ui want li-xi-shop, no scoreboard/hint-bar (F6 consolidation)');
+  }
+  if (shot === 'cup' && (uiNames.includes('scoreboard') || uiNames.includes('skip-roster')
+    || !uiNames.includes('li-xi-shop'))) {
+    bad('cup ui want li-xi-shop + cup-footer, no scoreboard/roster (FIX9-D)');
   }
   if (shot === 'aim') {
     // FIX2 F1: meter + wheel replace the call strip on the aim shot.

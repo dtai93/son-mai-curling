@@ -12,7 +12,8 @@ import { predictShotTrajectory } from './physics-sim.js';
 import { simulateLandingForecast } from './landing-forecast-monte-carlo.js';
 import { syncWeightNeedle, weightZones, zoneForWeight } from './weight-meter-guard-draw-takeout-zones.js';
 
-export const SHOT_WHEEL_RECT = Object.freeze({ x: 10, y: 540, w: 208, h: 208 });
+// Bottom edge at y734, clear of the 62px aim footer (FIX9 Part D).
+export const SHOT_WHEEL_RECT = Object.freeze({ x: 10, y: 526, w: 208, h: 208 });
 
 export const WHEEL_CALLS = Object.freeze([
   { id: 'draw', label: 'DRAW', icon: 'target', legacy: 'draw' },

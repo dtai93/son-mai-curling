@@ -8,7 +8,9 @@
 export const THROWER_PIP_RECT = Object.freeze({ x: 12, y: 64, w: 260, h: 170 });
 /** Aim / aim-live / thrower rig definitions, exactly as in CAMERA_RIGS. */
 export const HACK_RIG_DEFS = Object.freeze({
-  aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-4.4, 2.35, 1.95], target: [12, -1.0, -0.2], fov: 45 }),
+  // Target tilted down (FIX9 Part D) so the thrower sits cleanly above
+    // the 62px aim footer at y738; pos/fov unchanged, sizes unchanged.
+    aim: Object.freeze({ type: 'perspective', label: 'behind-thrower-hanoi', pos: [-4.4, 2.35, 1.95], target: [12, -1.9, -0.2], fov: 45 }),
   'aim-live': Object.freeze({ type: 'perspective', pos: [-8.0, 4.0, 6.0], target: [14.0, 0.0, -1.0], fov: 44 }),
   thrower: Object.freeze({ type: 'perspective', pos: [2.7, 1.7, 2.3], target: [0.45, 0.35, 0], fov: 38 }),
 });

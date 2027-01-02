@@ -700,7 +700,7 @@ function drawVietnamTourMap(g, addRect, out) {
 
 /**
  * HUD staging drawn over the clean HUD: replay grade toast + ghost tags,
- * cup final banner / scoreboard / roster strip, aim forecast tag.
+ * cup final banner / scoreboard / lacquer footer, aim forecast tag.
  * Returns layout rects, tags and extra opaque area (px^2) for ice fraction.
  */
 function drawShotStagingHud(g, state, project) {
@@ -741,27 +741,18 @@ function drawShotStagingHud(g, state, project) {
     // FIX2 F6/G: the final score card is merged into the li xi shop
     // panel header (HUD, top-right) with the ends row; no second card.
 
-    // Eight-skip roster strip as the single celebratory footer,
-    // inside the hint-bar band: the cup shot needs no gameplay
-    // control hints, and folding the roster into that band frees
-    // the UI area the Vietnam tour map panel occupies.
-    const ladder = (state.cup && state.cup.ladder) || [];
-    panel(g, 12, 760, 1256, 34, 1);
-    ladder.slice(0, 8).forEach((entry, i) => {
-      const cx = 12 + (i + 0.5) * (1256 / 8);
-      if (i > 0) {
-        g.strokeStyle = 'rgba(201,162,39,0.55)'; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(12 + i * (1256 / 8), 766); g.lineTo(12 + i * (1256 / 8), 788); g.stroke();
-      }
-      g.font = 'bold 22px system-ui, sans-serif';
-      const nameW = g.measureText(entry.name).width;
-      g.font = 'bold 16px system-ui, sans-serif';
-      const resultW = g.measureText(entry.result).width;
-      const startX = cx - (nameW + 6 + resultW) / 2;
-      text(g, entry.name, startX, 778, 22, '#F2D16B', 'left');
-      text(g, entry.result, startX + nameW + 6, 779, 16, CREAM, 'left');
-    });
-    addRect('skip-roster', 12, 760, 1256, 34);
+    // FIX9 Part D: cohesive 62px dark-lacquer footer replaces the tiny
+    // roster/ticker strip. Winner and final score from state; the
+    // trophy, tour map and bracket sit cleanly above y734.
+    const winnerName = totals.hong >= totals.bach ? 'HỒNG HẠC' : 'BẠCH NGỌC';
+    const clubs = progress.featsTotal || 18;
+    g.fillStyle = '#220e0c';
+    g.fillRect(0, 738, 1280, 62);
+    g.fillStyle = '#eec666';
+    g.fillRect(0, 738, 1280, 4);
+    text(g, `${winnerName} WINS THE TẾT LACQUER CUP  ·  ${Math.max(totals.hong, totals.bach)}–${Math.min(totals.hong, totals.bach)} FINAL  ·  ${clubs}-CLUB BRACKET`,
+      640, 738 + 41, 28, '#eec666');
+    addRect('cup-footer', 0, 738, 1280, 62);
 
     drawVietnamTourMap(g, addRect, out);
   }
