@@ -19,6 +19,7 @@ import { SHOT_WHEEL_RECT, WHEEL_CALLS, wheelSegmentAngle } from './shot-wheel-ei
 import { frostSparklePoints, iceReportFor } from './ice-report-hall-weather.js';
 import { crowdReactionFor } from './momentum-crowd-roar.js';
 import { cosmeticsForState } from './li-xi-shop-cosmetics.js';
+import { drawPuzzleHub } from './puzzle-tournament-hub.js';
 
 export { renderFrame3D, coverCameraRig, projectToScreen };
 
@@ -725,7 +726,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
 
   const throwerRect = showThrowerPip
     ? { name: 'thrower-pip', ...THROWER_PIP_RECT, opaque: 1 } : null;
-  const allUi = hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
+  // FIX9 Part F: the Puzzle & Tournament Hub is a full-screen in-game
+  // screen drawn over the HUD; while it is open it owns the UI rects,
+  // texts and tap targets (the 3D scene/replay state underneath and
+  // its layout fields stay recorded for the structural gates).
+  const hubInfo = (s.hub && s.hub.open && hudCtx) ? drawPuzzleHub(hudCtx, s) : null;
+  const allUi = hubInfo ? hubInfo.rects
+    : hud.uiRects.concat(stagingHud.rects, throwerRect ? [throwerRect] : []);
   // FIX2 F1 input surface for the 3D renderer: wheel segments and the
   // vertical meter are real buttons; sheet drag aims by screen x.
   if (s.phase === 'aim' || s.shotName === 'aim') {
@@ -750,7 +757,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
     };
   }
   // FIX2 F6: shop cells / daily row / mode strip are real tap targets.
-  if (hud.shopButtons && hud.shopButtons.length) {
+  if (hubInfo) {
+    s.ui = {
+      buttons: hubInfo.buttons,
+      view: { sheet: { x: 0, y: 0, w: FRAME_W, h: FRAME_H } },
+      cam: { toWorld: (px) => [SHEET.hackX, clampAimY((px - 640) / 350)] },
+    };
+  } else if (hud.shopButtons && hud.shopButtons.length) {
     const existing = (s.ui && s.ui.buttons) || [];
     s.ui = {
       buttons: existing.concat(hud.shopButtons),
@@ -780,7 +793,13 @@ function renderFrame3D(canvas, hudCanvas, state) {
       unsweptPoints: projectPath(rig.camera, paths.unsweptPoints),
       sweptEnd: paths.sweptPoints.length ? projectToScreen(rig.camera, paths.sweptPoints[paths.sweptPoints.length-1].x, 0.02, paths.sweptPoints[paths.sweptPoints.length-1].y) : null,
       unsweptEnd: paths.unsweptPoints.length ? projectToScreen(rig.camera, paths.unsweptPoints[paths.unsweptPoints.length-1].x, 0.02, paths.unsweptPoints[paths.unsweptPoints.length-1].y) : null },
-    tags: tags.concat(stagingHud.tags),
+    tags: hubInfo ? [] : tags.concat(stagingHud.tags),
+    hub: hubInfo ? { open: true, showcase: hubInfo.showcase, page: hubInfo.page,
+      pages: hubInfo.pages, selected: hubInfo.selected,
+      ladderSelected: hubInfo.ladderSelected, puzzleTotal: hubInfo.puzzleTotal,
+      rivalTotal: hubInfo.rivalTotal, clubTotal: hubInfo.clubTotal,
+      hallTotal: hubInfo.hallTotal, starsEarned: hubInfo.starsEarned,
+      cards: hubInfo.cards, ladder: hubInfo.ladder } : null,
     staging: ctx.stagingInfo,
     throwerPip: showThrowerPip ? { ...THROWER_PIP_RECT } : null,
     houseWidthPx: sheet.house.bbox ? sheet.house.bbox.w : 0,
@@ -799,7 +818,7 @@ function renderFrame3D(canvas, hudCanvas, state) {
     propTypes: ((ctx.hallGroup && ctx.hallGroup.userData.propTypes) || [])
       .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sparkles ? ['ice-frost-sparkle'] : [])
       .concat(ctx.iceWeatherInfo && ctx.iceWeatherInfo.sheenStreaks ? ['ice-gloss-sheen'] : []),
-    texts: (hud.texts || []).concat(stagingHud.texts || []),
+    texts: hubInfo ? hubInfo.texts : (hud.texts || []).concat(stagingHud.texts || []),
     forecast: (ctx.stagingInfo && ctx.stagingInfo.forecast)
       || pathsGroup.userData.forecast || null,
     vietnamMap: stagingHud.vietnamMap || null,

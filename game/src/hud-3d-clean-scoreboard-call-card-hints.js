@@ -1165,6 +1165,11 @@ function drawHud3D(g, state = {}, opts = {}) {
     if (g) { setFont(g, 13, 800); w = Math.ceil(g.measureText(label).width) + 24; }
     const h = 26; const gh = coverForecast.ghost;
     const cands = [
+      // FIX9 Part F: steeper cover camera makes the house large and
+      // circular; the pill sits above the house, left of HOUSE CAM.
+      { x: 580, y: 140, w, h },
+      { x: 640, y: 140, w, h },
+      { x: 500, y: 140, w, h },
       { x: Math.round(gh.x + 44), y: Math.round(gh.y - 40), w, h },
       { x: Math.round(gh.x + 44), y: Math.round(gh.y + 26), w, h },
       { x: Math.round(gh.x - w - 44), y: Math.round(gh.y - 40), w, h },

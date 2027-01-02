@@ -3879,6 +3879,10 @@ function rectOverlapsPolygon(rect, poly) {
  * opaque rects subtracted") and must match the recorded uiFreeFraction;
  * the recorded number alone is never trusted. */
 function checkM4(shot, layout, fails) {
+  // FIX9 Part F: shot 3 is the full-screen Puzzle & Tournament Hub;
+  // the anti-clutter/ice floors gate gameplay shots, the hub gates
+  // its own geometry/texts/cards/ladder below instead.
+  const hubShot = shot.kind === 'replay' && !!layout.hub;
   const wantHall = { cover: 'da-lat', aim: 'ha-noi', replay: 'hue', cup: 'cuu-long' }[shot.kind];
   if (wantHall && layout.hall !== wantHall) fails.push(`${shot.id} 3d-hall ${layout.hall} want ${wantHall}`);
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
@@ -3921,8 +3925,8 @@ function checkM4(shot, layout, fails) {
     let exclCovered = 0;
     for (let i = 0; i < excl.length; i++) exclCovered += excl[i];
     const opaqueFrac = exclCovered / (FRAME_W * FRAME_H);
-    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=30% every shot)`);
-    if (opaqueFrac > 0.30)
+    REPORT.push(`${shot.id} opaque UI excl House Cam ${(opaqueFrac * 100).toFixed(1)}% (gate <=30% gameplay shots${hubShot ? ', hub exempt FIX9-F' : ''})`);
+    if (!hubShot && opaqueFrac > 0.30)
       fails.push(`${shot.id} 3d-opaque-ui ${(opaqueFrac * 100).toFixed(1)}% > 30% excl House Cam`);
   }
   // iceFraction is the actual ray-sampled ice share (spec D), checked
@@ -3937,7 +3941,7 @@ function checkM4(shot, layout, fails) {
   // with the crowd filling the top half), so the lowered/tilted
   // cover camera must actually deliver it. Still fails if the ice
   // collapses on any shot.
-  const wantIce = { cover: 0.52, aim: 0.20, replay: 0.42, cup: 0.08 }[shot.kind] || 0;
+  const wantIce = hubShot ? 0 : ({ cover: 0.52, aim: 0.20, replay: 0.42, cup: 0.08 }[shot.kind] || 0);
   REPORT.push(`${shot.id} iceFraction ${actualIce == null ? 'n/a' : actualIce.toFixed(3)} (actual ray-sampled excl UI, want >=${wantIce}; recorded ${layout.iceFraction})`);
   if (actualIce == null) fails.push(`${shot.id} 3d-actual-ice camera unusable`);
   else {
@@ -3952,8 +3956,9 @@ function checkM4(shot, layout, fails) {
     // FIX9 Part C/D: cover/aim/replay carry clean lacquer footers
     // instead of the hint bar + % call strip.
     const wantUi = shot.kind === 'cover' ? ['scoreboard', 'cover-footer']
-      : shot.kind === 'replay' ? ['scoreboard', 'replay-footer']
-        : ['scoreboard', 'aim-footer'];
+      : hubShot ? ['hub-header', 'hub-footer', 'hub-ladder']
+        : shot.kind === 'replay' ? ['scoreboard', 'replay-footer']
+          : ['scoreboard', 'aim-footer'];
     for (const n of wantUi)
       if (!names.has(n)) fails.push(`${shot.id} 3d-ui-missing ${n}`);
     if (shot.kind === 'cover' || shot.kind === 'replay' || shot.kind === 'aim') {
@@ -3996,7 +4001,34 @@ function checkM4(shot, layout, fails) {
           fails.push(`${shot.id} 3d-cover-footer-text missing "${want}"`);
       else REPORT.push(`${shot.id} cover footer 1280x84 at y716, plan/sweep/inlay-legend/hammer + content strip (FIX9-E)`);
     }
-    if (shot.kind === 'replay') {
+    if (hubShot) {
+      // FIX9 Part F hub gates: header/footer geometry + exact texts,
+      // 6 puzzle cards in the 3x2 grid, 6 ladder rows, real totals.
+      const hub = layout.hub || {};
+      const header = ui.find((r) => r.name === 'hub-header');
+      const hubFooter = ui.find((r) => r.name === 'hub-footer');
+      if (!header || header.x !== 0 || header.y !== 0 || header.w !== 1280 || header.h !== 92)
+        fails.push(`${shot.id} 3d-hub-header ${JSON.stringify(header)} want 0,0 1280x92 (FIX9-F)`);
+      if (!hubFooter || hubFooter.x !== 0 || hubFooter.y !== 738 || hubFooter.w !== 1280 || hubFooter.h !== 62)
+        fails.push(`${shot.id} 3d-hub-footer ${JSON.stringify(hubFooter)} want 0,738 1280x62 (FIX9-F)`);
+      for (const want of ['36 LAST-STONE PUZZLES  ·  8 RIVAL SKIPS  ·  5 LACQUER RINKS',
+        '36 LAST-STONE PUZZLES · 8 ADAPTIVE RIVAL SKIPS · 18-CLUB TẾT CUP',
+        'TẾT CUP · 18-CLUB LADDER'])
+        if (!footerTexts.includes(want))
+          fails.push(`${shot.id} 3d-hub-text missing "${want}" (FIX9-F)`);
+      if (hub.puzzleTotal !== 36 || hub.rivalTotal !== 8 || hub.clubTotal !== 18 || hub.hallTotal !== 5)
+        fails.push(`${shot.id} 3d-hub-totals ${JSON.stringify({ p: hub.puzzleTotal, r: hub.rivalTotal, c: hub.clubTotal, h: hub.hallTotal })} want 36/8/18/5 (FIX9-F)`);
+      const cardNs = (hub.cards || []).map((c) => c.n);
+      if (JSON.stringify(cardNs) !== JSON.stringify([1, 12, 18, 24, 30, 36]))
+        fails.push(`${shot.id} 3d-hub-cards ${JSON.stringify(cardNs)} want showcase [1,12,18,24,30,36] (FIX9-F)`);
+      for (const card of hub.cards || []) {
+        if (card.x < 32 || card.y < 118 || card.x + card.w > 858 || card.y + card.h > 676)
+          fails.push(`${shot.id} 3d-hub-card-rect #${card.n} ${card.x},${card.y} ${card.w}x${card.h} outside grid 32..858/118..676 (FIX9-F)`);
+      }
+      if (!Array.isArray(hub.ladder) || hub.ladder.length !== 6)
+        fails.push(`${shot.id} 3d-hub-ladder ${(hub.ladder || []).length} rows want 6 (FIX9-F)`);
+      else REPORT.push(`${shot.id} hub 36 puzzles/8 skips/18 clubs, showcase cards [${cardNs.join(',')}], ladder ${(hub.ladder || []).map((r) => r.label).join(' | ')} (FIX9-F)`);
+    } else if (shot.kind === 'replay') {
       if (!footer || footer.x !== 0 || footer.y !== 744 || footer.w !== 1280 || footer.h !== 56)
         fails.push(`${shot.id} 3d-replay-footer ${JSON.stringify(footer)} want 0,744 1280x56`);
       if (!footerTexts.includes('CLEAN DOUBLE TAKE-OUT REPLAY  ·  HAMMER SHIFT +2  ·  CAM 2 HOUSE'))
@@ -4138,7 +4170,18 @@ function checkM4(shot, layout, fails) {
   {
     const chips = ui.filter((r) => r.name === 'replay-multicam-chip');
     const mc = layout.replayMulticam || null;
-    if (shot.kind === 'replay') {
+    if (hubShot) {
+      // Hub covers the chip; the recorded 3-cam plan itself still gates
+      // (live replay feature intact under the hub screen, FIX9-F).
+      const plan = (mc && mc.plan) || [];
+      const wantLabels = ['CAM 1 \u00b7 BROADCAST \u00b7 2.00\u00d7',
+        'CAM 2 \u00b7 HOUSE \u00b7 0.25\u00d7', 'CAM 3 \u00b7 STONE \u00b7 0.50\u00d7'];
+      if (!mc || mc.label !== wantLabels[1] || !mc.slowmo || !mc.hasImpact
+        || JSON.stringify(plan.map((seg) => seg.label)) !== JSON.stringify(wantLabels)
+        || !(plan[1] && plan[1].from <= mc.impactFrame && mc.impactFrame < plan[1].to))
+        fails.push(`${shot.id} 3d-replay-multicam hub plan ${JSON.stringify(mc && mc.plan)} want 3-cam plan over impact (FIX9-F)`);
+      else REPORT.push(`${shot.id} multicam plan intact under hub ${mc.label} impact frame ${mc.impactFrame}/${mc.totalFrames} (FIX9-F)`);
+    } else if (shot.kind === 'replay') {
       const chip = chips[0];
       const plan = (mc && mc.plan) || [];
       const wantLabels = ['CAM 1 \u00b7 BROADCAST \u00b7 2.00\u00d7',
@@ -4157,7 +4200,7 @@ function checkM4(shot, layout, fails) {
   }
   if (shot.kind !== 'cup' && names.has('li-xi-shop'))
     fails.push(`${shot.id} 3d-li-xi-shop present off-cup, want cup only (G budget)`);
-  if (shot.kind === 'replay' && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
+  if (shot.kind === 'replay' && !hubShot && !names.has('replay-legend')) fails.push(`${shot.id} 3d-ui-missing replay-legend`);
   if (shot.kind === 'cover' && !names.has('banner')) fails.push('1-cover 3d-ui-missing banner');
   if (shot.kind === 'cup') {
     if (!names.has('vietnam-tour-map')) fails.push('4-cup 3d-ui-missing vietnam-tour-map');
@@ -4236,8 +4279,9 @@ function checkM4(shot, layout, fails) {
       fails.push(`${shot.id} 3d-text-container "${str}" x ${x0.toFixed(0)}..${(x0 + w).toFixed(0)} y ${t.y} in no UI rect`);
   }
   // UI must not overlap the house polygon or stones inside the house.
+  // (Hub shot exempt: the full-screen hub covers the scene by design.)
   const housePoly = (layout.house && layout.house.polygon) || [];
-  for (const r of ui) {
+  for (const r of hubShot ? [] : ui) {
     if (housePoly.length >= 3 && rectOverlapsPolygon(r, housePoly))
       fails.push(`${shot.id} 3d-ui-over-house ${r.name} ${r.x},${r.y} ${r.w}x${r.h}`);
     for (const st of layout.stones || []) {
@@ -4323,7 +4367,9 @@ function checkM5Pixels(shot, layout, jpg, fails) {
     return { n, total, frac: total ? n / total : 0 };
   };
   const ui = Array.isArray(layout.ui) ? layout.ui : [];
-  const opaqueRects = ui.filter((r) => r.opaque >= 1 && r.name !== 'house-cam-pip' && r.name !== 'thrower-pip');
+  const hubShot = shot.kind === 'replay' && !!layout.hub;
+  const opaqueRects = ui.filter((r) => r.opaque >= 1 && r.name !== 'house-cam-pip' && r.name !== 'thrower-pip'
+    && !(hubShot && String(r.name).startsWith('hub-'))); // hub cards carry pale mini-house diagrams
   const occludingRects = ui.filter((r) => r.opaque >= 0.5);
   const underOpaqueUi = (x, y) => occludingRects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 
@@ -4373,7 +4419,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   // team-colour pixels inside the torso box when it is mostly visible
   // (not off-frame, not under opaque UI / PiP). Occluded torsos are
   // reported as skipped, never silently passed as measured.
-  for (const person of layout.people || []) {
+  for (const person of hubShot ? [] : (layout.people || [])) { // hub covers the scene (FIX9-F)
     if (person.offFrame) continue;
     const parts = person.parts || {};
     for (const leg of ['leftLeg', 'rightLeg']) {
@@ -4426,7 +4472,7 @@ function checkM5Pixels(shot, layout, jpg, fails) {
   }
 
   // House Cam PiP pixels: blue/red house rings + pale ice inside the rect.
-  if ((shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') && layout.pip && layout.pip.rect) {
+  if (!hubShot && (shot.kind === 'cover' || shot.kind === 'aim' || shot.kind === 'replay') && layout.pip && layout.pip.rect) {
     const r = layout.pip.rect;
     const box = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
     const blue = countIn(box, isBlue).n;
